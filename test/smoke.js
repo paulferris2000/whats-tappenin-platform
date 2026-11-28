@@ -93,6 +93,19 @@ globalThis.fetch = async (url, opts = {}) => {
   ok(r.status === 302 && r.headers.get('location') === '/app', 'customer sets password and lands in portal');
   r = await new Client().req(invite, { method: 'POST', form: { password: 'a much longer password' } });
   ok(r.status === 302 && r.headers.get('location').startsWith('/invite/'), 'invite link cannot be reused');
+  {
+    const r2 = await admin.post('/admin/customers/new', { name: 'Test Two', business_name: 'Test Two Ltd', email: 'two@cafe.test' }, '/admin/customers/new');
+    const inv2 = /value="(http[^"]+\/invite\/[^"]+)"/.exec(r2.text_)[1].replace(/^https?:\/\/[^/]+/, '');
+    const adm2 = new Client();
+    await adm2.req('/login', { method: 'POST', form: { email: 'admin@test.co.uk', password: 'correct horse battery' } });
+    ok((await adm2.req('/admin')).status === 200, 'second admin browser signed in');
+    const g2 = await adm2.req(inv2);
+    ok(g2.status === 200, 'admin can open an invite link while signed in');
+    const p2 = await adm2.req(inv2, { method: 'POST', form: { password: 'another long password' } });
+    ok(p2.status === 302 && p2.headers.get('location') === '/app', 'invite works in a browser already signed in as admin');
+    const ev = await new Client().req(inv2.replace(/\/invite\/.*/, '/invite/x'), { method: 'POST', headers: { origin: 'https://evil.example' }, form: { password: 'another long password' } });
+    ok(ev.status === 403, 'sign-in forms still reject other websites');
+  }
   const custId = db.prepare("SELECT id FROM users WHERE email='sam@cafe.test'").get().id;
   r = await cust.req('/app');
   ok(r.status === 200 && r.text_.includes('No tags yet'), 'brand-new customer with no tags can open their dashboard');

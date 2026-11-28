@@ -66,9 +66,14 @@ function sameOrigin(req) {
   try { return new URL(origin).host === req.headers.host || new URL(origin).origin === new URL(cfg.BASE_URL).origin; }
   catch { return false; }
 }
+const PUBLIC_FORMS = /^\/(login|signup|forgot|(invite|reset)\/[^/]+)$/;
 function csrfOk(req) {
   if (!sameOrigin(req)) return false;
   if (!req.session) return true; // logged-out forms (login/signup) rely on SameSite + origin check
+  // Sign-in forms can be opened while someone is already signed in (e.g. the admin testing an invite link
+  // in the same browser). They don't carry the session token, so rely on the origin check here too.
+  // Invite and reset links are also protected by their own secret token.
+  if (PUBLIC_FORMS.test(req.path)) return true;
   const t = (req.body && req.body._csrf) || (req.query && req.query._csrf) || req.headers['x-csrf-token'];
   return typeof t === 'string' && t.length === req.session.csrf.length &&
     crypto.timingSafeEqual(Buffer.from(t), Buffer.from(req.session.csrf));
