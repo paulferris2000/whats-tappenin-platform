@@ -72,6 +72,9 @@ details.box summary{cursor:pointer;font-weight:700}
 .auth{min-height:100vh;display:grid;place-items:center;padding:24px;background:var(--y)}
 .auth .panel{background:#fff;border-radius:22px;padding:32px;width:100%;max-width:420px;box-shadow:0 30px 60px -30px rgba(0,0,0,.4)}
 .auth .panel img{height:40px;margin-bottom:18px}
+.auth .home{display:inline-flex;align-items:center;gap:6px;font-weight:700;font-size:14px;text-decoration:none;color:#141414;padding:8px 14px 8px 10px;border-radius:999px;background:rgba(0,0,0,.07);margin-bottom:16px}
+.auth .home:hover{background:#141414;color:#F7F472}
+.auth .wrapper{width:100%;max-width:420px}
 .auth h1{margin-bottom:6px}
 .auth .btn{width:100%;margin-top:6px}
 .auth p.alt{text-align:center;margin-top:16px;color:var(--muted);font-size:14px}
@@ -132,7 +135,7 @@ function page(req, title, body, { area = 'customer' } = {}) {
 }
 
 function authPage(title, body) {
-  return doc(title, html`<div class="auth"><div class="panel"><img src="/static/wordmark.png" alt="${cfg.BRAND}">${body}</div></div>`);
+  return doc(title, html`<div class="auth"><div class="wrapper">${cfg.HOMEPAGE_URL ? html`<a class="home" href="${cfg.HOMEPAGE_URL}">← Back to homepage</a>` : ''}<div class="panel"><img src="/static/wordmark.png" alt="${cfg.BRAND}">${body}</div></div></div>`);
 }
 
 const csrfField = req => html`<input type="hidden" name="_csrf" value="${req.session ? req.session.csrf : ''}">`;

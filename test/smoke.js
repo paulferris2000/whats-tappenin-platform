@@ -89,9 +89,9 @@ globalThis.fetch = async (url, opts = {}) => {
   console.log('Pages & destinations');
   r = await cust.post('/app/pages/new', { template: 'reviews', name: 'Reviews' }, '/app/pages/new');
   const pageId = Number(r.headers.get('location').split('/').pop());
-  r = await cust.post(`/app/pages/${pageId}`, { name: 'Reviews', business: 'The Corner Café', google_url: 'javascript:alert(1)' }, `/app/pages/${pageId}`);
+  r = await cust.post(`/app/pages/${pageId}`, { page_name: 'Reviews', business: 'The Corner Café', google_url: 'javascript:alert(1)' }, `/app/pages/${pageId}`);
   ok(r.status === 400, 'unsafe review link rejected');
-  r = await cust.post(`/app/pages/${pageId}`, { name: 'Reviews', business: 'The <Corner> Café', message: 'Thanks!', google_url: 'https://g.page/r/test/review', tripadvisor_url: 'www.tripadvisor.co.uk/UserReviewEdit-g1-d2', accent: '#F7F472' }, `/app/pages/${pageId}`);
+  r = await cust.post(`/app/pages/${pageId}`, { page_name: 'Reviews', business: 'The <Corner> Café', message: 'Thanks!', google_url: 'https://g.page/r/test/review', tripadvisor_url: 'www.tripadvisor.co.uk/UserReviewEdit-g1-d2', accent: '#F7F472' }, `/app/pages/${pageId}`);
   ok(r.status === 302, 'review page saved');
   r = await cust.post(`/app/tags/${tags[0].id}`, { label: 'Table 4', mode: 'page', page_id: pageId, enabled: '1' }, `/app/tags/${tags[0].id}`);
   ok(r.status === 302 && r.headers.get('location').includes('ok='), 'tag pointed at review page');
@@ -196,6 +196,33 @@ globalThis.fetch = async (url, opts = {}) => {
   r = await cust.post('/app/google/disconnect', {}, '/app/reviews');
   ok(google.revoked && !db.prepare('SELECT 1 FROM google_accounts WHERE user_id=?').get(custId) && db.prepare('SELECT COUNT(*) n FROM review_snapshots WHERE source_id=?').get(gsrc.id).n >= 3, 'disconnect revokes access and keeps history');
 
+  console.log('Admin builds pages for a customer');
+  r = await admin.post(`/admin/customers/${custId}/pages/new`, { template: 'card', name: "Sam's card" }, `/admin/customers/${custId}/pages/new`);
+  const apId = Number(r.headers.get('location').split('/').pop());
+  ok(r.status === 302 && db.prepare('SELECT user_id FROM pages WHERE id=?').get(apId).user_id === custId, 'admin creates a contact card owned by the customer');
+  r = await admin.req(`/admin/customers/${custId}/pages/${apId}`);
+  const tok = /name="_csrf" value="([^"]+)"/.exec(r.text_)[1];
+  r = await admin.req(`/admin/customers/${custId}/pages/${apId}`, { method: 'POST', form: { _csrf: tok, page_name: "Sam's card", name: 'Sam Kelly', email: 'bad-email' } });
+  ok(r.status === 400, 'admin page editor validates input');
+  const fd = new URLSearchParams({ _csrf: tok, page_name: "Sam's card", name: 'Sam Kelly', title: 'Owner', company: 'The Corner Café', phone: '+44 28 9000 0001' });
+  r = await admin.req(`/admin/customers/${custId}/pages/${apId}`, { method: 'POST', form: Object.fromEntries(fd) });
+  const saved = db.prepare('SELECT * FROM pages WHERE id=?').get(apId);
+  ok(JSON.parse(saved.data).title === 'Owner' && JSON.parse(saved.data).name === 'Sam Kelly' && saved.name === "Sam's card", 'admin edits the card; page name and person name stay separate');
+  r = await admin.post(`/admin/customers/${custId}/pages/${apId}/tags`, { tag: String(tags[0].id) }, `/admin/customers/${custId}/pages/${apId}`);
+  const t0 = db.prepare('SELECT * FROM tags WHERE id=?').get(tags[0].id);
+  ok(t0.mode === 'page' && t0.page_id === apId, 'admin points the customer\'s tag at the new card');
+  r = await cust.req(`/t/${tags[0].code}`);
+  ok(r.text_.includes('Save contact') && r.text_.includes('Owner'), 'tapping the tag opens the card the admin built');
+  r = await cust.req('/app/pages');
+  ok(r.text_.includes("Sam&#39;s card"), 'customer sees the admin-built page in their portal');
+  r = await admin.req(`/admin/customers/${custId}`);
+  ok(r.text_.includes('Their pages') && r.text_.includes('Their tags'), 'customer page lists their pages and tags for the admin');
+  const otherId = db.prepare("SELECT id FROM users WHERE email='admin@test.co.uk'").get().id;
+  r = await admin.req(`/admin/customers/${otherId}/pages/${apId}`);
+  ok(r.status === 404, 'page can only be edited under the customer who owns it');
+  await admin.post(`/admin/customers/${custId}/pages/${apId}/tags`, { tag: '' }, `/admin/customers/${custId}/pages/${apId}`);
+  await cust.post(`/app/tags/${tags[0].id}`, { label: 'Table 4', mode: 'page', page_id: pageId, enabled: '1' }, `/app/tags/${tags[0].id}`);
+
   console.log('Isolation');
   const other = new Client();
   await other.req('/signup', { method: 'POST', form: { name: 'Other', email: 'other@test.co.uk', password: 'another long password', terms: '1' } });
@@ -207,7 +234,7 @@ globalThis.fetch = async (url, opts = {}) => {
   console.log('Card page & vCard');
   r = await cust.post('/app/pages/new', { template: 'card', name: 'Card' }, '/app/pages/new');
   const cardId = Number(r.headers.get('location').split('/').pop());
-  await cust.post(`/app/pages/${cardId}`, { name: 'Card', 'name': 'Card' }, `/app/pages/${cardId}`);
+  await cust.post(`/app/pages/${cardId}`, { page_name: 'Card', name: 'Sam Smith' }, `/app/pages/${cardId}`);
   db.prepare('UPDATE pages SET data=? WHERE id=?').run(JSON.stringify({ name: 'Sam Smith', phone: '+44 28 9000 0000', email: 'sam@cafe.test', company: 'Corner, Café' }), cardId);
   const cpid = db.prepare('SELECT public_id FROM pages WHERE id=?').get(cardId).public_id;
   r = await cust.req(`/p/${cpid}/contact.vcf`);

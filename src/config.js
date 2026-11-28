@@ -33,5 +33,7 @@ module.exports = {
   APP_SECRET: env.APP_SECRET || '',
 
   SUPPORT_EMAIL: env.SUPPORT_EMAIL || '',
+  // Your marketing website. Defaults to BASE_URL without "app." (https://app.example.com -> https://example.com).
+  HOMEPAGE_URL: (env.HOMEPAGE_URL || (/^https?:\/\/app\./.test(BASE_URL) ? BASE_URL.replace('://app.', '://') : '')).replace(/\/$/, ''),
   BRAND: "What's Tappenin'?",
 };

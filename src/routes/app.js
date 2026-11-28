@@ -197,7 +197,7 @@ function pageEditor(req, p, data, errors = []) {
     ${errors.length ? html`<div class="flash err">${errors.map(e => html`${e}<br>`)}</div>` : ''}
     <div class="grid" style="grid-template-columns:minmax(0,2fr) minmax(0,1fr)">
     <div class="card"><form method="post" action="/app/pages/${p.id}">${csrfField(req)}
-      <div class="f"><label for="pn">Page name</label><input id="pn" name="name" value="${p.name}" maxlength="80"></div>
+      <div class="f"><label for="pn">Page name</label><input id="pn" name="page_name" value="${p.name}" maxlength="80"></div>
       ${P.editorFields(p.template, data)}<button class="btn" style="margin-top:8px">Save page</button></form></div>
     <div><div class="card"><h2>Logo</h2>${p.logo ? html`<img src="/u/${p.logo}" alt="" style="max-width:120px;max-height:120px;border-radius:14px;margin-bottom:10px">` : html`<p class="hint">PNG, JPG or WebP, up to 2 MB.</p>`}
       <form method="post" action="/app/pages/${p.id}/logo?_csrf=${req.session.csrf}" enctype="multipart/form-data"><input type="file" name="logo" accept="image/png,image/jpeg,image/webp" required style="margin-bottom:10px"><button class="btn sm">Upload</button></form>
@@ -215,7 +215,7 @@ r.get('/pages/:id', (req, res) => {
 r.post('/pages/:id', (req, res) => {
   const p = ownPage(req); if (!p) return res.status(404).send('Not found');
   const { data, errors } = P.parseForm(p.template, req.body);
-  const name = A.clip(req.body.name, 80) || p.name;
+  const name = A.clip(req.body.page_name, 80) || p.name;
   if (errors.length) return res.status(400).send(pageEditor(req, { ...p, name }, data, errors));
   db.prepare('UPDATE pages SET name=?, data=?, updated_at=? WHERE id=?').run(name, JSON.stringify(data), Date.now(), p.id);
   audit(req.user.id, 'page_updated', 'page', p.id);
@@ -414,4 +414,4 @@ r.post('/account/password', (req, res) => {
   back(res, '/app/account', 'Password updated.');
 });
 
-module.exports = { router: r, dashboardBody, accessBanner, tagUrl };
+module.exports = { router: r, dashboardBody, accessBanner, tagUrl, upload, imageExt };

@@ -8,7 +8,9 @@ const { html, num, fmtDate, fmtDateTime } = require('../html');
 const { page, csrfField } = require('../layout');
 const { barChart, change, DAY } = require('../charts');
 const stats = require('../stats');
-const { dashboardBody, tagUrl } = require('./app');
+const { dashboardBody, tagUrl, upload, imageExt } = require('./app');
+const P = require('../pages');
+const crypto = require('crypto');
 const billing = require('./billing');
 const mail = require('../mail');
 const reviews = require('../reviews');
@@ -162,9 +164,16 @@ r.get('/customers/:id', (req, res) => {
   <h2 style="margin:10px 0 14px">Their dashboard</h2>
   ${dashboardBody(u.id)}
   <div class="grid g2">
+    <div class="card"><h2>Their tags</h2>${(() => { const tl = db.prepare('SELECT t.*, p.name page_name FROM tags t LEFT JOIN pages p ON p.id=t.page_id WHERE t.user_id=? ORDER BY t.id').all(u.id);
+      return tl.length ? html`<table><tbody>${tl.map(t => html`<tr><td><b>${t.label || 'Untitled tag'}</b><br><span class="mono hint">${t.code}</span></td>
+        <td>${t.mode === 'page' ? (t.page_name ? html`Page: ${t.page_name}` : html`<span class="hint">No page</span>`) : (t.target_url ? html`<span class="hint">${t.target_url.replace(/^https?:\/\//, '').slice(0, 36)}</span>` : html`<span class="hint">Not set</span>`)}</td>
+        <td class="n"><a class="btn sm ghost" href="/admin/tags/${t.id}">Manage</a></td></tr>`)}</tbody></table>` : html`<p class="hint">No tags assigned yet.</p>`; })()}</div>
     <div class="card"><h2>Assign tags</h2><form method="post" action="/admin/customers/${u.id}/assign">${csrfField(req)}
       <div class="f"><label for="tg">Tag codes <span class="hint">separated by spaces or commas</span></label><textarea id="tg" name="tags" placeholder="7K3QX9B 9PQ2M4D"></textarea></div><button class="btn sm">Assign</button></form></div>
-    <div class="card"><h2>Pages</h2>${pagesList.length ? html`<table><tbody>${pagesList.map(p => html`<tr><td>${p.name}</td><td class="n"><a href="/p/${p.public_id}" target="_blank" rel="noopener">View ↗</a></td></tr>`)}</tbody></table>` : html`<p class="hint">No pages.</p>`}</div>
+    <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:12px"><h2>Their pages</h2><a class="btn sm" href="/admin/customers/${u.id}/pages/new">Create page</a></div>
+      ${pagesList.length ? html`<table><tbody>${pagesList.map(p => html`<tr><td><b>${p.name}</b><br><span class="hint">${P.TEMPLATES[p.template].name} · updated ${fmtDate(p.updated_at)}</span></td>
+        <td class="n"><a class="btn sm ghost" href="/p/${p.public_id}" target="_blank" rel="noopener">View</a> <a class="btn sm" href="/admin/customers/${u.id}/pages/${p.id}">Edit</a></td></tr>`)}</tbody></table>`
+        : html`<p class="hint">No pages yet. Create a contact card, review page, guest guide or links page for them.</p>`}</div>
   </div>
   <div class="card"><h2>Recent activity</h2>${log.length ? html`<div class="scroll"><table><tbody>${log.map(l => html`<tr><td>${fmtDateTime(l.ts)}</td><td><b>${l.action.replace(/_/g, ' ')}</b></td><td class="hint">${l.detail}</td></tr>`)}</tbody></table></div>` : html`<p class="hint">Nothing yet.</p>`}</div>
   <div class="card"><h2>Delete customer</h2><p class="hint">Permanently deletes this account, pages, uploaded logos and analytics, for example after a data deletion request. Tags go back into stock. This can't be undone.</p>
@@ -226,6 +235,108 @@ r.post('/customers/:id/delete', async (req, res) => {
   logos.forEach(l => fs.rm(path.join(cfg.DATA_DIR, 'uploads', l.logo), () => {}));
   audit(req.user.id, 'customer_deleted', 'user', u.id, `${u.email}${u.stripe_customer_id ? ' (Stripe customer ' + u.stripe_customer_id + ' not deleted)' : ''}`);
   back(res, '/admin/customers', `Deleted ${u.email}.${u.stripe_customer_id ? ' Cancel their Stripe subscription in Stripe if still active.' : ''}`);
+});
+
+// ---------- pages on behalf of a customer ----------
+const custPage = req => db.prepare('SELECT * FROM pages WHERE id=? AND user_id=?').get(Number(req.params.pid), Number(req.params.id));
+const pageBase = (u, p) => `/admin/customers/${u.id}/pages/${p.id}`;
+
+r.get('/customers/:id/pages/new', (req, res) => {
+  const u = getCustomer(req); if (!u) return res.status(404).send('Not found');
+  res.send(adm(req, 'New page', html`<div class="top"><div><h1>Create a page</h1><p class="sub">For ${u.business_name || u.name || u.email}</p></div><a class="btn ghost" href="/admin/customers/${u.id}">Back to customer</a></div>
+  <form method="post" action="/admin/customers/${u.id}/pages/new">${csrfField(req)}<div class="grid g2">
+  ${Object.entries(P.TEMPLATES).map(([k, t], i) => html`<label class="card check" style="cursor:pointer;margin:0"><input type="radio" name="template" value="${k}" ${k === 'card' ? 'checked' : ''}><span><b>${t.name}</b><br><span class="hint">${t.desc}</span></span></label>`)}
+  </div><div class="card" style="margin-top:18px;max-width:560px"><div class="f"><label for="n">Page name <span class="hint">the customer sees this in their portal</span></label><input id="n" name="name" required maxlength="80" placeholder="e.g. Sam's contact card"></div><button class="btn">Continue</button></div></form>`));
+});
+r.post('/customers/:id/pages/new', (req, res) => {
+  const u = getCustomer(req); if (!u) return res.status(404).send('Not found');
+  const template = P.TEMPLATES[req.body.template] ? req.body.template : null;
+  const name = A.clip(req.body.name, 80);
+  if (!template || !name) return back(res, `/admin/customers/${u.id}/pages/new`, 'Choose a type and give the page a name.', 'err');
+  const seed = template === 'reviews' ? { business: u.business_name } : template === 'card' ? { name: u.name, company: u.business_name, email: u.email, phone: u.phone } : template === 'guide' ? {} : { title: u.business_name };
+  const info = db.prepare('INSERT INTO pages (public_id, user_id, template, name, data, created_at, updated_at) VALUES (?,?,?,?,?,?,?)')
+    .run(A.randomCode(10).toLowerCase(), u.id, template, name, JSON.stringify(seed), Date.now(), Date.now());
+  audit(req.user.id, 'page_created_by_admin', 'user', u.id, `${template}: ${name}`);
+  res.redirect(`/admin/customers/${u.id}/pages/${info.lastInsertRowid}`);
+});
+
+function adminPageEditor(req, u, p, data, errors = []) {
+  const tags = db.prepare('SELECT * FROM tags WHERE user_id=? ORDER BY id').all(u.id);
+  const base = pageBase(u, p);
+  return adm(req, p.name, html`<div class="top"><div><h1>${p.name}</h1><p class="sub">${P.TEMPLATES[p.template].name} for <a href="/admin/customers/${u.id}">${u.business_name || u.name || u.email}</a></p></div>
+    <div class="row"><a class="btn ghost" href="/p/${p.public_id}" target="_blank" rel="noopener">Preview</a><a class="btn ghost" href="/admin/customers/${u.id}">Back to customer</a></div></div>
+    ${errors.length ? html`<div class="flash err">${errors.map(e => html`${e}<br>`)}</div>` : ''}
+    <div class="grid" style="grid-template-columns:minmax(0,2fr) minmax(0,1fr)">
+    <div class="card"><form method="post" action="${base}">${csrfField(req)}
+      <div class="f"><label for="pn">Page name</label><input id="pn" name="page_name" value="${p.name}" maxlength="80"></div>
+      ${P.editorFields(p.template, data)}<button class="btn" style="margin-top:8px">Save page</button></form></div>
+    <div>
+      <div class="card"><h2>Use on their tags</h2>${tags.length ? html`<form method="post" action="${base}/tags">${csrfField(req)}
+        ${tags.map(t => html`<label class="check f"><input type="checkbox" name="tag" value="${t.id}" ${t.mode === 'page' && t.page_id === p.id ? 'checked' : ''}><span><b>${t.label || 'Untitled tag'}</b> <span class="mono hint">${t.code}</span></span></label>`)}
+        <button class="btn sm">Update tags</button><p class="hint" style="margin-top:8px">Ticked tags open this page when tapped. Unticking a tag leaves it with no destination until you set one.</p></form>`
+        : html`<p class="hint">This customer has no tags yet. Assign some from their customer page.</p>`}</div>
+      <div class="card"><h2>Logo</h2>${p.logo ? html`<img src="/u/${p.logo}" alt="" style="max-width:120px;max-height:120px;border-radius:14px;margin-bottom:10px">` : html`<p class="hint">PNG, JPG or WebP, up to 2 MB.</p>`}
+        <form method="post" action="${base}/logo?_csrf=${req.session.csrf}" enctype="multipart/form-data"><input type="file" name="logo" accept="image/png,image/jpeg,image/webp" required style="margin-bottom:10px"><button class="btn sm">Upload</button></form>
+        ${p.logo ? html`<form method="post" action="${base}/logo/remove" style="margin-top:8px">${csrfField(req)}<button class="btn sm ghost">Remove logo</button></form>` : ''}</div>
+      <div class="card"><h2>Share link</h2><div class="copy"><input id="pl" readonly value="${cfg.BASE_URL}/p/${p.public_id}"><button class="btn sm ghost" type="button" data-copy="pl">Copy</button></div></div>
+      <div class="card"><h2>Delete page</h2><form method="post" action="${base}/delete" data-confirm="Delete this page? Tags using it will show 'Coming soon' until pointed elsewhere.">${csrfField(req)}<button class="btn sm danger">Delete page</button></form></div>
+    </div></div>`);
+}
+
+r.get('/customers/:id/pages/:pid', (req, res) => {
+  const u = getCustomer(req), p = custPage(req); if (!u || !p) return res.status(404).send('Not found');
+  res.send(adminPageEditor(req, u, p, JSON.parse(p.data)));
+});
+r.post('/customers/:id/pages/:pid', (req, res) => {
+  const u = getCustomer(req), p = custPage(req); if (!u || !p) return res.status(404).send('Not found');
+  const { data, errors } = P.parseForm(p.template, req.body);
+  const name = A.clip(req.body.page_name, 80) || p.name;
+  if (errors.length) return res.status(400).send(adminPageEditor(req, u, { ...p, name }, data, errors));
+  db.prepare('UPDATE pages SET name=?, data=?, updated_at=? WHERE id=?').run(name, JSON.stringify(data), Date.now(), p.id);
+  audit(req.user.id, 'page_updated_by_admin', 'user', u.id, name);
+  back(res, pageBase(u, p), 'Page saved. Changes are live.');
+});
+r.post('/customers/:id/pages/:pid/tags', (req, res) => {
+  const u = getCustomer(req), p = custPage(req); if (!u || !p) return res.status(404).send('Not found');
+  const chosen = new Set([].concat(req.body.tag || []).map(Number));
+  const tags = db.prepare('SELECT * FROM tags WHERE user_id=?').all(u.id);
+  let n = 0;
+  db.transaction(() => {
+    for (const t of tags) {
+      if (chosen.has(t.id)) { db.prepare("UPDATE tags SET mode='page', page_id=? WHERE id=?").run(p.id, t.id); n++; }
+      else if (t.mode === 'page' && t.page_id === p.id) db.prepare('UPDATE tags SET page_id=NULL WHERE id=?').run(t.id);
+    }
+  })();
+  audit(req.user.id, 'tags_pointed_by_admin', 'user', u.id, `${n} tag(s) → ${p.name}`);
+  back(res, pageBase(u, p), `${n} tag${n === 1 ? '' : 's'} now open this page.`);
+});
+r.post('/customers/:id/pages/:pid/delete', (req, res) => {
+  const u = getCustomer(req), p = custPage(req); if (!u || !p) return res.status(404).send('Not found');
+  db.prepare('DELETE FROM pages WHERE id=?').run(p.id);
+  if (p.logo) fs.rm(path.join(cfg.DATA_DIR, 'uploads', p.logo), () => {});
+  audit(req.user.id, 'page_deleted_by_admin', 'user', u.id, p.name);
+  back(res, `/admin/customers/${u.id}`, 'Page deleted.');
+});
+r.post('/customers/:id/pages/:pid/logo', (req, res) => {
+  upload.single('logo')(req, res, err => {
+    req.body = { ...(req.body || {}), _csrf: req.query._csrf };
+    if (!A.csrfOk(req)) return res.status(403).send('This form has expired. Refresh and try again.');
+    const u = getCustomer(req), p = custPage(req); if (!u || !p) return res.status(404).send('Not found');
+    if (err) return back(res, pageBase(u, p), err.code === 'LIMIT_FILE_SIZE' ? 'That image is over 2 MB.' : 'Upload failed.', 'err');
+    const ext = req.file && imageExt(req.file.buffer);
+    if (!ext) return back(res, pageBase(u, p), 'Please upload a PNG, JPG or WebP image.', 'err');
+    const name = `${crypto.randomBytes(12).toString('hex')}.${ext}`;
+    fs.writeFileSync(path.join(cfg.DATA_DIR, 'uploads', name), req.file.buffer);
+    if (p.logo) fs.rm(path.join(cfg.DATA_DIR, 'uploads', p.logo), () => {});
+    db.prepare('UPDATE pages SET logo=?, updated_at=? WHERE id=?').run(name, Date.now(), p.id);
+    back(res, pageBase(u, p), 'Logo updated.');
+  });
+});
+r.post('/customers/:id/pages/:pid/logo/remove', (req, res) => {
+  const u = getCustomer(req), p = custPage(req); if (!u || !p) return res.status(404).send('Not found');
+  if (p.logo) fs.rm(path.join(cfg.DATA_DIR, 'uploads', p.logo), () => {});
+  db.prepare('UPDATE pages SET logo=NULL WHERE id=?').run(p.id);
+  back(res, pageBase(u, p), 'Logo removed.');
 });
 
 // ---------- tags inventory ----------
