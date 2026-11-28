@@ -1,5 +1,6 @@
 const express = require('express');
 const TT = require('../tagtypes');
+const Pd = require('../period');
 const G = require('../guides');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -50,11 +51,12 @@ function reviewSummary(x, { chart = true } = {}) {
     ${chart ? lineChart(x.points) : ''}</div>`;
 }
 
-async function dashboardBody(userId) {
-  const s = stats.summary(userId);
-  const tags = stats.tagTable(userId);
+async function dashboardBody(userId, period = Pd.fromQuery({})) {
+  const s = stats.summary(userId, period);
+  const tags = stats.tagTable(userId, period);
+  const vs = Pd.vsText(period), pl = period.label.toLowerCase().startsWith('last') || period.label.startsWith('This') || period.label === 'All time' ? period.label.toLowerCase() : period.label;
   const srcs = await reviews.withLive(stats.reviewSources(userId));
-  const tc = change(s.taps, s.tapsPrev), rc = change(s.reviewClicks, s.reviewClicksPrev);
+  const tc = period.allTime ? { cls: 'flat', text: 'since your first tap' } : change(s.taps, s.tapsPrev, vs), rc = period.allTime ? { cls: 'flat', text: 'since your first tap' } : change(s.reviewClicks, s.reviewClicksPrev, vs);
   const gained = srcs.reduce((a, x) => a + (x.platform === 'google' && !reviews.isGoogleLink(x) ? (x.gained || 0) : 0), 0);
   const hasAutoGoogle = srcs.some(x => x.platform === 'google' && !reviews.isGoogleLink(x) && x.latest);
   const totalReviews = srcs.reduce((a, x) => a + (x.live && !(hasAutoGoogle && x.platform === 'google') ? x.live.count : x.platform === 'google' && x.latest ? x.latest.count : 0), 0);
@@ -65,28 +67,28 @@ async function dashboardBody(userId) {
   const devTotal = s.devices.reduce((a, d) => a + d.n, 0) || 1;
   return html`
   <div class="grid g4" style="margin-bottom:18px">
-    <div class="stat"><div class="l">Taps · last 30 days</div><div class="v">${num(s.taps)}</div><div class="d ${tc.cls}">${tc.text}</div></div>
-    <div class="stat"><div class="l">Review button clicks · 30 days</div><div class="v">${num(s.reviewClicks)}</div><div class="d ${rc.cls}">${rc.text}</div></div>
+    <div class="stat"><div class="l">Taps · ${pl}</div><div class="v">${num(s.taps)}</div><div class="d ${tc.cls}">${tc.text}</div></div>
+    <div class="stat"><div class="l">Review button clicks · ${pl}</div><div class="v">${num(s.reviewClicks)}</div><div class="d ${rc.cls}">${rc.text}</div></div>
     <div class="stat"><div class="l">Reviews · Google &amp; Tripadvisor</div><div class="v">${hasData ? num(totalReviews) : '–'}</div><div class="d flat">${hasData ? (hasAutoGoogle ? html`<span class="${gained > 0 ? 'up' : 'flat'}">${gained > 0 ? '+' : ''}${num(gained)} on Google this month</span>` : avgRating ? html`★ ${avgRating.toFixed(1)} average rating` : 'live from Google & Tripadvisor') : html`<a href="/app/reviews">Connect your reviews</a>`}</div></div>
     <div class="stat"><div class="l">Tap to review rate</div><div class="v">${s.taps ? conv + '%' : '–'}</div><div class="d flat">of taps led to a review click</div></div>
   </div>
-  <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h2>Daily activity</h2>
+  <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h2>${period.bucket === 'month' ? 'Monthly' : 'Daily'} activity</h2>
     <span class="row hint"><span style="display:inline-block;width:12px;height:12px;background:#F2D93B;border-radius:3px"></span>Taps <span style="display:inline-block;width:12px;height:12px;background:#141414;border-radius:3px;margin-left:8px"></span>Review clicks</span></div>
     ${barChart(s.tapSeries, { second: s.clickSeries, name: 'Taps', name2: 'Review clicks' })}
   </div>
   <div class="grid g2">
     <div class="card"><h2>Reviews</h2>
       ${srcs.length ? srcs.map(x => reviewSummary(x)) : html`<p class="hint">Your Google and Tripadvisor ratings appear here automatically. <a href="/app/reviews">Connect them</a>.</p>`}
-      ${s.byPlatform.length ? html`<p class="hint">Review clicks this month: ${s.byPlatform.map(b => `${PLATFORM[b.target] || b.target} ${num(b.n)}`).join(' · ')}</p>` : ''}
+      ${s.byPlatform.length ? html`<p class="hint">Review clicks (${pl}): ${s.byPlatform.map(b => `${PLATFORM[b.target] || b.target} ${num(b.n)}`).join(' · ')}</p>` : ''}
     </div>
     <div class="card"><h2>Phones used</h2>
       ${s.devices.length ? s.devices.map(d => html`<div style="margin-bottom:10px"><div class="row" style="justify-content:space-between"><span>${DEVICE[d.device] || d.device}</span><b>${num(d.n)}</b></div>
-        <div style="height:10px;background:#EEEDE4;border-radius:6px;overflow:hidden"><div style="height:100%;width:${Math.round(d.n / devTotal * 100)}%;background:#141414"></div></div></div>`) : html`<p class="hint">No taps in the last 30 days yet.</p>`}
+        <div style="height:10px;background:#EEEDE4;border-radius:6px;overflow:hidden"><div style="height:100%;width:${Math.round(d.n / devTotal * 100)}%;background:#141414"></div></div></div>`) : html`<p class="hint">No taps in this period.</p>`}
       <p class="hint" style="margin-top:12px">All-time taps: <b>${num(s.allTimeTaps)}</b></p>
     </div>
   </div>
   <div class="card"><h2>Taps by tag</h2>
-    ${tags.length ? html`<div class="scroll"><table><thead><tr><th>Tag</th><th>Goes to</th><th class="n">Taps (30d)</th><th class="n">Review clicks</th><th class="n sm-hide">All time</th><th class="sm-hide">Last tap</th></tr></thead><tbody>
+    ${tags.length ? html`<div class="scroll"><table><thead><tr><th>Tag</th><th>Goes to</th><th class="n">Taps</th><th class="n">Review clicks</th><th class="n sm-hide">All time</th><th class="sm-hide">Last tap</th></tr></thead><tbody>
       ${tags.map(t => html`<tr><td><b>${t.label || 'Untitled tag'}</b><br><span class="mono hint">${t.code}</span></td>
         <td>${t.mode === 'page' ? (t.page_name || html`<span class="hint">No page</span>`) : (t.target_url ? html`<span class="hint">${t.target_url.replace(/^https?:\/\//, '').slice(0, 40)}</span>` : html`<span class="hint">Not set</span>`)}</td>
         <td class="n">${num(t.taps30)}</td><td class="n">${num(t.reviews30)}</td><td class="n">${num(t.taps_all)}</td><td>${t.last_tap ? fmtDateTime(t.last_tap) : '–'}</td></tr>`)}
@@ -97,9 +99,9 @@ async function dashboardBody(userId) {
 r.get('/', async (req, res) => {
   const u = req.user;
   res.send(page(req, 'Dashboard', html`
-    <div class="top"><div><h1>Hello${u.name ? ', ' + u.name.split(' ')[0] : ''}</h1><p class="sub">Here's how your tags performed over the last 30 days.</p></div>
+    <div class="top"><div><h1>Hello${u.name ? ', ' + u.name.split(' ')[0] : ''}</h1><p class="sub">Here's how your tags are performing.</p></div>
       <a class="btn ghost" href="/app/claim">Activate a tag</a></div>
-    ${accessBanner(u)}${!db.prepare("SELECT 1 FROM tags WHERE user_id=? AND enabled=1 AND ((mode='page' AND page_id IS NOT NULL) OR (mode='url' AND target_url<>'')) LIMIT 1").get(u.id) ? html`<div class="card guide-hero"><div><h2>Let's get your first tag live</h2><p class="hint">Follow the 5-step setup guide. It takes about five minutes.</p></div><a class="btn" href="/app/guides/getting-started">Open the guide</a></div>` : ''}${await dashboardBody(u.id)}`));
+    ${accessBanner(u)}${(() => { const first = stats.firstTap(u.id); req._period = Pd.fromQuery(req.query, { earliest: first }); return Pd.bar(req._period, '/app', first); })()}${!db.prepare("SELECT 1 FROM tags WHERE user_id=? AND enabled=1 AND ((mode='page' AND page_id IS NOT NULL) OR (mode='url' AND target_url<>'')) LIMIT 1").get(u.id) ? html`<div class="card guide-hero"><div><h2>Let's get your first tag live</h2><p class="hint">Follow the 5-step setup guide. It takes about five minutes.</p></div><a class="btn" href="/app/guides/getting-started">Open the guide</a></div>` : ''}${await dashboardBody(u.id, req._period)}`));
 });
 
 // ---------- guides ----------

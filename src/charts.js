@@ -15,7 +15,7 @@ function dailySeries(rows, days) {
   return out;
 }
 
-const label = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const label = d => d.length === 7 ? new Date(d + '-15T00:00:00Z').toLocaleDateString('en-GB', { month: 'short', year: '2-digit', timeZone: 'UTC' }) : new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 // Bar chart of daily counts. Optional second series drawn as an overlaid darker bar.
 function barChart(series, { second = null, name = 'Taps', name2 = '' } = {}) {
@@ -27,7 +27,7 @@ function barChart(series, { second = null, name = 'Taps', name2 = '' } = {}) {
   const ticks = [0, nice / 2, nice];
   const every = Math.ceil(series.length / 6);
   const total = series.reduce((a, s) => a + s.n, 0);
-  return html`<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${name}: ${num(total)} over ${series.length} days">
+  return html`<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${name}: ${num(total)} over ${series.length} ${series[0] && series[0].month ? 'months' : 'days'}">
     ${ticks.map(t => html`<line x1="${pl}" x2="${W - pr}" y1="${y(t)}" y2="${y(t)}" stroke="#E4E2D3"/><text x="${pl - 6}" y="${y(t) + 4}" text-anchor="end" font-size="11" fill="#77776c">${num(t)}</text>`)}
     ${series.map((s, i) => html`<rect x="${pl + i * bw + bw * 0.15}" y="${y(s.n)}" width="${bw * 0.7}" height="${Math.max(0, H - pb - y(s.n))}" rx="${Math.min(3, bw * 0.2)}" fill="#F2D93B"><title>${label(s.d)}: ${num(s.n)} ${name.toLowerCase()}</title></rect>`)}
     ${second ? second.map((s, i) => html`<rect x="${pl + i * bw + bw * 0.3}" y="${y(s.n)}" width="${bw * 0.4}" height="${Math.max(0, H - pb - y(s.n))}" rx="2" fill="#141414"><title>${label(s.d)}: ${num(s.n)} ${name2.toLowerCase()}</title></rect>`) : ''}
@@ -56,12 +56,12 @@ function lineChart(points, { color = '#141414' } = {}) {
   </svg>`;
 }
 
-function change(now, before) {
+function change(now, before, vs = 'previous 30 days') {
   if (!before && !now) return { cls: 'flat', text: 'No change' };
   if (!before) return { cls: 'up', text: 'New this period' };
   const p = Math.round(((now - before) / before) * 100);
-  if (p === 0) return { cls: 'flat', text: 'Same as previous 30 days' };
-  return { cls: p > 0 ? 'up' : 'down', text: `${p > 0 ? '▲' : '▼'} ${Math.abs(p)}% vs previous 30 days` };
+  if (p === 0) return { cls: 'flat', text: `Same as ${vs}` };
+  return { cls: p > 0 ? 'up' : 'down', text: `${p > 0 ? '▲' : '▼'} ${Math.abs(p)}% vs ${vs}` };
 }
 
 module.exports = { dailySeries, barChart, lineChart, change, DAY };

@@ -12,6 +12,7 @@ const { dashboardBody, tagUrl, upload, imageExt } = require('./app');
 const P = require('../pages');
 const D = require('../design');
 const TT = require('../tagtypes');
+const Pd = require('../period');
 const crypto = require('crypto');
 const billing = require('./billing');
 const mail = require('../mail');
@@ -39,19 +40,21 @@ r.get('/', (req, res) => {
     else if (a === 'unpaid') groups.unpaid++; else if (a === 'frozen') groups.frozen++;
     else if (a === 'cancelled') groups.cancelled++; else groups.waiting++;
   });
-  const s = stats.summary(null);
+  const firstAll = stats.firstTap(null), period = Pd.fromQuery(req.query, { earliest: firstAll });
+  const s = stats.summary(null, period);
   const tagsT = db.prepare('SELECT COUNT(*) n, SUM(user_id IS NOT NULL) assigned FROM tags').get();
   const since = Date.now() - 30 * DAY;
-  const top = db.prepare(`SELECT u.id, u.name, u.business_name, u.email, COUNT(t.id) taps FROM taps t JOIN users u ON u.id=t.user_id WHERE t.ts>=? GROUP BY u.id ORDER BY taps DESC LIMIT 8`).all(since);
+  const top = db.prepare(`SELECT u.id, u.name, u.business_name, u.email, COUNT(t.id) taps FROM taps t JOIN users u ON u.id=t.user_id WHERE t.ts>=? AND t.ts<? GROUP BY u.id ORDER BY taps DESC LIMIT 8`).all(period.start, period.end);
   const newCustomers = db.prepare("SELECT COUNT(*) n FROM users WHERE role='customer' AND created_at>=?").get(since).n;
   const attention = customers.filter(u => ['grace', 'unpaid'].includes(A.access(u).reason)).slice(0, 10);
-  const tc = change(s.taps, s.tapsPrev), rc = change(s.reviewClicks, s.reviewClicksPrev);
-  res.send(adm(req, 'Overview', html`<div class="top"><div><h1>Master dashboard</h1><p class="sub">Everything across all customers, last 30 days.</p></div>
+  const vs = Pd.vsText(period), tc = period.allTime ? { cls: 'flat', text: 'all time' } : change(s.taps, s.tapsPrev, vs), rc = period.allTime ? { cls: 'flat', text: 'all time' } : change(s.reviewClicks, s.reviewClicksPrev, vs);
+  res.send(adm(req, 'Overview', html`<div class="top"><div><h1>Master dashboard</h1><p class="sub">Everything across all customers.</p></div>
     <div class="row"><a class="btn ghost" href="/admin/tags/new">Create tags</a><a class="btn" href="/admin/customers/new">Add customer</a></div></div>
+  ${Pd.bar(period, '/admin', firstAll)}
   <div class="grid g4" style="margin-bottom:18px">
     <div class="stat"><div class="l">Live customers</div><div class="v">${num(groups.live)}</div><div class="d flat">+${num(newCustomers)} new sign-ups this month</div></div>
-    <div class="stat"><div class="l">Total taps · 30 days</div><div class="v">${num(s.taps)}</div><div class="d ${tc.cls}">${tc.text}</div></div>
-    <div class="stat"><div class="l">Review clicks · 30 days</div><div class="v">${num(s.reviewClicks)}</div><div class="d ${rc.cls}">${rc.text}</div></div>
+    <div class="stat"><div class="l">Total taps · ${period.label}</div><div class="v">${num(s.taps)}</div><div class="d ${tc.cls}">${tc.text}</div></div>
+    <div class="stat"><div class="l">Review clicks · ${period.label}</div><div class="v">${num(s.reviewClicks)}</div><div class="d ${rc.cls}">${rc.text}</div></div>
     <div class="stat"><div class="l">Tags in use</div><div class="v">${num(tagsT.assigned || 0)}</div><div class="d flat">${num((tagsT.n || 0) - (tagsT.assigned || 0))} unassigned in stock</div></div>
   </div>
   <div class="card"><h2>Taps and review clicks across all customers</h2>${barChart(s.tapSeries, { second: s.clickSeries, name: 'Taps', name2: 'Review clicks' })}</div>
@@ -205,7 +208,8 @@ r.get('/customers/:id', async (req, res) => {
   </div>
   ${a.ok ? '' : html`<div class="flash warn">This customer's tags currently show the "temporarily unavailable" page.</div>`}
   <h2 style="margin:10px 0 14px">Their dashboard</h2>
-  ${await dashboardBody(u.id)}
+  ${(() => { const first = stats.firstTap(u.id); req._period = Pd.fromQuery(req.query, { earliest: first }); return Pd.bar(req._period, `/admin/customers/${u.id}`, first); })()}
+  ${await dashboardBody(u.id, req._period)}
   <div class="grid g2">
     <div class="card"><h2>Their tags</h2>${(() => { const tl = db.prepare('SELECT t.*, p.name page_name FROM tags t LEFT JOIN pages p ON p.id=t.page_id WHERE t.user_id=? ORDER BY t.id').all(u.id);
       return tl.length ? html`<table><tbody>${tl.map(t => html`<tr><td><b>${t.label || 'Untitled tag'}</b><br><span class="mono hint">${t.code}</span></td>

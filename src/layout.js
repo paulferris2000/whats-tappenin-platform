@@ -118,6 +118,17 @@ ol.steps p{margin:4px 0 8px;color:var(--muted)}
 .identify-hit.new{border-color:var(--k);box-shadow:0 0 0 3px var(--y)}
 .identify-hit .code{font-size:22px;font-weight:800;letter-spacing:.04em}
 a[x-apple-data-detectors]{color:inherit!important;text-decoration:inherit!important;font:inherit!important}
+.period{padding:16px 18px}
+.period-top{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}
+.period-top h2{margin-top:2px}
+.period .chips{margin-bottom:12px}
+.period-pick{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.period-pick form{margin:0}.period-pick select{width:auto;min-width:180px}
+.period-custom summary{cursor:pointer;font-weight:600;font-size:14px;padding:8px 0}
+.period-custom form{gap:8px;margin-top:6px}.period-custom label{font-size:13px;font-weight:600;display:flex;flex-direction:column;gap:4px}
+.period-custom input{width:auto}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media(max-width:600px){.period-pick form{flex:1 1 40%;min-width:0}.period-pick select{min-width:0;width:100%}.period-custom{flex:1 1 100%}.period-custom form>*{flex:1 1 45%}}
 .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px}
 .tabs a{padding:8px 14px;border-radius:999px;text-decoration:none;font-weight:600;font-size:14px;background:#EEEDE4}
 .tabs a.on{background:var(--k);color:var(--y)}

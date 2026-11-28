@@ -516,6 +516,31 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(db.prepare("SELECT COUNT(*) c FROM review_sources WHERE external_id LIKE 'place:%'").get().c === 2, "disconnecting a Google account doesn't wipe pasted links");
   }
 
+  console.log('Dashboard periods');
+  {
+    const P = require('../src/period');
+    const tg = db.prepare('SELECT id FROM tags WHERE user_id=? LIMIT 1').get(custId);
+    const jul = P.ukMidnight(2025, 7, 10);
+    for (let i = 0; i < 4; i++) db.prepare('INSERT INTO taps (tag_id,user_id,ts,device) VALUES (?,?,?,?)').run(tg.id, custId, jul + i * 3600e3, 'android');
+    let x = await cust.req('/app?m=2025-07');
+    ok(x.status === 200 && x.text_.includes('July 2025') && /Taps · July 2025<\/div><div class="v">4</.test(x.text_), 'customer can jump to a month');
+    x = await cust.req('/app?y=2025');
+    ok(x.text_.includes('Monthly activity') && /Taps · 2025<\/div><div class="v">(\d+)</.exec(x.text_)[1] >= 4, 'year view groups by month');
+    x = await cust.req('/app?from=2025-07-09&to=2025-07-11');
+    ok(/<div class="v">4</.test(x.text_) && x.text_.includes('9 Jul 2025'), 'custom date range');
+    x = await cust.req('/app?p=all');
+    ok(x.status === 200 && x.text_.includes('All time') && x.text_.includes('Jul 25</text>'), 'all time starts at the first tap');
+    x = await cust.req('/app?m=bad&y=nope');
+    ok(x.status === 200 && x.text_.includes('Last 30 days'), 'bad input falls back to last 30 days');
+    x = await cust.req('/app');
+    ok(x.text_.includes('Jump to a month') && x.text_.includes('<option value="2025-07"'), 'month picker lists months back to the first tap');
+    x = await admin.req('/admin?m=2025-07');
+    ok(x.status === 200 && x.text_.includes('July 2025'), 'admin overview has the period picker');
+    x = await admin.req(`/admin/customers/${custId}?y=2025`);
+    ok(x.status === 200 && x.text_.includes('Monthly activity'), 'admin customer view has the period picker');
+    const oct = P.fromQuery({ m: '2026-10' }); ok(P.series([], oct).length === 31, 'October has 31 days despite the clock change');
+  }
+
   console.log('Guides');
   {
     let g = await cust.req('/app/guides');
