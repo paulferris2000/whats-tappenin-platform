@@ -394,7 +394,7 @@ r.get('/tags', (req, res) => {
   const dest = t => t.mode === 'page' ? (t.page_name ? html`Page: ${t.page_name}` : html`<span class="hint">No page</span>`) : (t.target_url ? html`<span class="hint">${t.target_url.replace(/^https?:\/\//, '').slice(0, 34)}</span>` : html`<span class="hint">Not set</span>`);
   const shown = rows.slice(0, 500);
   res.send(adm(req, 'Tags', html`<div class="top"><div><h1>Tags</h1><p class="sub">${num(all.length)} tags · ${num(counts.stock)} in stock</p></div>
-    <div class="row"><a class="btn ghost" href="/admin/tags/export.csv">Export all (CSV)</a><a class="btn" href="/admin/tags/new">+ Create tags</a></div></div>
+    <div class="row"><a class="btn ghost" href="/admin/tags/identify">Which tag is this?</a><a class="btn ghost" href="/admin/tags/export.csv">Export all (CSV)</a><a class="btn" href="/admin/tags/new">+ Create tags</a></div></div>
   <div class="grid tiles" style="margin-bottom:16px">
     <a class="stat tile ${view === 'all' ? 'on' : ''}" href="${qs({ view: 'all', type: '' })}"><div class="l">All tags</div><div class="v">${num(all.length)}</div></a>
     ${['live', 'setup', 'stock', 'frozen', 'off'].map(k => html`<a class="stat tile ${view === k ? 'on' : ''}" href="${qs({ view: k, type: '' })}" title="${TT.STATUS[k].desc}"><div class="l"><span class="badge ${TT.STATUS[k].cls}">${TT.STATUS[k].label}</span></div><div class="v">${num(counts[k])}</div></a>`)}
@@ -463,6 +463,22 @@ r.post('/tags/bulk', (req, res) => {
   audit(req.user.id, 'tags_bulk_' + act, 'batch', null, `${n} tag(s)${skipped ? `, ${skipped} skipped` : ''}`);
   const what = { on: 'switched on', off: 'switched off', type: 'updated', unassign: 'returned to stock', delete: 'deleted', assign: 'assigned' }[act];
   back(res, ret, `${n} tag${n === 1 ? '' : 's'} ${what}.${skipped ? ` ${skipped} skipped (${act === 'delete' ? 'only unused stock can be deleted' : 'they belong to another customer'}).` : ''}`);
+});
+
+r.get('/tags/identify', (req, res) => res.send(adm(req, 'Which tag is this?', D.identifyPage(req, { pollUrl: '/admin/tags/identify.json', back: '/admin/tags', title: 'Which tag is this?' }))));
+r.get('/tags/identify.json', (req, res) => {
+  const since = Math.max(Number(req.query.since) || 0, Date.now() - 10 * 60e3);
+  const rows = db.prepare(`SELECT t.id, t.code, t.label, t.product, t.last_seen_at, t.last_seen_device, u.business_name, u.name, u.email FROM tags t LEFT JOIN users u ON u.id=t.user_id
+    WHERE t.last_seen_at > ? ORDER BY t.last_seen_at DESC LIMIT 10`).all(since);
+  res.set('Cache-Control', 'no-store').json({ now: Date.now(), tags: rows.map(t => ({ code: t.code, label: t.label, type: t.product, owner: t.business_name || t.name || t.email || '', device: t.last_seen_device, at: t.last_seen_at, href: `/admin/tags/${t.id}` })) });
+});
+r.post('/tags/:id/delete', (req, res) => {
+  const t = getTag(req); if (!t) return res.status(404).send('Not found');
+  const taps = db.prepare('SELECT COUNT(*) c FROM taps WHERE tag_id=?').get(t.id).c;
+  if ((t.user_id || taps) && String(req.body.confirm || '').trim().toUpperCase() !== t.code) return back(res, `/admin/tags/${t.id}`, `Type the tag code ${t.code} to confirm.`, 'err');
+  db.prepare('DELETE FROM tags WHERE id=?').run(t.id);
+  audit(req.user.id, 'tag_deleted', 'tag', t.id, `${t.code}${t.user_id ? ' (user ' + t.user_id + ')' : ''}, ${taps} taps`);
+  back(res, '/admin/tags', `Tag ${t.code} deleted. Its link no longer works.`);
 });
 
 r.get('/tags/new', (req, res) => {
@@ -540,17 +556,19 @@ r.get('/tags/:id', async (req, res) => {
       <label class="check f"><input type="checkbox" name="enabled" value="1" ${t.enabled ? 'checked' : ''}><span>Switched on</span></label>
       <button class="btn">Save</button></form></div></div>
   ${(() => { const pg = owner && t.mode === 'page' && t.page_id ? db.prepare('SELECT * FROM pages WHERE id=? AND user_id=?').get(t.page_id, owner.id) : null;
-    return D.designCard(req, { tag: t, page: pg, base: pg ? `/admin/customers/${owner.id}/pages/${pg.id}` : '', editHref: pg ? `/admin/customers/${owner.id}/pages/${pg.id}` : '', ret: `/admin/tags/${t.id}`, createAction: owner ? `/admin/tags/${t.id}/design-page` : '' }); })()}`));
+    return D.designCard(req, { tag: t, page: pg, base: pg ? `/admin/customers/${owner.id}/pages/${pg.id}` : '', editHref: pg ? `/admin/customers/${owner.id}/pages/${pg.id}` : '', ret: `/admin/tags/${t.id}`, createAction: owner ? `/admin/tags/${t.id}/design-page` : '' }); })()}
+  ${(() => { const taps = db.prepare('SELECT COUNT(*) c FROM taps WHERE tag_id=?').get(t.id).c; const used = owner || taps;
+    return html`<details class="box" style="margin-top:18px"><summary>Delete this tag</summary>
+    <p class="hint" style="margin-top:10px">${used ? html`This tag ${owner ? 'belongs to a customer' : ''}${owner && taps ? ' and ' : ''}${taps ? html`has <b>${num(taps)}</b> recorded taps` : ''}. Deleting it breaks its link (the chip will show "Link not found") and removes its tap history from their stats. If it might be used again, switch it off or return it to stock instead.` : 'This tag has never been used. Deleting it breaks its link permanently.'}</p>
+    <form method="post" action="/admin/tags/${t.id}/delete" data-confirm="Delete tag ${t.code}? This can't be undone.">${csrfField(req)}
+      ${used ? html`<div class="f" style="max-width:280px"><label for="dc">Type <b class="mono">${t.code}</b> to confirm</label><input id="dc" name="confirm" autocomplete="off" required></div>` : ''}
+      <button class="btn sm danger">Delete tag permanently</button></form></details>`; })()}`));
 });
 
-r.post('/tags/:id/design-page', (req, res) => {
-  const t = getTag(req); if (!t) return res.status(404).send('Not found');
-  const owner = t.user_id ? db.prepare('SELECT * FROM users WHERE id=?').get(t.user_id) : null;
-  if (!owner) return back(res, `/admin/tags/${t.id}`, 'Assign the tag to a customer first.', 'err');
-  if (t.mode === 'page' && t.page_id) return back(res, `/admin/tags/${t.id}`, 'This tag already has a page.', 'err');
-  D.createDesignedPage(t, owner, req.body, req.user.id);
-  back(res, `/admin/tags/${t.id}`, 'Page created with that design. Add a logo below, then fill in the wording.');
-});
+r.post('/tags/:id/design-page', (req, res) => D.handleCreate(req, res, {
+  upload, imageExt, getTag: () => getTag(req), getOwner: t => (t.user_id ? db.prepare('SELECT * FROM users WHERE id=?').get(t.user_id) : null),
+  ret: t => `/admin/tags/${t.id}`, actorId: req.user.id, done: (to, msg, kind) => back(res, to, msg, kind),
+}));
 r.post('/customers/:id/pages/:pid/style', (req, res) => {
   const u = getCustomer(req), p = custPage(req); if (!u || !p) return res.status(404).send('Not found');
   D.applyStyle(p, req.body);

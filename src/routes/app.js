@@ -123,7 +123,7 @@ r.get('/tags', (req, res) => {
   const tags = all.filter(t => (!type || (t.product || 'Untyped') === type) && (!view || t.status === view));
   const qs = (o) => { const p = new URLSearchParams(); const m = { type, view, ...o }; for (const k in m) if (m[k]) p.set(k, m[k]); const s = p.toString(); return '/app/tags' + (s ? '?' + s : ''); };
   const setupN = all.filter(t => t.status === 'setup').length;
-  res.send(page(req, 'My tags', html`<div class="top"><div><h1>My tags</h1><p class="sub">Change where each tag goes at any time. No need to reprogram it.</p></div><a class="btn" href="/app/claim">Activate a tag</a></div>
+  res.send(page(req, 'My tags', html`<div class="top"><div><h1>My tags</h1><p class="sub">Change where each tag goes at any time. No need to reprogram it.</p></div><div class="row"><a class="btn ghost" href="/app/tags/identify">Which tag is this?</a><a class="btn" href="/app/claim">Activate a tag</a></div></div>
     ${accessBanner(req.user)}
     ${setupN ? html`<div class="flash warn">${setupN} tag${setupN === 1 ? ' needs' : 's need'} setting up. <a href="${qs({ view: 'setup' })}">Show ${setupN === 1 ? 'it' : 'them'}</a></div>` : ''}
     ${all.length > 1 ? html`<div class="chips">
@@ -139,6 +139,13 @@ r.get('/tags', (req, res) => {
       <td><span class="badge ${TT.STATUS[t.status].cls}">${TT.STATUS[t.status].label}</span></td>
       <td class="n">${num(t.taps30)}</td><td class="n"><a class="btn sm ghost" href="/app/tags/${t.id}">Edit</a></td></tr>`)}
     </tbody></table></div>` : all.length ? html`<div class="empty">No tags match. <a href="/app/tags">Show all</a></div>` : html`<div class="empty">You haven't activated any tags yet.<br><br><a class="btn" href="/app/claim">Activate a tag</a></div>`}</div>`));
+});
+
+r.get('/tags/identify', (req, res) => res.send(page(req, 'Which tag is this?', D.identifyPage(req, { pollUrl: '/app/tags/identify.json', back: '/app/tags', title: 'Which tag is this?' }))));
+r.get('/tags/identify.json', (req, res) => {
+  const since = Math.max(Number(req.query.since) || 0, Date.now() - 10 * 60e3);
+  const rows = db.prepare('SELECT id, code, label, product, last_seen_at, last_seen_device FROM tags WHERE user_id=? AND last_seen_at > ? ORDER BY last_seen_at DESC LIMIT 10').all(req.user.id, since);
+  res.set('Cache-Control', 'no-store').json({ now: Date.now(), tags: rows.map(t => ({ code: t.code, label: t.label, type: t.product, owner: '', device: t.last_seen_device, at: t.last_seen_at, href: `/app/tags/${t.id}` })) });
 });
 
 const ownTag = (req) => db.prepare('SELECT * FROM tags WHERE id=? AND user_id=?').get(Number(req.params.id), req.user.id);
@@ -187,12 +194,10 @@ r.post('/tags/:id', (req, res) => {
   back(res, `/app/tags/${t.id}`, 'Saved. Taps now go to the new destination.');
 });
 
-r.post('/tags/:id/design-page', (req, res) => {
-  const t = ownTag(req); if (!t) return res.status(404).send('Not found');
-  if (t.mode === 'page' && t.page_id) return back(res, `/app/tags/${t.id}`, 'This tag already has a page.', 'err');
-  const pid = D.createDesignedPage(t, req.user, req.body, req.user.id);
-  back(res, `/app/tags/${t.id}`, 'Page created with your design. Add your logo below, then fill in the wording.');
-});
+r.post('/tags/:id/design-page', (req, res) => D.handleCreate(req, res, {
+  upload, imageExt, getTag: () => ownTag(req), getOwner: () => req.user, ret: t => `/app/tags/${t.id}`, actorId: req.user.id,
+  done: (to, msg, kind) => back(res, to, msg, kind),
+}));
 r.post('/pages/:id/style', (req, res) => {
   const p = ownPage(req); if (!p) return res.status(404).send('Not found');
   D.applyStyle(p, req.body);

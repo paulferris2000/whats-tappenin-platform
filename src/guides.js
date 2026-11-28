@@ -7,7 +7,7 @@ const GUIDES = [
     steps: [
       ['Activate your tag', 'Your tag came with a card showing a tag code and an activation code. Enter both to link the tag to your account.', ['/app/claim', 'Activate a tag']],
       ['Choose what it opens', 'Open the tag in My tags and pick a web address or one of your hosted pages, such as a review page.', ['/app/tags', 'Open My tags']],
-      ['Make it look like you', 'On the same screen, use the Design panel to pick a theme and upload your logo. The colours are matched to your logo automatically.'],
+      ['Make it look like you', 'On the same screen, the Design panel asks for your logo first, then picks a matching theme and colour for you. Change them if you like, then create the page.'],
       ['Connect your reviews', 'Connect Google and add your Tripadvisor listing so your dashboard shows your rating and review growth.', ['/app/reviews', 'Go to Reviews']],
       ['Test it', 'Tap the tag with your own phone. If it opens the right thing, put it out for customers.'],
     ],
@@ -42,6 +42,7 @@ const GUIDES = [
       ['Filter by status', 'Live tags are working. "Needs setup" tags don\'t have a destination yet. "Switched off" tags are paused.'],
       ['Fix tags that need setup', 'If you see the yellow "need setting up" banner, click "Show them" and give each one a destination.'],
       ['Check what\'s popular', 'The Taps (30d) column shows how often each tag was tapped in the last 30 days.'],
+      ['Not sure which tag is which?', 'Click "Which tag is this?" on My tags, then tap the tag with your phone. Its code and name pop up on screen within a few seconds. Give it a clear name like "Table 4" so you never have to check again.', ['/app/tags/identify', 'Which tag is this?']],
     ],
   },
   {

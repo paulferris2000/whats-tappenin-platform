@@ -21,21 +21,68 @@ function designCard(req, { tag, page, base, editHref, ret, createAction }) {
   }
   if (!createAction) return html`<div class="card"><h2>Design</h2><p class="hint">Assign this tag to a customer first. Then you can choose its theme, colours and logo here.</p></div>`;
   const hasLink = tag.mode === 'url' && tag.target_url;
+  const tok = req.session ? req.session.csrf : '';
   return html`<div class="card"><h2>Design</h2>
-    <p class="hint" style="margin-top:-4px">${hasLink ? html`This tag goes straight to <b>${tag.target_url.replace(/^https?:\/\//, '').slice(0, 50)}</b>. Give it a branded page with your theme and logo instead.` : "This tag doesn't have a page yet. Pick what it should show and a theme, and we'll create the page for you."}</p>
-    <form method="post" action="${createAction}">${csrfField(req)}
-      <div class="f"><label for="dt">Page type</label><select id="dt" name="template">
+    <p class="hint" style="margin-top:-4px">${hasLink ? html`This tag goes straight to <b>${tag.target_url.replace(/^https?:\/\//, '').slice(0, 50)}</b>. Give it a branded page with your logo and theme instead.` : "This tag doesn't have a page yet. Add a logo, pick what it should show and a theme, and we'll create the page for you."}</p>
+    <form method="post" action="${createAction}?_csrf=${encodeURIComponent(tok)}" enctype="multipart/form-data" data-logo-first>
+      <div class="f"><label for="dl"><b>1. Your logo</b> <span class="hint">optional · PNG, JPG or WebP up to 2 MB</span></label><input id="dl" type="file" name="logo" accept="image/png,image/jpeg,image/webp">
+        <div class="suggest" data-live-suggest hidden style="margin-top:10px"><b>Matched to your logo</b><span class="sws"></span><span class="hint rec"></span></div>
+        <input type="hidden" name="logo_accent"><input type="hidden" name="logo_theme"></div>
+      <div class="f"><label for="dt"><b>2. Page type</b></label><select id="dt" name="template">
         ${hasLink ? html`<option value="from_link">Branded page with a button to my current link</option>` : ''}
         <option value="reviews">Review page (Google / Tripadvisor)</option><option value="guide">Guest guide (Airbnb / hotel)</option><option value="links">Links page</option><option value="card">Contact card</option></select></div>
+      <p style="font-weight:700;margin:4px 0 0">3. Theme</p>
       <div class="fgrid">${P.themePicker({})}</div>
       <button class="btn">Create page with this design</button></form>
-    <p class="hint" style="margin-top:10px">You can add your logo and fill in the wording straight after.</p></div>`;
+    <p class="hint" style="margin-top:10px">You can change the logo, theme and wording any time afterwards.</p></div>`;
+}
+
+// Save an uploaded logo onto a page. Returns an error message, or '' if fine.
+function storeLogo(page, file, ext) {
+  const fs = require('fs'), path = require('path'), crypto = require('crypto'), cfg = require('./config');
+  if (!file) return '';
+  if (!ext) return 'Please upload a PNG, JPG or WebP image.';
+  const name = `${crypto.randomBytes(12).toString('hex')}.${ext}`;
+  fs.writeFileSync(path.join(cfg.DATA_DIR, 'uploads', name), file.buffer);
+  if (page.logo) fs.rm(path.join(cfg.DATA_DIR, 'uploads', page.logo), () => {});
+  db.prepare('UPDATE pages SET logo=?, updated_at=? WHERE id=?').run(name, Date.now(), page.id);
+  return '';
+}
+
+// Handle the Design panel's create form (multipart, logo optional) for both portals.
+function handleCreate(req, res, { upload, imageExt, getTag, getOwner, ret, actorId, done }) {
+  upload.single('logo')(req, res, err => {
+    req.body = { ...(req.body || {}), _csrf: req.query._csrf || (req.body && req.body._csrf) };
+    if (!A.csrfOk(req)) return res.status(403).send('This form has expired. Refresh and try again.');
+    const t = getTag(); if (!t) return res.status(404).send('Not found');
+    const to = ret(t);
+    if (err) return done(to, err.code === 'LIMIT_FILE_SIZE' ? 'That image is over 2 MB.' : 'Upload failed.', 'err');
+    const owner = getOwner(t);
+    if (!owner) return done(to, 'Assign the tag to a customer first.', 'err');
+    if (t.mode === 'page' && t.page_id) return done(to, 'This tag already has a page.', 'err');
+    const ext = req.file && req.file.size ? imageExt(req.file.buffer) : null;
+    if (req.file && req.file.size && !ext) return done(to, 'Please upload a PNG, JPG or WebP image.', 'err');
+    const pid = createDesignedPage(t, owner, req.body, actorId);
+    if (ext) storeLogo(db.prepare('SELECT * FROM pages WHERE id=?').get(pid), req.file, ext);
+    done(to, ext ? 'Page created with your logo and design. Now fill in the wording.' : 'Page created with your design. Add a logo below, then fill in the wording.');
+  });
+}
+
+// "Which tag is this?" — tap a tag with any phone and it shows up here within a couple of seconds.
+function identifyPage(req, { pollUrl, back: backHref, title }) {
+  return html`<div class="top"><div><h1>${title}</h1><p class="sub">Tap any tag with your phone. It appears here within a few seconds, so you know exactly which one you're holding.</p></div><a class="btn ghost" href="${backHref}">Back to tags</a></div>
+  <div class="card identify" data-identify="${pollUrl}">
+    <div class="pulse"><span></span></div>
+    <p class="identify-wait"><b>Waiting for a tap…</b><br><span class="hint">Keep this page open on your computer (or another tab) and tap the tag with your phone.</span></p>
+    <div class="identify-list"></div>
+  </div>`;
 }
 
 function applyStyle(page, body) {
   const d = JSON.parse(page.data || '{}');
   d.theme = P.themeKey(body.theme);
   d.accent = P.hex(body.accent);
+  if (body.logo_light !== undefined) d.logo_light = body.logo_light === '1';
   db.prepare('UPDATE pages SET data=?, updated_at=? WHERE id=?').run(JSON.stringify(d), Date.now(), page.id);
 }
 
@@ -82,4 +129,4 @@ function createDesignedPage(tag, owner, body, actorId) {
   return pageId;
 }
 
-module.exports = { designCard, applyStyle, convertTag, createDesignedPage, safeRet, matchLogoColours };
+module.exports = { identifyPage, handleCreate, storeLogo, designCard, applyStyle, convertTag, createDesignedPage, safeRet, matchLogoColours };

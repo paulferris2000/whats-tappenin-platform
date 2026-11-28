@@ -105,6 +105,16 @@ ol.steps li{counter-increment:s;display:flex;gap:14px;padding:14px 0;border-bott
 ol.steps li:last-child{border-bottom:0}
 ol.steps li::before{content:counter(s);flex:0 0 32px;height:32px;border-radius:50%;background:var(--k);color:var(--y);display:grid;place-items:center;font-weight:800}
 ol.steps p{margin:4px 0 8px;color:var(--muted)}
+.identify{text-align:center;padding:34px 20px}
+.pulse{width:64px;height:64px;margin:0 auto 14px;position:relative}
+.pulse span,.pulse::after{position:absolute;inset:0;border-radius:50%;background:var(--y)}
+.pulse::after{content:"";animation:wtpulse 1.6s ease-out infinite}
+@keyframes wtpulse{from{transform:scale(1);opacity:.7}to{transform:scale(2.2);opacity:0}}
+@media(prefers-reduced-motion:reduce){.pulse::after{animation:none}}
+.identify-list{display:grid;gap:10px;max-width:560px;margin:18px auto 0;text-align:left}
+.identify-hit{display:flex;justify-content:space-between;align-items:center;gap:12px;border:1px solid var(--line);border-radius:14px;padding:14px 16px;text-decoration:none;color:inherit}
+.identify-hit.new{border-color:var(--k);box-shadow:0 0 0 3px var(--y)}
+.identify-hit .code{font-size:22px;font-weight:800;letter-spacing:.04em}
 .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px}
 .tabs a{padding:8px 14px;border-radius:999px;text-decoration:none;font-weight:600;font-size:14px;background:#EEEDE4}
 .tabs a.on{background:var(--k);color:var(--y)}
@@ -159,6 +169,10 @@ const lightLogo=tot>0&&light/tot>.5;
 let theme='classic';if(lightLogo)theme='midnight';else if(a&&a.s>.5&&lum>90)theme='bold';else if(a&&lum<90)theme='clean';
 if(!a&&lightLogo)return{colors:['#FFFFFF'],accent:'#FFFFFF',theme:'midnight',light:true};
 return{colors:out.map(hx),accent:a?hx(a):null,theme,light:lightLogo}}catch(e){return null}}
+document.querySelectorAll('[data-identify]').forEach(box=>{let since=Date.now()-1500;const list=box.querySelector('.identify-list'),wait=box.querySelector('.identify-wait');const seen=new Map();const dev={ios:'iPhone',android:'Android',other:'phone'};const esc=s=>String(s||'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const draw=now=>{list.innerHTML=[...seen.values()].sort((a,b)=>b.at-a.at).map((t,i)=>'<a class="identify-hit'+(i===0&&now-t.at<8000?' new':'')+'" href="'+esc(t.href)+'"><span><span class="code mono">'+esc(t.code)+'</span><br><span class="hint">'+esc([t.label||'No label',t.type,t.owner].filter(Boolean).join(' · '))+'</span></span><span class="hint">'+esc(dev[t.device]||'phone')+', '+Math.max(1,Math.round((now-t.at)/1000))+'s ago →</span></a>').join('');if(seen.size)wait.innerHTML='<b>Tap another tag any time.</b>'};
+const poll=()=>fetch(box.dataset.identify+'?since='+since,{credentials:'same-origin'}).then(r=>r.ok?r.json():null).then(d=>{if(!d)return;d.tags.forEach(t=>seen.set(t.code,t));draw(d.now)}).catch(()=>{});
+poll();setInterval(()=>{if(!document.hidden)poll()},2000);});
 document.querySelectorAll('[data-selall]').forEach(all=>{const f=all.closest('form');const boxes=()=>[...f.querySelectorAll('input[name=ids]')];const cnt=f.querySelector('[data-selcount]');const upd=()=>{const n=boxes().filter(b=>b.checked).length;if(cnt)cnt.textContent=n?n+' selected':'None selected';all.checked=n>0&&n===boxes().length;all.indeterminate=n>0&&n<boxes().length;};all.addEventListener('change',()=>{boxes().forEach(b=>b.checked=all.checked);upd()});f.addEventListener('change',e=>{if(e.target.name==='ids')upd()});const act=f.querySelector('select[name=action]');if(act){const sh=()=>f.querySelectorAll('[data-for]').forEach(el=>{el.hidden=el.dataset.for!==act.value});act.addEventListener('change',sh);sh();}f.addEventListener('submit',e=>{if(!boxes().some(b=>b.checked)){e.preventDefault();alert('Tick at least one tag first.');return}if(act&&act.value==='delete'&&!confirm('Delete the selected unused tags? This cannot be undone.'))e.preventDefault();});upd();});
 document.querySelectorAll('[data-filter]').forEach(inp=>{const box=inp.closest('.picker');inp.addEventListener('input',()=>{const q=inp.value.trim().toLowerCase();let n=0;box.querySelectorAll('[data-filter-item]').forEach(el=>{const show=!q||el.dataset.filterItem.includes(q);el.hidden=!show;if(show)n++});const none=box.querySelector('.pick-none');if(none)none.hidden=n>0;});inp.addEventListener('keydown',e=>{if(e.key==='Enter')e.preventDefault()});});
 var WT_THEME_NAMES={classic:'Classic',midnight:'Midnight',clean:'Clean',warm:'Warm',bold:'Bold'};
@@ -166,7 +180,8 @@ function wtDots(cols){return cols.map(c=>'<span class="sw-dot" style="background
 document.querySelectorAll('.suggest[data-logo]').forEach(box=>{const img=new Image();img.onload=()=>{const p=wtPalette(img);if(!p||!p.accent)return;
 box.querySelector('.sws').innerHTML=wtDots(p.colors);box.querySelector('.rec').textContent='Recommended theme: '+WT_THEME_NAMES[p.theme];box.hidden=false;
 box.querySelector('[data-apply-suggest]').addEventListener('click',()=>{const f=box.closest('form');const ac=f.querySelector('input[name=accent]');if(ac)ac.value=p.accent.toLowerCase();const t=f.querySelector('input[name=theme][value='+p.theme+']');if(t)t.checked=true;box.querySelector('[data-apply-suggest]').textContent='Applied. Now save';});};img.src=box.dataset.logo;});
-document.querySelectorAll('form input[type=file][name=logo]').forEach(inp=>inp.addEventListener('change',()=>{const f=inp.closest('form'),file=inp.files[0];if(!file)return;const r=new FileReader();r.onload=()=>{const img=new Image();img.onload=()=>{const p=wtPalette(img);if(!p||!p.accent)return;f.querySelector('[name=logo_accent]').value=p.accent;f.querySelector('[name=logo_theme]').value=p.theme;f.querySelector('[name=logo_light]').value=p.light?'1':'';const pv=f.querySelector('.logo-preview');if(pv)pv.innerHTML=' '+wtDots(p.colors)+' → '+WT_THEME_NAMES[p.theme];};img.src=r.result};r.readAsDataURL(file);}));
+document.querySelectorAll('form[data-logo-first] input[type=file][name=logo]').forEach(inp=>inp.addEventListener('change',()=>{const f=inp.closest('form'),file=inp.files[0],box=f.querySelector('[data-live-suggest]');if(!file){box.hidden=true;return}const r=new FileReader();r.onload=()=>{const img=new Image();img.onload=()=>{const p=wtPalette(img);if(!p||!p.accent)return;f.querySelector('[name=logo_accent]').value=p.accent;f.querySelector('[name=logo_theme]').value=p.theme;const ll=f.querySelector('[name=logo_light]');if(ll)ll.value=p.light?'1':'';const ac=f.querySelector('input[name=accent]');if(ac)ac.value=p.accent.toLowerCase();const t=f.querySelector('input[name=theme][value='+p.theme+']');if(t)t.checked=true;box.querySelector('.sws').innerHTML=wtDots(p.colors);box.querySelector('.rec').textContent='We picked the '+WT_THEME_NAMES[p.theme]+' theme and your accent colour. Change them below if you like.';box.hidden=false;};img.src=r.result};r.readAsDataURL(file);}));
+document.querySelectorAll('form:not([data-logo-first]) input[type=file][name=logo]').forEach(inp=>inp.addEventListener('change',()=>{const f=inp.closest('form'),file=inp.files[0];if(!file)return;const r=new FileReader();r.onload=()=>{const img=new Image();img.onload=()=>{const p=wtPalette(img);if(!p||!p.accent)return;f.querySelector('[name=logo_accent]').value=p.accent;f.querySelector('[name=logo_theme]').value=p.theme;f.querySelector('[name=logo_light]').value=p.light?'1':'';const pv=f.querySelector('.logo-preview');if(pv)pv.innerHTML=' '+wtDots(p.colors)+' → '+WT_THEME_NAMES[p.theme];};img.src=r.result};r.readAsDataURL(file);}));
 </script>
 </body></html>`);
 }

@@ -133,6 +133,11 @@ CREATE TABLE IF NOT EXISTS oauth_states (
 CREATE TABLE IF NOT EXISTS stripe_events (id TEXT PRIMARY KEY, ts INTEGER NOT NULL);
 `);
 
+// Lightweight migrations for columns added after launch.
+for (const [t, c, def] of [['tags', 'last_seen_at', 'INTEGER'], ['tags', 'last_seen_device', "TEXT NOT NULL DEFAULT ''"]]) {
+  if (!db.prepare(`PRAGMA table_info(${t})`).all().some(x => x.name === c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${def}`);
+}
+
 function audit(actorId, action, targetType = '', targetId = null, detail = '') {
   db.prepare('INSERT INTO audit (actor_id, action, target_type, target_id, detail, ts) VALUES (?,?,?,?,?,?)')
     .run(actorId ?? null, action, targetType, targetId, String(detail).slice(0, 1000), Date.now());

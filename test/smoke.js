@@ -380,6 +380,50 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(!r2.headers.get('location').startsWith('https://evil'), 'bulk return address can\'t leave the admin');
   }
 
+  console.log('Logo first, identify, delete');
+  {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    await admin.post('/admin/tags/generate', { count: '1', product: 'Review stand', assign_to: String(custId), label: 'Logo first' }, '/admin/tags/new');
+    const lt = db.prepare("SELECT * FROM tags WHERE label='Logo first'").get();
+    let x = await cust.req(`/app/tags/${lt.id}`);
+    ok(x.text_.includes('enctype="multipart/form-data" data-logo-first') && x.text_.indexOf('1. Your logo') < x.text_.indexOf('3. Theme'), 'new tag design panel asks for the logo before the theme');
+    const tok = await cust.csrf(`/app/tags/${lt.id}`);
+    const fd = new FormData(); fd.append('template', 'reviews'); fd.append('theme', 'bold'); fd.append('accent', '#123456'); fd.append('logo_light', '');
+    fd.append('logo', new Blob([png], { type: 'image/png' }), 'logo.png');
+    x = await fetch(base + `/app/tags/${lt.id}/design-page?_csrf=${encodeURIComponent(tok)}`, { method: 'POST', headers: { cookie: cust.cookie }, body: fd, redirect: 'manual' });
+    const lt2 = db.prepare('SELECT * FROM tags WHERE id=?').get(lt.id), lp = lt2.page_id && db.prepare('SELECT * FROM pages WHERE id=?').get(lt2.page_id);
+    ok(lp && lp.logo && JSON.parse(lp.data).theme === 'bold' && x.headers.get('location').includes('logo'), 'page created with logo and theme in one go');
+    const fd2 = new FormData(); fd2.append('template', 'reviews'); fd2.append('logo', new Blob([Buffer.from('not an image')], { type: 'image/png' }), 'x.png');
+    await admin.post('/admin/tags/generate', { count: '1', product: 'Sticker', assign_to: String(custId), label: 'Bad logo' }, '/admin/tags/new');
+    const bt2 = db.prepare("SELECT * FROM tags WHERE label='Bad logo'").get();
+    x = await fetch(base + `/app/tags/${bt2.id}/design-page?_csrf=${encodeURIComponent(tok)}`, { method: 'POST', headers: { cookie: cust.cookie }, body: fd2, redirect: 'manual' });
+    ok(x.headers.get('location').includes('err=') && !db.prepare('SELECT page_id FROM tags WHERE id=?').get(bt2.id).page_id, 'non-image logo rejected, nothing created');
+
+    const t0 = Date.now() - 1000;
+    await new Client().req(`/t/${lt.code}`);
+    x = await cust.req(`/app/tags/identify.json?since=${t0}`);
+    ok(JSON.parse(x.text_).tags.some(t => t.code === lt.code), 'customer identify shows the tag just tapped');
+    const stock = db.prepare('SELECT * FROM tags WHERE user_id IS NULL LIMIT 1').get() || (await admin.post('/admin/tags/generate', { count: '1' }, '/admin/tags/new'), db.prepare('SELECT * FROM tags WHERE user_id IS NULL LIMIT 1').get());
+    x = await new Client().req(`/t/${stock.code}`);
+    ok(x.text_.includes(stock.code), 'unactivated tag shows its code when tapped');
+    x = await admin.req(`/admin/tags/identify.json?since=${t0}`);
+    const ids = JSON.parse(x.text_).tags.map(t => t.code);
+    ok(ids.includes(stock.code) && ids.includes(lt.code), 'admin identify shows stock and customer tags');
+    x = await cust.req(`/app/tags/identify.json?since=${t0}`);
+    ok(!JSON.parse(x.text_).tags.some(t => t.code === stock.code), "customers only see their own tags in identify");
+    x = await cust.req('/app/tags/identify');
+    ok(x.status === 200 && x.text_.includes('data-identify="/app/tags/identify.json"'), 'identify page renders');
+
+    x = await admin.post(`/admin/tags/${lt.id}/delete`, { confirm: 'WRONG' }, `/admin/tags/${lt.id}`);
+    ok(db.prepare('SELECT 1 FROM tags WHERE id=?').get(lt.id) && x.headers.get('location').includes('err='), 'deleting a used tag needs the code typed');
+    x = await admin.post(`/admin/tags/${lt.id}/delete`, { confirm: lt.code.toLowerCase() }, `/admin/tags/${lt.id}`);
+    ok(!db.prepare('SELECT 1 FROM tags WHERE id=?').get(lt.id), 'admin can delete a tag');
+    x = await new Client().req(`/t/${lt.code}`);
+    ok(x.status === 404, 'deleted tag link stops working');
+    x = await cust.post(`/admin/tags/${bt2.id}/delete`, {}, '/app/tags');
+    ok(db.prepare('SELECT 1 FROM tags WHERE id=?').get(bt2.id), "customers can't delete tags");
+  }
+
   console.log('Guides');
   {
     let g = await cust.req('/app/guides');

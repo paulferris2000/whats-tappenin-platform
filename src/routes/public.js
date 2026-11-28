@@ -24,8 +24,10 @@ r.get('/t/:code', (req, res) => {
   const tag = db.prepare('SELECT * FROM tags WHERE code=?').get(code);
   noStore(res);
   if (!tag) return res.status(404).send(noticePage('Link not found', "We couldn't find this tag. Check you've tapped a What's Tappenin'? product."));
+  const ua0 = req.get('user-agent') || '';
+  if (!BOT.test(ua0)) db.prepare('UPDATE tags SET last_seen_at=?, last_seen_device=? WHERE id=?').run(Date.now(), device(ua0), tag.id);
   if (!tag.user_id) {
-    return res.send(noticePage('Ready to set up', 'This tag is brand new and hasn\'t been activated yet.',
+    return res.send(noticePage('Ready to set up', `This tag (code ${tag.code}) is brand new and hasn't been activated yet.`,
       { status: html`<a class="b" href="/app/claim?code=${tag.code}">Activate this tag</a>` }));
   }
   const owner = db.prepare('SELECT * FROM users WHERE id=?').get(tag.user_id);
