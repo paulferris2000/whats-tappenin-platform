@@ -245,4 +245,7 @@ async function withLive(sources) {
   return sources;
 }
 
-module.exports = { placesAvailable, resolveGooglePlace, googlePlaceLive, isGoogleLink, GOOGLE_HOST, taAvailable, parseTripadvisorId, withLive, available, startAuth, checkState, finishAuth, connection, listLocations, refresh, refreshDue, disconnect, startScheduler };
+// Live review numbers need a Google Places or Tripadvisor key. Until one is set, the Reviews
+// section is hidden from customers (nav, dashboard, guides) so nothing looks broken.
+const reviewsOn = () => placesAvailable() || taAvailable();
+module.exports = { reviewsOn, placesAvailable, resolveGooglePlace, googlePlaceLive, isGoogleLink, GOOGLE_HOST, taAvailable, parseTripadvisorId, withLive, available, startAuth, checkState, finishAuth, connection, listLocations, refresh, refreshDue, disconnect, startScheduler };

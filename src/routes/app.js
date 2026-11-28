@@ -57,6 +57,7 @@ async function dashboardBody(userId, period = Pd.fromQuery({})) {
   const tags = stats.tagTable(userId, period);
   const vs = Pd.vsText(period), pl = period.label.toLowerCase().startsWith('last') || period.label.startsWith('This') || period.label === 'All time' ? period.label.toLowerCase() : period.label;
   const srcs = await reviews.withLive(stats.reviewSources(userId));
+  const reviewsOn = reviews.reviewsOn();
   const tc = period.allTime ? { cls: 'flat', text: 'since your first tap' } : change(s.taps, s.tapsPrev, vs), rc = period.allTime ? { cls: 'flat', text: 'since your first tap' } : change(s.reviewClicks, s.reviewClicksPrev, vs);
   const gained = srcs.reduce((a, x) => a + (x.platform === 'google' && !reviews.isGoogleLink(x) ? (x.gained || 0) : 0), 0);
   const hasAutoGoogle = srcs.some(x => x.platform === 'google' && !reviews.isGoogleLink(x) && x.latest);
@@ -67,21 +68,24 @@ async function dashboardBody(userId, period = Pd.fromQuery({})) {
   const conv = s.taps ? Math.round((s.reviewClicks / s.taps) * 100) : 0;
   const devTotal = s.devices.reduce((a, d) => a + d.n, 0) || 1;
   return html`
-  <div class="grid g4" style="margin-bottom:18px">
+  <div class="grid ${reviewsOn ? 'g4' : 'g3'}" style="margin-bottom:18px">
     <div class="stat"><div class="l">Taps · ${pl}</div><div class="v">${num(s.taps)}</div><div class="d ${tc.cls}">${tc.text}</div></div>
     <div class="stat"><div class="l">Review button clicks · ${pl}</div><div class="v">${num(s.reviewClicks)}</div><div class="d ${rc.cls}">${rc.text}</div></div>
-    <div class="stat"><div class="l">Reviews · Google &amp; Tripadvisor</div><div class="v">${hasData ? num(totalReviews) : '–'}</div><div class="d flat">${hasData ? (hasAutoGoogle ? html`<span class="${gained > 0 ? 'up' : 'flat'}">${gained > 0 ? '+' : ''}${num(gained)} on Google this month</span>` : avgRating ? html`★ ${avgRating.toFixed(1)} average rating` : 'live from Google & Tripadvisor') : html`<a href="/app/reviews">Connect your reviews</a>`}</div></div>
-    <div class="stat"><div class="l">Tap to review rate</div><div class="v">${s.taps ? conv + '%' : '–'}</div><div class="d flat">of taps led to a review click</div></div>
+    ${reviewsOn ? html`<div class="stat"><div class="l">Reviews · Google &amp; Tripadvisor</div><div class="v">${hasData ? num(totalReviews) : '–'}</div><div class="d flat">${hasData ? (hasAutoGoogle ? html`<span class="${gained > 0 ? 'up' : 'flat'}">${gained > 0 ? '+' : ''}${num(gained)} on Google this month</span>` : avgRating ? html`★ ${avgRating.toFixed(1)} average rating` : 'live from Google & Tripadvisor') : html`<a href="/app/reviews">Connect your reviews</a>`}</div></div>
+    ` : ''}<div class="stat"><div class="l">Tap to review rate</div><div class="v">${s.taps ? conv + '%' : '–'}</div><div class="d flat">of taps led to a review click</div></div>
   </div>
   <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h2>${period.bucket === 'month' ? 'Monthly' : 'Daily'} activity</h2>
     <span class="row hint"><span style="display:inline-block;width:12px;height:12px;background:#F2D93B;border-radius:3px"></span>Taps <span style="display:inline-block;width:12px;height:12px;background:#141414;border-radius:3px;margin-left:8px"></span>Review clicks</span></div>
     ${barChart(s.tapSeries, { second: s.clickSeries, name: 'Taps', name2: 'Review clicks' })}
   </div>
   <div class="grid g2">
-    <div class="card"><h2>Reviews</h2>
+    ${reviewsOn ? html`<div class="card"><h2>Reviews</h2>
       ${srcs.length ? srcs.map(x => reviewSummary(x)) : html`<p class="hint">Your Google and Tripadvisor ratings appear here automatically. <a href="/app/reviews">Connect them</a>.</p>`}
       ${s.byPlatform.length ? html`<p class="hint">Review clicks (${pl}): ${s.byPlatform.map(b => `${PLATFORM[b.target] || b.target} ${num(b.n)}`).join(' · ')}</p>` : ''}
-    </div>
+    </div>` : html`<div class="card"><h2>Review clicks by site</h2>
+      ${s.byPlatform.length ? s.byPlatform.map(b => html`<div class="row" style="justify-content:space-between;margin-bottom:10px"><span>${PLATFORM[b.target] || b.target}</span><b>${num(b.n)}</b></div>`) : html`<p class="hint">When customers press "Review us on Google" or "Review us on Tripadvisor" on your review page, it's counted here.</p>`}
+      <p class="hint">${pl}</p>
+    </div>`}
     <div class="card"><h2>Phones used</h2>
       ${s.devices.length ? s.devices.map(d => html`<div style="margin-bottom:10px"><div class="row" style="justify-content:space-between"><span>${DEVICE[d.device] || d.device}</span><b>${num(d.n)}</b></div>
         <div style="height:10px;background:#EEEDE4;border-radius:6px;overflow:hidden"><div style="height:100%;width:${Math.round(d.n / devTotal * 100)}%;background:#141414"></div></div></div>`) : html`<p class="hint">No taps in this period.</p>`}
@@ -102,17 +106,17 @@ r.get('/', async (req, res) => {
   res.send(page(req, 'Dashboard', html`
     <div class="top"><div><h1>Hello${u.name ? ', ' + u.name.split(' ')[0] : ''}</h1><p class="sub">Here's how your tags are performing.</p></div>
       ${S.canActivate(req.user) ? html`<a class="btn ghost" href="/app/claim">Activate a tag</a>` : ''}</div>
-    ${accessBanner(u)}${(() => { const first = stats.firstTap(u.id); req._period = Pd.fromQuery(req.query, { earliest: first }); return Pd.bar(req._period, '/app', first); })()}${!db.prepare("SELECT 1 FROM tags WHERE user_id=? AND enabled=1 AND ((mode='page' AND page_id IS NOT NULL) OR (mode='url' AND target_url<>'')) LIMIT 1").get(u.id) ? html`<div class="card guide-hero"><div><h2>Let's get your first tag live</h2><p class="hint">Follow the 5-step setup guide. It takes about five minutes.</p></div><a class="btn" href="/app/guides/getting-started">Open the guide</a></div>` : ''}${await dashboardBody(u.id, req._period)}`));
+    ${accessBanner(u)}${(() => { const first = stats.firstTap(u.id); req._period = Pd.fromQuery(req.query, { earliest: first }); return Pd.bar(req._period, '/app', first); })()}${!db.prepare("SELECT 1 FROM tags WHERE user_id=? AND enabled=1 AND ((mode='page' AND page_id IS NOT NULL) OR (mode='url' AND target_url<>'')) LIMIT 1").get(u.id) ? html`<div class="card guide-hero"><div><h2>Let's get your first tag live</h2><p class="hint">Follow the short setup guide. It takes about five minutes.</p></div><a class="btn" href="/app/guides/getting-started">Open the guide</a></div>` : ''}${await dashboardBody(u.id, req._period)}`));
 });
 
 // ---------- guides ----------
 r.get('/guides', (req, res) => {
   res.send(page(req, 'Guides', html`<div class="top"><div><h1>Guides</h1><p class="sub">Step-by-step help for everything in your portal.</p></div></div>
     <div class="card guide-hero"><div><h2>New here?</h2><p class="hint">Get your first tag live in about five minutes.</p></div><a class="btn" href="/app/guides/getting-started">Start the setup guide</a></div>
-    ${G.GROUPS.filter(g => g !== 'Start here').map(g => html`<h2 class="guide-group">${g}</h2><div class="guide-grid">${G.list(S.canActivate(req.user)).filter(x => x.group === g).map(x => html`<a class="card guide-card" href="/app/guides/${x.slug}"><b>${x.title}</b><span class="hint">${x.intro}</span><span class="guide-meta">${x.steps.length} steps · ${x.time}</span></a>`)}</div>`)}`));
+    ${G.GROUPS.filter(g => g !== 'Start here').map(g => html`<h2 class="guide-group">${g}</h2><div class="guide-grid">${G.list(S.canActivate(req.user), reviews.reviewsOn()).filter(x => x.group === g).map(x => html`<a class="card guide-card" href="/app/guides/${x.slug}"><b>${x.title}</b><span class="hint">${x.intro}</span><span class="guide-meta">${x.steps.length} steps · ${x.time}</span></a>`)}</div>`)}`));
 });
 r.get('/guides/:slug', (req, res) => {
-  const L = G.list(S.canActivate(req.user)), g = L.find(x => x.slug === req.params.slug); if (!g) return res.status(404).send('Not found');
+  const L = G.list(S.canActivate(req.user), reviews.reviewsOn()), g = L.find(x => x.slug === req.params.slug); if (!g) return res.status(404).send('Not found');
   const i = L.indexOf(g), prev = L[i - 1], next = L[i + 1];
   res.send(page(req, g.title, html`<div class="top"><div><p class="sub"><a href="/app/guides">Guides</a> › ${g.group}</p><h1>${g.title}</h1><p class="sub">${g.intro} · ${g.time}</p></div></div>
     <div class="card" style="max-width:760px"><ol class="steps">${g.steps.map(([t, d, link]) => html`<li><div><b>${t}</b><p>${d}</p>${link ? html`<a class="btn sm ghost" href="${link[0]}">${link[1]} →</a>` : ''}</div></li>`)}</ol>
@@ -352,10 +356,11 @@ function googleCard(req) {
 const isAuto = x => x.platform === 'google' && /^accounts\//.test(x.external_id);
 
 r.get('/reviews', async (req, res) => {
+  if (!reviews.reviewsOn()) return res.redirect('/app');
   const srcs = await reviews.withLive(stats.reviewSources(req.user.id));
   const google = srcs.filter(x => x.platform === 'google' && !reviews.isGoogleLink(x)), glink = srcs.filter(x => reviews.isGoogleLink(x)), ta = srcs.filter(x => x.platform === 'tripadvisor');
   res.send(page(req, 'Reviews', html`<div class="top"><div><h1>Reviews</h1><p class="sub">Paste your Google and Tripadvisor links once. Your ratings and review counts then update by themselves.</p></div></div>
-  <div class="card"><h2>Google</h2>
+  ${reviews.placesAvailable() || glink.length ? html`<div class="card"><h2>Google</h2>
     ${glink.map(x => html`<div style="padding:12px 0;border-bottom:1px solid var(--line)"><div class="row" style="justify-content:space-between">
       <span>${x.live ? html`<b>${num(x.live.count)}</b> reviews${x.live.rating ? html` · rating <b>${x.live.rating.toFixed(1)}</b>` : ''}${x.live.name ? html` · ${x.live.name}` : ''}${x.live.address ? html`<br><span class="hint">${x.live.address}</span>` : ''}` : html`<span class="hint">${x.liveError === 'off' ? 'Saved. Your live Google rating will appear here once Google is switched on.' : x.liveError && x.liveError.startsWith('We couldn') ? x.liveError : "Couldn't reach Google just now. Try again later."}</span>`}</span>
       <form method="post" action="/app/reviews/${x.id}/delete" data-confirm="Remove this Google listing?">${csrfField(req)}<button class="btn sm ghost">Remove</button></form></div>
@@ -364,7 +369,7 @@ r.get('/reviews', async (req, res) => {
       <div class="f"><label for="gl">${glink.length ? 'Add another Google listing' : 'Your Google link'} <span class="hint">search your business on Google Maps, tap Share and copy the link. Your Google review link or "Business name, Town" works too</span></label>
       <input id="gl" name="link" placeholder="https://maps.app.goo.gl/…" required maxlength="2000"></div>
       <button class="btn">${glink.length ? 'Add listing' : 'Connect Google'}</button></form>
-    <p class="hint" style="margin-top:12px">Your Google rating and review count are fetched live each time you look, just like Tripadvisor.</p></div>
+    <p class="hint" style="margin-top:12px">Your Google rating and review count are fetched live each time you look.</p></div>` : ''}
   ${googleCard(req)}
   ${google.map(x => html`<div class="card"><div class="row" style="justify-content:space-between"><h2>Google growth${x.label ? ' · ' + x.label : ''}</h2>
     <div class="row">${isAuto(x) ? html`<span class="badge b-ok">Automatic</span>` : html`<span class="badge b-mute">Not connected</span>`}
@@ -373,7 +378,7 @@ r.get('/reviews', async (req, res) => {
     ${x.last_error ? html`<div class="flash err">Couldn't update automatically: ${x.last_error}</div>` : ''}
     ${lineChart(x.points)}
     ${isAuto(x) ? html`<form method="post" action="/app/reviews/${x.id}/refresh" style="margin-top:10px">${csrfField(req)}<button class="btn sm">Check now</button></form>` : ''}</div>`)}
-  <div class="card"><h2>Tripadvisor</h2>
+  ${reviews.taAvailable() || ta.length ? html`<div class="card"><h2>Tripadvisor</h2>
     ${ta.map(x => html`<div style="padding:12px 0;border-bottom:1px solid var(--line)"><div class="row" style="justify-content:space-between">
       <span>${x.live ? html`<b>${num(x.live.count)}</b> reviews${x.live.rating ? html` · rating <b>${x.live.rating.toFixed(1)}</b>` : ''}${x.live.name ? html` · ${x.live.name}` : ''}` : html`<span class="hint">${x.liveError === 'off' ? 'Saved. Live stats will appear here once Tripadvisor is switched on.' : "Couldn't reach Tripadvisor just now. Try again later."}</span>`}</span>
       <form method="post" action="/app/reviews/${x.id}/delete" data-confirm="Remove this Tripadvisor listing?">${csrfField(req)}<button class="btn sm ghost">Remove</button></form></div>
@@ -382,7 +387,7 @@ r.get('/reviews', async (req, res) => {
       <div class="f"><label for="ta">${ta.length ? 'Add another Tripadvisor listing' : 'Your Tripadvisor listing link'} <span class="hint">open your business on tripadvisor.co.uk and copy the address from your browser</span></label>
       <input id="ta" name="link" placeholder="https://www.tripadvisor.co.uk/Restaurant_Review-g186470-d1234567-Reviews-….html" required></div>
       <button class="btn">${ta.length ? 'Add listing' : 'Connect Tripadvisor'}</button></form>
-    <p class="hint" style="margin-top:12px">Your Tripadvisor rating and review count are fetched live each time you look. Nothing to update by hand.</p></div>
+    <p class="hint" style="margin-top:12px">Your Tripadvisor rating and review count are fetched live each time you look. Nothing to update by hand.</p></div>` : ''}
   <p class="hint">Every tap on "Review us on Google" or "Review us on Tripadvisor" is also counted on your dashboard.</p>`));
 });
 

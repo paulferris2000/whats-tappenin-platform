@@ -229,7 +229,26 @@ globalThis.fetch = async (url, opts = {}) => {
   ok(/reconnect/i.test(db.prepare('SELECT last_error FROM review_sources WHERE id=?').get(gsrc.id).last_error), 'expired Google access is recorded');
   google.failRefresh = false;
   r = await cust.req('/app/reviews');
-  ok(r.text_.includes('action="/app/reviews/google-link"') && r.text_.includes('/app/google/connect'), 'Reviews page offers the Google link and the optional growth connection');
+  ok(!r.text_.includes('action="/app/reviews/google-link"') && r.text_.includes('/app/google/connect'), 'Google link box is hidden until a Google key is set');
+  {
+    const cfg = require('../src/config');
+    cfg.GOOGLE_PLACES_API_KEY = 'places-key';
+    r = await cust.req('/app/reviews');
+    ok(r.text_.includes('action="/app/reviews/google-link"'), 'Google link box appears once a Google key is set');
+    cfg.GOOGLE_PLACES_API_KEY = '';
+    const ta = cfg.TRIPADVISOR_API_KEY; cfg.TRIPADVISOR_API_KEY = '';
+    r = await cust.req('/app/reviews');
+    ok(r.status === 302 && r.headers.get('location') === '/app', 'Reviews page is hidden when no review keys are set');
+    r = await cust.req('/app');
+    ok(r.status === 200 && !r.text_.includes('href="/app/reviews"') && r.text_.includes('Review clicks by site'), 'dashboard drops Reviews from the menu and shows review clicks by site instead');
+    r = await cust.req('/app/guides');
+    ok(!r.text_.includes('Connect Google and Tripadvisor'), 'review guide hidden when reviews are off');
+    r = await cust.req('/app/guides/getting-started');
+    ok(r.status === 200 && !r.text_.includes('Connect your reviews'), 'getting-started skips the reviews step when reviews are off');
+    r = await cust.req('/app/guides/connect-your-reviews');
+    ok(r.status === 404, 'review guide link is a 404 when reviews are off');
+    cfg.TRIPADVISOR_API_KEY = ta;
+  }
   { const cfg = require('../src/config'); const id = cfg.GOOGLE_CLIENT_ID; cfg.GOOGLE_CLIENT_ID = ''; const r2 = await cust.req('/app/reviews'); cfg.GOOGLE_CLIENT_ID = id;
     ok(!r2.text_.includes('/app/google/connect') && !/coming soon/i.test(r2.text_), 'growth section stays hidden until Google access is set up'); }
   r = await cust.post('/app/google/disconnect', {}, '/app/reviews');
@@ -520,7 +539,7 @@ globalThis.fetch = async (url, opts = {}) => {
     const cfg = require('../src/config'); const R = require('../src/reviews');
     cfg.GOOGLE_PLACES_API_KEY = '';
     let x = await cust.req('/app/reviews');
-    ok(x.text_.includes('action="/app/reviews/google-link"'), 'reviews page has a Google link box');
+    ok(!x.text_.includes('action="/app/reviews/google-link"'), 'no Google link box without a Google key');
     x = await cust.post('/app/reviews/google-link', { link: 'https://evil.example/maps/place/x' }, '/app/reviews');
     ok(x.headers.get('location').includes('err='), 'non-Google links refused');
     x = await cust.post('/app/reviews/google-link', { link: 'https://maps.app.goo.gl/abc123' }, '/app/reviews');
