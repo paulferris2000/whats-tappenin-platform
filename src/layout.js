@@ -235,7 +235,7 @@ document.querySelectorAll('form:not([data-logo-first]) input[type=file][name=log
 
 const NAV = {
   customer: [['/app', 'Dashboard'], ['/app/tags', 'My tags'], ['/app/pages', 'Pages'], ['/app/reviews', 'Reviews'], ['/app/billing', 'Billing'], ['/app/account', 'Account'], ['/app/guides', 'Guides']],
-  admin: [['/admin', 'Overview'], ['/admin/customers', 'Customers'], ['/admin/tags', 'Tags'], ['/admin/audit', 'Activity log'], ['/app', 'Customer view']],
+  admin: [['/admin', 'Overview'], ['/admin/customers', 'Customers'], ['/admin/tags', 'Tags'], ['/admin/enquiries', 'Enquiries'], ['/admin/audit', 'Activity log'], ['/app', 'Customer view']],
 };
 
 function page(req, title, body, { area = 'customer' } = {}) {

@@ -433,6 +433,33 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(db.prepare('SELECT 1 FROM tags WHERE id=?').get(bt2.id), "customers can't delete tags");
   }
 
+  console.log('Website enquiries');
+  {
+    const fd = new FormData();
+    for (const [k, v] of Object.entries({ full_name: 'Aoife Byrne', email: 'Aoife@Cafe.test', business_name: 'Harbour Kitchen', business_type: 'Restaurant or caf\u00e9', products: 'Google & Tripadvisor reviews', message: 'Can we get 8 table tags?', marketing_consent: 'yes', company_website: '' })) fd.append(k, v);
+    let x = await fetch(base + '/api/enquiry', { method: 'POST', headers: { origin: 'https://whatstappenin.com', accept: 'application/json' }, body: fd });
+    ok(x.status === 200 && x.headers.get('access-control-allow-origin') === 'https://whatstappenin.com', 'website form posts an enquiry (CORS allowed)');
+    const row = db.prepare("SELECT * FROM enquiries WHERE email='aoife@cafe.test'").get();
+    ok(row && row.business_name === 'Harbour Kitchen' && row.marketing_consent === 1 && row.kind === 'register', 'enquiry saved with consent');
+    const bad = new FormData(); bad.append('full_name', 'X'); bad.append('email', 'x@y.test');
+    x = await fetch(base + '/api/enquiry', { method: 'POST', headers: { origin: 'https://evil.test' }, body: bad });
+    ok(x.status === 403, 'other websites cannot post enquiries');
+    const bot = new FormData(); bot.append('full_name', 'Bot'); bot.append('email', 'bot@spam.test'); bot.append('company_website', 'http://spam');
+    x = await fetch(base + '/api/enquiry', { method: 'POST', headers: { origin: 'https://whatstappenin.com' }, body: bot });
+    ok(x.status === 200 && !db.prepare("SELECT 1 FROM enquiries WHERE email='bot@spam.test'").get(), 'honeypot silently drops bots');
+    const miss = new FormData(); miss.append('full_name', 'No Email');
+    x = await fetch(base + '/api/enquiry', { method: 'POST', headers: { origin: 'https://whatstappenin.com' }, body: miss });
+    ok(x.status === 400, 'missing email rejected');
+    x = await admin.req('/admin/enquiries');
+    ok(x.status === 200 && x.text_.includes('Harbour Kitchen') && x.text_.includes('Can we get 8 table tags?'), 'admin sees enquiries');
+    await admin.post(`/admin/enquiries/${row.id}`, { status: 'contacted' }, '/admin/enquiries');
+    ok(db.prepare('SELECT status FROM enquiries WHERE id=?').get(row.id).status === 'contacted', 'admin can update enquiry status');
+    x = await admin.req('/admin/enquiries.csv');
+    ok(x.text_.includes('aoife@cafe.test'), 'enquiries export');
+    x = await cust.req('/admin/enquiries');
+    ok(x.status !== 200 || !x.text_.includes('Harbour Kitchen'), 'customers cannot see enquiries');
+  }
+
   console.log('Guides');
   {
     let g = await cust.req('/app/guides');

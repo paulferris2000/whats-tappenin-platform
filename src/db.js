@@ -131,6 +131,22 @@ CREATE TABLE IF NOT EXISTS oauth_states (
   expires_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS stripe_events (id TEXT PRIMARY KEY, ts INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS enquiries (
+  id INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL DEFAULT 'register',
+  name TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '',
+  business_name TEXT NOT NULL DEFAULT '',
+  business_type TEXT NOT NULL DEFAULT '',
+  products TEXT NOT NULL DEFAULT '',
+  message TEXT NOT NULL DEFAULT '',
+  marketing_consent INTEGER NOT NULL DEFAULT 0,
+  consent_wording TEXT NOT NULL DEFAULT '',
+  emailed INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'new',
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS enquiries_ts ON enquiries(created_at);
 `);
 
 // Lightweight migrations for columns added after launch.

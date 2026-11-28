@@ -34,6 +34,8 @@ module.exports = {
   // Long random secret used to encrypt stored Google tokens. Never change it once set.
   APP_SECRET: env.APP_SECRET || '',
 
+  ENQUIRY_TO: env.ENQUIRY_TO || env.SUPPORT_EMAIL || 'info@whatstappenin.com',
+  SITE_ORIGINS: (env.SITE_ORIGINS || 'https://whatstappenin.com,https://www.whatstappenin.com').split(',').map(s => s.trim()).filter(Boolean),
   SUPPORT_EMAIL: env.SUPPORT_EMAIL || 'info@whatstappenin.com',
   // Your marketing website. Defaults to BASE_URL without "app." (https://app.example.com -> https://example.com).
   HOMEPAGE_URL: (env.HOMEPAGE_URL || (/^https?:\/\/app\./.test(BASE_URL) ? BASE_URL.replace('://app.', '://') : '')).replace(/\/$/, ''),

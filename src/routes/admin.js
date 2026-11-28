@@ -594,6 +594,41 @@ r.post('/tags/:id', (req, res) => {
 });
 
 // ---------- audit ----------
+// ---------- website enquiries ----------
+const ENQ_STATUS = { new: ['New', 'b-warn'], contacted: ['Contacted', 'b-mute'], won: ['Became a customer', 'b-ok'], closed: ['Closed', 'b-mute'] };
+r.get('/enquiries', (req, res) => {
+  const view = Object.keys(ENQ_STATUS).includes(req.query.view) ? req.query.view : '';
+  const counts = Object.fromEntries(db.prepare('SELECT status, COUNT(*) n FROM enquiries GROUP BY status').all().map(x => [x.status, x.n]));
+  const rows = db.prepare(`SELECT * FROM enquiries WHERE (?='' OR status=?) ORDER BY created_at DESC LIMIT 500`).all(view, view);
+  const mailOn = require('../mail').enabled();
+  res.send(adm(req, 'Enquiries', html`<div class="top"><div><h1>Enquiries</h1><p class="sub">Everything sent through the forms on whatstappenin.com.</p></div>
+    <a class="btn ghost" href="/admin/enquiries.csv">Export (CSV)</a></div>
+    ${mailOn ? html`<div class="flash ok">New enquiries are also emailed to ${cfg.ENQUIRY_TO}.</div>` : html`<div class="flash warn">Email sending isn't switched on yet, so enquiries are saved here only. Check this page, or turn on email to get them in your inbox too.</div>`}
+    <div class="chips"><a class="chip ${!view ? 'on' : ''}" href="/admin/enquiries">All <b>${Object.values(counts).reduce((a, b) => a + b, 0)}</b></a>
+      ${Object.entries(ENQ_STATUS).map(([k, [l]]) => html`<a class="chip ${view === k ? 'on' : ''}" href="/admin/enquiries?view=${k}">${l} <b>${counts[k] || 0}</b></a>`)}</div>
+    <div class="card">${rows.length ? html`<div class="scroll"><table><thead><tr><th>From</th><th>Business</th><th>Interested in</th><th>Message</th><th class="sm-hide">Received</th><th>Status</th></tr></thead><tbody>
+    ${rows.map(e => html`<tr><td><b>${e.name}</b><br><a href="mailto:${e.email}">${e.email}</a>${e.marketing_consent ? html`<br><span class="badge b-ok">Marketing OK</span>` : ''}</td>
+      <td>${e.business_name || html`<span class="hint">–</span>`}${e.business_type ? html`<br><span class="hint">${e.business_type}</span>` : ''}</td>
+      <td>${e.products || html`<span class="hint">${e.kind === 'contact' ? 'General message' : '–'}</span>`}</td>
+      <td style="max-width:340px;white-space:pre-wrap">${e.message || html`<span class="hint">–</span>`}</td>
+      <td class="sm-hide" style="white-space:nowrap">${fmtDateTime(e.created_at)}</td>
+      <td><form method="post" action="/admin/enquiries/${e.id}">${csrfField(req)}<select name="status" aria-label="Status" onchange="this.form.submit()">${Object.entries(ENQ_STATUS).map(([k, [l]]) => html`<option value="${k}" ${e.status === k ? 'selected' : ''}>${l}</option>`)}</select><noscript><button class="btn sm">Save</button></noscript></form></td></tr>`)}
+    </tbody></table></div>` : html`<div class="empty">No enquiries ${view ? 'here' : 'yet'}.</div>`}</div>`));
+});
+r.post('/enquiries/:id', (req, res) => {
+  const st = Object.keys(ENQ_STATUS).includes(req.body.status) ? req.body.status : null;
+  if (!st) return back(res, '/admin/enquiries', 'Choose a status.', 'err');
+  db.prepare('UPDATE enquiries SET status=? WHERE id=?').run(st, Number(req.params.id));
+  back(res, '/admin/enquiries', 'Enquiry updated.');
+});
+r.get('/enquiries.csv', (req, res) => {
+  const cell = v => { let x = String(v ?? ''); if (/^[=+\-@]/.test(x)) x = "'" + x; return /[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; };
+  const rows = db.prepare('SELECT * FROM enquiries ORDER BY created_at DESC').all();
+  const out = ['received,name,email,business,business_type,interested_in,message,marketing_consent,status'].concat(rows.map(e => [new Date(e.created_at).toISOString(), e.name, e.email, e.business_name, e.business_type, e.products, e.message, e.marketing_consent ? 'yes' : 'no', e.status].map(cell).join(','))).join('\r\n');
+  res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="enquiries.csv"' });
+  res.send('﻿' + out);
+});
+
 r.get('/audit', (req, res) => {
   const rows = db.prepare('SELECT a.*, u.email actor FROM audit a LEFT JOIN users u ON u.id=a.actor_id ORDER BY a.ts DESC LIMIT 300').all();
   res.send(adm(req, 'Activity log', html`<div class="top"><div><h1>Activity log</h1><p class="sub">Latest 300 events: sign-ins, changes, payments and admin actions.</p></div></div>
