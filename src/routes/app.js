@@ -39,10 +39,11 @@ function accessBanner(u) {
 // ---------- dashboard (also reused by admin for a single customer) ----------
 function reviewSummary(x, { chart = true } = {}) {
   const title = html`<b>${PLATFORM[x.platform]}${x.label ? ' · ' + x.label : ''}</b>`;
-  if (x.platform === 'tripadvisor') {
+  if (x.platform === 'tripadvisor' || reviews.isGoogleLink(x)) {
+    const src = PLATFORM[x.platform];
     if (x.live) return html`<div style="margin-bottom:14px"><div class="row" style="justify-content:space-between">${title}<span>${num(x.live.count)} reviews${x.live.rating ? html` · ★ ${x.live.rating.toFixed(1)}` : ''}</span></div>
-      <p class="hint" style="margin:4px 0 0">Live from Tripadvisor${x.live.url ? html` · <a href="${x.live.url}" target="_blank" rel="noopener">View listing</a>` : ''}</p></div>`;
-    return html`<div style="margin-bottom:14px"><div class="row" style="justify-content:space-between">${title}<span class="hint">${x.liveError === 'off' ? 'Live stats switching on soon' : x.external_id ? "Couldn't reach Tripadvisor just now" : 'Not connected'}</span></div></div>`;
+      <p class="hint" style="margin:4px 0 0">Live from ${src}${x.live.name && x.platform === 'google' ? ' · ' + x.live.name : ''}${x.live.url ? html` · <a href="${x.live.url}" target="_blank" rel="noopener">View listing</a>` : ''}</p></div>`;
+    return html`<div style="margin-bottom:14px"><div class="row" style="justify-content:space-between">${title}<span class="hint">${x.liveError === 'off' ? 'Live stats switching on soon' : x.external_id ? `Couldn't reach ${src} just now` : 'Not connected'}</span></div></div>`;
   }
   return html`<div style="margin-bottom:14px"><div class="row" style="justify-content:space-between">${title}
     <span>${x.latest ? html`${num(x.latest.count)} reviews${x.latest.rating ? html` · ★ ${Number(x.latest.rating).toFixed(1)}` : ''} <span class="${x.gained > 0 ? 'up' : 'flat'}" style="font-weight:700">${x.gained > 0 ? `+${x.gained}` : ''}</span>` : html`<span class="hint">Waiting for the first update</span>`}</span></div>
@@ -55,7 +56,8 @@ async function dashboardBody(userId) {
   const srcs = await reviews.withLive(stats.reviewSources(userId));
   const tc = change(s.taps, s.tapsPrev), rc = change(s.reviewClicks, s.reviewClicksPrev);
   const gained = srcs.reduce((a, x) => a + (x.platform === 'google' ? (x.gained || 0) : 0), 0);
-  const totalReviews = srcs.reduce((a, x) => a + (x.live ? x.live.count : x.platform === 'google' && x.latest ? x.latest.count : 0), 0);
+  const hasAutoGoogle = srcs.some(x => x.platform === 'google' && !reviews.isGoogleLink(x) && x.latest);
+  const totalReviews = srcs.reduce((a, x) => a + (x.live && !(hasAutoGoogle && x.platform === 'google') ? x.live.count : x.platform === 'google' && x.latest ? x.latest.count : 0), 0);
   const hasData = srcs.some(x => x.live || (x.platform === 'google' && x.latest));
   const conv = s.taps ? Math.round((s.reviewClicks / s.taps) * 100) : 0;
   const devTotal = s.devices.reduce((a, d) => a + d.n, 0) || 1;
@@ -325,10 +327,10 @@ r.post('/pages/:id/logo/remove', (req, res) => {
 
 // ---------- review tracking ----------
 function googleCard(req) {
-  if (!reviews.available()) return html`<div class="card"><h2>Google reviews</h2><p class="hint">Automatic Google tracking switches on as soon as Google approves our connection. Your Google rating and review count will then update here every day.</p></div>`;
+  if (!reviews.available()) return html`<div class="card"><h2>Google review growth</h2><p class="hint">Coming soon: connect your Google Business Profile to get a daily chart of new reviews. Your live rating above works without it.</p></div>`;
   const g = reviews.connection(req.user.id);
-  if (!g) return html`<div class="card"><h2>Track Google reviews automatically</h2>
-    <p>Connect the Google account that manages your Google Business Profile. We'll check your review count and rating once a day, so your growth chart updates by itself.</p>
+  if (!g) return html`<div class="card"><h2>Optional: track your Google review growth</h2>
+    <p>Want a chart of new Google reviews over time? Also connect the Google account that manages your Google Business Profile. We'll save your count once a day, so your growth chart and "New reviews" figure update by themselves.</p>
     <p class="hint">We only read your review count and rating. We never post, reply or change anything on your profile, and you can disconnect at any time.</p>
     <form method="post" action="/app/google/connect">${csrfField(req)}<button class="btn">Connect Google</button></form></div>`;
   return html`<div class="card"><div class="row" style="justify-content:space-between"><h2>Google connected</h2><span class="badge b-ok">Updating daily</span></div>
@@ -342,8 +344,18 @@ const isAuto = x => x.platform === 'google' && /^accounts\//.test(x.external_id)
 
 r.get('/reviews', async (req, res) => {
   const srcs = await reviews.withLive(stats.reviewSources(req.user.id));
-  const google = srcs.filter(x => x.platform === 'google'), ta = srcs.filter(x => x.platform === 'tripadvisor');
-  res.send(page(req, 'Reviews', html`<div class="top"><div><h1>Reviews</h1><p class="sub">Your Google and Tripadvisor ratings, updated automatically. Nothing to type in.</p></div></div>
+  const google = srcs.filter(x => x.platform === 'google' && !reviews.isGoogleLink(x)), glink = srcs.filter(x => reviews.isGoogleLink(x)), ta = srcs.filter(x => x.platform === 'tripadvisor');
+  res.send(page(req, 'Reviews', html`<div class="top"><div><h1>Reviews</h1><p class="sub">Paste your Google and Tripadvisor links once. Your ratings and review counts then update by themselves.</p></div></div>
+  <div class="card"><h2>Google</h2>
+    ${glink.map(x => html`<div style="padding:12px 0;border-bottom:1px solid var(--line)"><div class="row" style="justify-content:space-between">
+      <span>${x.live ? html`<b>${num(x.live.count)}</b> reviews${x.live.rating ? html` · rating <b>${x.live.rating.toFixed(1)}</b>` : ''}${x.live.name ? html` · ${x.live.name}` : ''}${x.live.address ? html`<br><span class="hint">${x.live.address}</span>` : ''}` : html`<span class="hint">${x.liveError === 'off' ? 'Saved. Your live Google rating will appear here once Google is switched on.' : x.liveError && x.liveError.startsWith('We couldn') ? x.liveError : "Couldn't reach Google just now. Try again later."}</span>`}</span>
+      <form method="post" action="/app/reviews/${x.id}/delete" data-confirm="Remove this Google listing?">${csrfField(req)}<button class="btn sm ghost">Remove</button></form></div>
+      ${x.live ? html`<p class="hint" style="margin:6px 0 0">Live from Google${x.live.url ? html` · <a href="${x.live.url}" target="_blank" rel="noopener">View on Google Maps</a>` : ''} · <span class="copy" style="display:inline-flex;vertical-align:middle"><input id="rv${x.id}" readonly value="${x.live.reviewUrl}" style="width:220px;padding:4px 8px;font-size:12px"><button class="btn sm ghost" type="button" data-copy="rv${x.id}">Copy review link</button></span></p>` : ''}</div>`)}
+    <form method="post" action="/app/reviews/google-link" style="margin-top:14px">${csrfField(req)}
+      <div class="f"><label for="gl">${glink.length ? 'Add another Google listing' : 'Your Google link'} <span class="hint">search your business on Google Maps, tap Share and copy the link. Your Google review link or "Business name, Town" works too</span></label>
+      <input id="gl" name="link" placeholder="https://maps.app.goo.gl/…" required maxlength="2000"></div>
+      <button class="btn">${glink.length ? 'Add listing' : 'Connect Google'}</button></form>
+    <p class="hint" style="margin-top:12px">Your Google rating and review count are fetched live each time you look, just like Tripadvisor.</p></div>
   ${googleCard(req)}
   ${google.map(x => html`<div class="card"><div class="row" style="justify-content:space-between"><h2>Google${x.label ? ' · ' + x.label : ''}</h2>
     <div class="row">${isAuto(x) ? html`<span class="badge b-ok">Automatic</span>` : html`<span class="badge b-mute">Not connected</span>`}
@@ -365,6 +377,27 @@ r.get('/reviews', async (req, res) => {
   <p class="hint">Every tap on "Review us on Google" or "Review us on Tripadvisor" is also counted on your dashboard.</p>`));
 });
 
+r.post('/reviews/google-link', async (req, res) => {
+  const raw = String(req.body.link || '').trim().slice(0, 2000);
+  if (raw.length < 3) return back(res, '/app/reviews', 'Paste your Google Maps link, or type your business name and town.', 'err');
+  if (/^https?:\/\//i.test(raw)) { let h = ''; try { h = new URL(raw).hostname; } catch {} if (!reviews.GOOGLE_HOST.test(h)) return back(res, '/app/reviews', "That isn't a Google link. Open your business on Google Maps, tap Share and copy the link.", 'err'); }
+  if (db.prepare('SELECT COUNT(*) n FROM review_sources WHERE user_id=?').get(req.user.id).n >= 50) return back(res, '/app/reviews', 'Listing limit reached.', 'err');
+  if (A.limited('glink:' + req.user.id, 20, 60 * 60e3)) return back(res, '/app/reviews', 'Too many tries. Please wait a little.', 'err');
+  let ext;
+  if (!reviews.placesAvailable()) ext = 'pending:' + raw;
+  else {
+    let id = '';
+    try { id = await reviews.resolveGooglePlace(raw); } catch (e) { return back(res, '/app/reviews', "Couldn't reach Google just now. Please try again.", 'err'); }
+    if (!id) return back(res, '/app/reviews', "We couldn't find that business on Google. Try the Share link from Google Maps.", 'err');
+    ext = 'place:' + id;
+  }
+  if (db.prepare("SELECT 1 FROM review_sources WHERE user_id=? AND platform='google' AND external_id=?").get(req.user.id, ext)) return back(res, '/app/reviews', 'That listing is already connected.', 'err');
+  db.prepare("INSERT INTO review_sources (user_id, platform, external_id, label) VALUES (?, 'google', ?, '')").run(req.user.id, ext);
+  audit(req.user.id, 'google_link_connected', 'user', req.user.id, ext.slice(0, 200));
+  let name = '';
+  if (ext.startsWith('place:')) { try { name = (await reviews.googlePlaceLive(ext.slice(6))).name; } catch {} }
+  back(res, '/app/reviews', name ? `Google connected: ${name}.` : 'Google listing saved.');
+});
 r.post('/reviews/tripadvisor', (req, res) => {
   const id = reviews.parseTripadvisorId(req.body.link);
   if (!id) return back(res, '/app/reviews', "That doesn't look like a Tripadvisor listing link. It should contain something like -d1234567-.", 'err');

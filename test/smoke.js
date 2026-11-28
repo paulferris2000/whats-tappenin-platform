@@ -8,7 +8,7 @@ const realFetch = globalThis.fetch;
 const google = { calls: [], reviews: 212, revoked: false, failRefresh: false };
 globalThis.fetch = async (url, opts = {}) => {
   const u = String(url);
-  if (!/googleapis\.com|accounts\.google\.com|tripadvisor\.com/.test(u)) return realFetch(url, opts);
+  if (!/googleapis\.com|accounts\.google\.com|tripadvisor\.com|goo\.gl/.test(u)) return realFetch(url, opts);
   google.calls.push(u);
   const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
   if (u.startsWith('https://oauth2.googleapis.com/token')) {
@@ -19,6 +19,14 @@ globalThis.fetch = async (url, opts = {}) => {
   }
   if (u.startsWith('https://api.content.tripadvisor.com/api/v1/location/1234567/details')) {
     return u.includes('key=ta-key') ? json({ name: 'The Corner Café', rating: '4.5', num_reviews: '117', web_url: 'https://www.tripadvisor.co.uk/Restaurant_Review-g1-d1234567-Reviews-x.html' }) : json({ error: { message: 'bad key' } }, 401);
+  }
+  if (u.startsWith('https://maps.app.goo.gl/')) return new Response('', { status: 302, headers: { location: 'https://www.google.com/maps/place/The+Corner+Caf%C3%A9/@54.597,-5.930,17z/data=x' } });
+  if (u.startsWith('https://places.googleapis.com/')) {
+    const h = opts.headers || {};
+    if (h['X-Goog-Api-Key'] !== 'places-key') return json({ error: { message: 'API key not valid' } }, 400);
+    if (u.endsWith('places:searchText')) { const b = JSON.parse(opts.body); google.lastSearch = b; return json(/corner/i.test(b.textQuery) ? { places: [{ id: 'ChIJcornercafe1234567' }] } : {}); }
+    if (u.includes('/v1/places/ChIJcornercafe1234567') || u.includes('/v1/places/ChIJdirectid12345678')) return json({ displayName: { text: 'The Corner Café' }, formattedAddress: '1 Main St, Belfast', rating: 4.7, userRatingCount: 389, googleMapsUri: 'https://maps.google.com/?cid=1' });
+    return json({ error: { message: 'not found' } }, 404);
   }
   if (u.startsWith('https://oauth2.googleapis.com/revoke')) { google.revoked = true; return json({}); }
   const auth = (opts.headers || {}).authorization;
@@ -422,6 +430,34 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(x.status === 404, 'deleted tag link stops working');
     x = await cust.post(`/admin/tags/${bt2.id}/delete`, {}, '/app/tags');
     ok(db.prepare('SELECT 1 FROM tags WHERE id=?').get(bt2.id), "customers can't delete tags");
+  }
+
+  console.log('Google by link');
+  {
+    const cfg = require('../src/config'); const R = require('../src/reviews');
+    cfg.GOOGLE_PLACES_API_KEY = '';
+    let x = await cust.req('/app/reviews');
+    ok(x.text_.includes('action="/app/reviews/google-link"'), 'reviews page has a Google link box');
+    x = await cust.post('/app/reviews/google-link', { link: 'https://evil.example/maps/place/x' }, '/app/reviews');
+    ok(x.headers.get('location').includes('err='), 'non-Google links refused');
+    x = await cust.post('/app/reviews/google-link', { link: 'https://maps.app.goo.gl/abc123' }, '/app/reviews');
+    const pend = db.prepare("SELECT * FROM review_sources WHERE user_id=? AND external_id LIKE 'pending:%'").get(custId);
+    ok(pend, 'link saved even before Google is switched on');
+    cfg.GOOGLE_PLACES_API_KEY = 'places-key';
+    x = await cust.req('/app/reviews');
+    ok(x.text_.includes('<b>389</b> reviews') && db.prepare('SELECT external_id FROM review_sources WHERE id=?').get(pend.id).external_id === 'place:ChIJcornercafe1234567', 'saved link resolves to the place and shows live rating');
+    ok(google.lastSearch && google.lastSearch.locationBias, 'short link followed and map position used');
+    x = await cust.post('/app/reviews/google-link', { link: 'https://search.google.com/local/writereview?placeid=ChIJdirectid12345678' }, '/app/reviews');
+    ok(db.prepare("SELECT 1 FROM review_sources WHERE external_id='place:ChIJdirectid12345678'").get() && decodeURIComponent(x.headers.get('location')).includes('Corner Café'), 'review link with place ID connects directly');
+    x = await cust.post('/app/reviews/google-link', { link: 'The Corner Cafe, Belfast' }, '/app/reviews');
+    ok(x.headers.get('location').includes('already'), 'business name search works and duplicates are caught');
+    x = await cust.post('/app/reviews/google-link', { link: 'Nowhere At All' }, '/app/reviews');
+    ok(x.headers.get('location').includes('err='), 'unknown business gives a clear error');
+    const dash = await cust.req('/app');
+    ok(dash.text_.includes('Live from Google'), 'dashboard shows live Google rating');
+    ok(!db.prepare("SELECT 1 FROM review_snapshots s JOIN review_sources r ON r.id=s.source_id WHERE r.external_id LIKE 'place:%'").get(), 'Google link ratings are never stored');
+    await R.disconnect(custId);
+    ok(db.prepare("SELECT COUNT(*) c FROM review_sources WHERE external_id LIKE 'place:%'").get().c === 2, "disconnecting a Google account doesn't wipe pasted links");
   }
 
   console.log('Guides');
