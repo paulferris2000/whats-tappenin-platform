@@ -1,0 +1,337 @@
+const express = require('express');
+const fs = require('fs');
+const path = require('path');
+const QRCode = require('qrcode');
+const { db, audit } = require('../db');
+const A = require('../auth');
+const { html, num, fmtDate, fmtDateTime } = require('../html');
+const { page, csrfField } = require('../layout');
+const { barChart, change, DAY } = require('../charts');
+const stats = require('../stats');
+const { dashboardBody, tagUrl } = require('./app');
+const billing = require('./billing');
+const mail = require('../mail');
+const reviews = require('../reviews');
+const cfg = require('../config');
+
+const r = express.Router();
+r.use(A.requireAdmin);
+const adm = (req, title, body) => page(req, title, body, { area: 'admin' });
+const back = (res, to, msg, kind = 'ok') => res.redirect(`${to}${to.includes('?') ? '&' : '?'}${kind}=${encodeURIComponent(msg)}`);
+
+const badge = u => {
+  const a = A.access(u);
+  const cls = a.ok ? (a.reason === 'grace' ? 'b-warn' : 'b-ok') : (a.reason === 'cancelled' ? 'b-mute' : a.reason === 'no_subscription' ? 'b-warn' : 'b-bad');
+  return html`<span class="badge ${cls}">${A.ACCESS_LABEL[a.reason]}</span>`;
+};
+
+// ---------- overview ----------
+r.get('/', (req, res) => {
+  const customers = db.prepare("SELECT * FROM users WHERE role='customer'").all();
+  const groups = { live: 0, grace: 0, unpaid: 0, frozen: 0, cancelled: 0, waiting: 0 };
+  customers.forEach(u => {
+    const a = A.access(u).reason;
+    if (a === 'paid' || a === 'exempt') groups.live++; else if (a === 'grace') groups.grace++;
+    else if (a === 'unpaid') groups.unpaid++; else if (a === 'frozen') groups.frozen++;
+    else if (a === 'cancelled') groups.cancelled++; else groups.waiting++;
+  });
+  const s = stats.summary(null);
+  const tagsT = db.prepare('SELECT COUNT(*) n, SUM(user_id IS NOT NULL) assigned FROM tags').get();
+  const since = Date.now() - 30 * DAY;
+  const top = db.prepare(`SELECT u.id, u.name, u.business_name, u.email, COUNT(t.id) taps FROM taps t JOIN users u ON u.id=t.user_id WHERE t.ts>=? GROUP BY u.id ORDER BY taps DESC LIMIT 8`).all(since);
+  const newCustomers = db.prepare("SELECT COUNT(*) n FROM users WHERE role='customer' AND created_at>=?").get(since).n;
+  const attention = customers.filter(u => ['grace', 'unpaid'].includes(A.access(u).reason)).slice(0, 10);
+  const tc = change(s.taps, s.tapsPrev), rc = change(s.reviewClicks, s.reviewClicksPrev);
+  res.send(adm(req, 'Overview', html`<div class="top"><div><h1>Master dashboard</h1><p class="sub">Everything across all customers, last 30 days.</p></div>
+    <div class="row"><a class="btn ghost" href="/admin/tags">Generate tags</a><a class="btn" href="/admin/customers/new">Add customer</a></div></div>
+  <div class="grid g4" style="margin-bottom:18px">
+    <div class="stat"><div class="l">Live customers</div><div class="v">${num(groups.live)}</div><div class="d flat">+${num(newCustomers)} new sign-ups this month</div></div>
+    <div class="stat"><div class="l">Total taps · 30 days</div><div class="v">${num(s.taps)}</div><div class="d ${tc.cls}">${tc.text}</div></div>
+    <div class="stat"><div class="l">Review clicks · 30 days</div><div class="v">${num(s.reviewClicks)}</div><div class="d ${rc.cls}">${rc.text}</div></div>
+    <div class="stat"><div class="l">Tags in use</div><div class="v">${num(tagsT.assigned || 0)}</div><div class="d flat">${num((tagsT.n || 0) - (tagsT.assigned || 0))} unassigned in stock</div></div>
+  </div>
+  <div class="card"><h2>Taps and review clicks across all customers</h2>${barChart(s.tapSeries, { second: s.clickSeries, name: 'Taps', name2: 'Review clicks' })}</div>
+  <div class="grid g2">
+    <div class="card"><h2>Customer accounts</h2><table><tbody>
+      <tr><td>Live</td><td class="n"><b>${groups.live}</b></td></tr>
+      <tr><td>Payment overdue (grace period)</td><td class="n"><b>${groups.grace}</b></td></tr>
+      <tr><td>Frozen: unpaid</td><td class="n"><b>${groups.unpaid}</b></td></tr>
+      <tr><td>Frozen manually</td><td class="n"><b>${groups.frozen}</b></td></tr>
+      <tr><td>Awaiting subscription</td><td class="n"><b>${groups.waiting}</b></td></tr>
+      <tr><td>Cancelled</td><td class="n"><b>${groups.cancelled}</b></td></tr></tbody></table></div>
+    <div class="card"><h2>Most tapped customers</h2>${top.length ? html`<table><tbody>${top.map(t => html`<tr><td><a href="/admin/customers/${t.id}">${t.business_name || t.name || t.email}</a></td><td class="n"><b>${num(t.taps)}</b> taps</td></tr>`)}</tbody></table>` : html`<p class="hint">No taps yet.</p>`}</div>
+  </div>
+  <div class="card"><h2>Needs attention</h2>${attention.length ? html`<table><tbody>${attention.map(u => html`<tr><td><a href="/admin/customers/${u.id}">${u.business_name || u.name || u.email}</a></td><td>${badge(u)}</td><td>${u.current_period_end ? 'Period ended ' + fmtDate(u.current_period_end) : ''}</td></tr>`)}</tbody></table>` : html`<p class="hint">No overdue accounts.</p>`}</div>`));
+});
+
+// ---------- customers ----------
+r.get('/customers', (req, res) => {
+  const q = A.clip(req.query.q, 100), f = String(req.query.f || '');
+  const since = Date.now() - 30 * DAY;
+  let rows = db.prepare(`SELECT u.*, (SELECT COUNT(*) FROM tags t WHERE t.user_id=u.id) tags, (SELECT COUNT(*) FROM taps x WHERE x.user_id=u.id AND x.ts>=?) taps30
+    FROM users u WHERE role='customer' AND (?='' OR u.email LIKE ? OR u.name LIKE ? OR u.business_name LIKE ?) ORDER BY u.created_at DESC`)
+    .all(since, q, `%${q}%`, `%${q}%`, `%${q}%`);
+  const map = { live: ['paid', 'exempt'], overdue: ['grace', 'unpaid'], frozen: ['frozen'], waiting: ['no_subscription'], cancelled: ['cancelled'] };
+  if (map[f]) rows = rows.filter(u => map[f].includes(A.access(u).reason));
+  const tab = (k, l) => html`<a class="${f === k ? 'on' : ''}" href="/admin/customers?f=${k}${q ? '&q=' + encodeURIComponent(q) : ''}">${l}</a>`;
+  res.send(adm(req, 'Customers', html`<div class="top"><div><h1>Customers</h1><p class="sub">${rows.length} shown</p></div><a class="btn" href="/admin/customers/new">Add customer</a></div>
+  <form class="row" style="margin-bottom:14px" method="get"><input type="search" name="q" value="${q}" placeholder="Search name, business or email" style="max-width:360px" aria-label="Search">${f ? html`<input type="hidden" name="f" value="${f}">` : ''}<button class="btn ghost">Search</button></form>
+  <nav class="tabs">${tab('', 'All')}${tab('live', 'Live')}${tab('overdue', 'Overdue / unpaid')}${tab('frozen', 'Frozen')}${tab('waiting', 'Awaiting subscription')}${tab('cancelled', 'Cancelled')}</nav>
+  <div class="card">${rows.length ? html`<div class="scroll"><table><thead><tr><th>Customer</th><th>Status</th><th>Plan</th><th class="n">Tags</th><th class="n">Taps (30d)</th><th>Joined</th></tr></thead><tbody>
+  ${rows.map(u => html`<tr><td><a href="/admin/customers/${u.id}"><b>${u.business_name || u.name || '(no name)'}</b></a><br><span class="hint">${u.email}</span></td><td>${badge(u)}</td>
+    <td>${u.billing_exempt ? 'Billed manually' : u.plan_name || (u.subscription_status ? billing.SUB_LABEL[u.subscription_status] : '–')}</td><td class="n">${u.tags}</td><td class="n">${num(u.taps30)}</td><td>${fmtDate(u.created_at)}</td></tr>`)}
+  </tbody></table></div>` : html`<div class="empty">No customers found.</div>`}</div>`));
+});
+
+r.get('/customers/new', (req, res) => res.send(adm(req, 'Add customer', html`<div class="top"><h1>Add a customer</h1></div>
+  <div class="card" style="max-width:640px"><form method="post" action="/admin/customers/new">${csrfField(req)}<div class="fgrid">
+    <div class="f"><label for="n">Name</label><input id="n" name="name" required></div>
+    <div class="f"><label for="b">Business name</label><input id="b" name="business_name"></div>
+    <div class="f"><label for="e">Email</label><input id="e" type="email" name="email" required></div>
+    <div class="f"><label for="p">Phone <span class="hint">optional</span></label><input id="p" type="tel" name="phone"></div>
+    <div class="f full"><label for="tg">Assign tags <span class="hint">optional: tag codes separated by spaces or commas</span></label><input id="tg" name="tags" placeholder="7K3QX9B, 9PQ2M4D"></div>
+    <label class="check f full"><input type="checkbox" name="billing_exempt" value="1"><span>Billed manually / free (tags work without a Stripe subscription)</span></label>
+  </div><button class="btn">Create and get invite link</button></form></div>`)));
+
+function assignCodes(userId, text, actorId) {
+  const codes = String(text || '').toUpperCase().split(/[\s,;]+/).map(c => c.replace(/[^0-9A-Z]/g, '')).filter(Boolean).slice(0, 500);
+  let ok = 0; const bad = [];
+  for (const c of codes) {
+    const t = db.prepare('SELECT * FROM tags WHERE code=?').get(c);
+    if (!t || (t.user_id && t.user_id !== userId)) { bad.push(c); continue; }
+    db.prepare('UPDATE tags SET user_id=?, assigned_at=? WHERE id=?').run(userId, Date.now(), t.id);
+    audit(actorId, 'tag_assigned', 'tag', t.id, `${c} → user ${userId}`); ok++;
+  }
+  return { ok, bad };
+}
+
+r.post('/customers/new', async (req, res) => {
+  const b = req.body, email = A.clip(b.email, 200).toLowerCase();
+  if (!A.validEmail(email) || !A.clip(b.name)) return back(res, '/admin/customers/new', 'Name and a valid email are required.', 'err');
+  if (db.prepare('SELECT 1 FROM users WHERE email=?').get(email)) return back(res, '/admin/customers/new', 'A user with that email already exists.', 'err');
+  const info = db.prepare('INSERT INTO users (email, name, business_name, phone, billing_exempt, created_at) VALUES (?,?,?,?,?,?)')
+    .run(email, A.clip(b.name, 120), A.clip(b.business_name, 120), A.clip(b.phone, 40), b.billing_exempt ? 1 : 0, Date.now());
+  const id = info.lastInsertRowid;
+  audit(req.user.id, 'customer_created', 'user', id, email);
+  const { ok, bad } = assignCodes(id, b.tags, req.user.id);
+  const t = A.createToken(id, 'invite', 24 * 7);
+  const link = `${cfg.BASE_URL}/invite/${t}`;
+  const sent = await mail.send(email, `Your ${cfg.BRAND} account`, `Hi ${A.clip(b.name)},\n\nYour ${cfg.BRAND} account is ready. Set your password here (link valid for 7 days):\n${link}\n\nThen you can manage your tags at ${cfg.BASE_URL}/app`);
+  res.send(adm(req, 'Customer created', html`<div class="top"><h1>Customer created</h1></div><div class="card" style="max-width:720px">
+    <p>${sent ? html`We've emailed an invite to <b>${email}</b>.` : html`Email isn't set up, so send this invite link to <b>${email}</b> yourself. It works once and expires in 7 days.`}</p>
+    <div class="copy"><input id="il" readonly value="${link}"><button class="btn sm ghost" type="button" data-copy="il">Copy</button></div>
+    ${ok || bad.length ? html`<p style="margin-top:12px">${ok} tag(s) assigned.${bad.length ? html` <span class="down">Not assigned (not found or owned by someone else): ${bad.join(', ')}</span>` : ''}</p>` : ''}
+    <p style="margin-top:16px"><a class="btn" href="/admin/customers/${id}">Open customer</a></p></div>`));
+});
+
+const getCustomer = req => db.prepare('SELECT * FROM users WHERE id=?').get(Number(req.params.id));
+
+r.get('/customers/:id', (req, res) => {
+  const u = getCustomer(req); if (!u) return res.status(404).send('Not found');
+  const log = db.prepare("SELECT * FROM audit WHERE (target_type='user' AND target_id=?) OR actor_id=? ORDER BY ts DESC LIMIT 25").all(u.id, u.id);
+  const pagesList = db.prepare('SELECT * FROM pages WHERE user_id=? ORDER BY updated_at DESC').all(u.id);
+  const a = A.access(u);
+  res.send(adm(req, u.business_name || u.name, html`
+  <div class="top"><div><h1>${u.business_name || u.name || u.email}</h1><p class="sub">${u.name} · ${u.email}${u.phone ? ' · ' + u.phone : ''} · joined ${fmtDate(u.created_at)}</p></div>${badge(u)}</div>
+  <div class="grid g3">
+    <div class="card"><h2>Account status</h2>
+      <p>Admin setting: <b>${u.account_status}</b>${u.status_reason ? html`<br><span class="hint">Reason: ${u.status_reason}</span>` : ''}</p>
+      <p class="hint">Tags work only when the account is active <i>and</i> paid (or billing exempt).</p>
+      <form method="post" action="/admin/customers/${u.id}/status">${csrfField(req)}
+        <div class="f"><label for="rs">Reason <span class="hint">shown to the customer if frozen</span></label><input id="rs" name="reason" maxlength="200" value="${u.status_reason}"></div>
+        <div class="row">
+          ${u.account_status !== 'active' ? html`<button class="btn sm" name="status" value="active">Reactivate</button>` : ''}
+          ${u.account_status !== 'frozen' ? html`<button class="btn sm ghost" name="status" value="frozen">Freeze</button>` : ''}
+          ${u.account_status !== 'cancelled' ? html`<button class="btn sm danger" name="status" value="cancelled">Cancel account</button>` : ''}
+        </div></form></div>
+    <div class="card"><h2>Billing</h2>
+      <p>${u.billing_exempt ? html`<b>Billed manually / free</b>` : html`Stripe: <b>${billing.SUB_LABEL[u.subscription_status] || 'No subscription'}</b>${u.plan_name ? ' · ' + u.plan_name : ''}`}
+      ${u.current_period_end ? html`<br><span class="hint">Period ends ${fmtDate(u.current_period_end)}</span>` : ''}
+      ${u.stripe_customer_id ? html`<br><a class="hint" href="https://dashboard.stripe.com/customers/${u.stripe_customer_id}" target="_blank" rel="noopener">Open in Stripe ↗</a>` : ''}</p>
+      <form method="post" action="/admin/customers/${u.id}/exempt">${csrfField(req)}<button class="btn sm ghost">${u.billing_exempt ? 'Require Stripe subscription' : 'Mark as billed manually'}</button></form>
+      ${billing.stripeEnabled() && u.stripe_customer_id ? html`<form method="post" action="/admin/customers/${u.id}/sync" style="margin-top:8px">${csrfField(req)}<button class="btn sm ghost">Re-sync from Stripe</button></form>` : ''}
+      <p class="hint" style="margin-top:10px">Grace period after a failed payment: ${cfg.GRACE_DAYS} days.</p></div>
+    <div class="card"><h2>Access</h2>
+      <form method="post" action="/admin/customers/${u.id}/link">${csrfField(req)}<button class="btn sm ghost" name="kind" value="${u.password_hash ? 'reset' : 'invite'}">${u.password_hash ? 'Create password reset link' : 'Create new invite link'}</button></form>
+      <p class="hint" style="margin-top:10px">Last sign-in: ${fmtDateTime(u.last_login_at)}</p>
+      <p class="hint">Google reviews: ${(() => { const g = reviews.connection(u.id); return g ? (g.last_error ? 'connected, but needs reconnecting' : `connected, last checked ${fmtDateTime(g.last_synced_at)}`) : 'not connected'; })()}</p>
+      <form method="post" action="/admin/customers/${u.id}/details" style="margin-top:12px">${csrfField(req)}
+        <div class="f"><label for="nt">Internal notes</label><textarea id="nt" name="notes" maxlength="4000">${u.notes}</textarea></div><button class="btn sm ghost">Save notes</button></form></div>
+  </div>
+  ${a.ok ? '' : html`<div class="flash warn">This customer's tags currently show the "temporarily unavailable" page.</div>`}
+  <h2 style="margin:10px 0 14px">Their dashboard</h2>
+  ${dashboardBody(u.id)}
+  <div class="grid g2">
+    <div class="card"><h2>Assign tags</h2><form method="post" action="/admin/customers/${u.id}/assign">${csrfField(req)}
+      <div class="f"><label for="tg">Tag codes <span class="hint">separated by spaces or commas</span></label><textarea id="tg" name="tags" placeholder="7K3QX9B 9PQ2M4D"></textarea></div><button class="btn sm">Assign</button></form></div>
+    <div class="card"><h2>Pages</h2>${pagesList.length ? html`<table><tbody>${pagesList.map(p => html`<tr><td>${p.name}</td><td class="n"><a href="/p/${p.public_id}" target="_blank" rel="noopener">View ↗</a></td></tr>`)}</tbody></table>` : html`<p class="hint">No pages.</p>`}</div>
+  </div>
+  <div class="card"><h2>Recent activity</h2>${log.length ? html`<div class="scroll"><table><tbody>${log.map(l => html`<tr><td>${fmtDateTime(l.ts)}</td><td><b>${l.action.replace(/_/g, ' ')}</b></td><td class="hint">${l.detail}</td></tr>`)}</tbody></table></div>` : html`<p class="hint">Nothing yet.</p>`}</div>
+  <div class="card"><h2>Delete customer</h2><p class="hint">Permanently deletes this account, pages, uploaded logos and analytics, for example after a data deletion request. Tags go back into stock. This can't be undone.</p>
+    <form method="post" action="/admin/customers/${u.id}/delete" class="row">${csrfField(req)}<input name="confirm" placeholder="Type the customer's email to confirm" style="max-width:340px" aria-label="Confirm email"><button class="btn sm danger">Delete permanently</button></form></div>`));
+});
+
+r.post('/customers/:id/status', (req, res) => {
+  const u = getCustomer(req); if (!u || u.role === 'admin') return res.status(404).send('Not found');
+  const status = ['active', 'frozen', 'cancelled'].includes(req.body.status) ? req.body.status : null;
+  if (!status) return back(res, `/admin/customers/${u.id}`, 'Unknown status.', 'err');
+  db.prepare('UPDATE users SET account_status=?, status_reason=? WHERE id=?').run(status, status === 'active' ? '' : A.clip(req.body.reason, 200), u.id);
+  if (status === 'cancelled') A.endAllSessions(u.id);
+  audit(req.user.id, `account_${status}`, 'user', u.id, A.clip(req.body.reason, 200));
+  back(res, `/admin/customers/${u.id}`, { active: 'Account reactivated.', frozen: 'Account frozen. Their tags now show "temporarily unavailable".', cancelled: 'Account cancelled. Remember to cancel their Stripe subscription if they have one.' }[status]);
+});
+r.post('/customers/:id/exempt', (req, res) => {
+  const u = getCustomer(req); if (!u) return res.status(404).send('Not found');
+  db.prepare('UPDATE users SET billing_exempt=? WHERE id=?').run(u.billing_exempt ? 0 : 1, u.id);
+  audit(req.user.id, u.billing_exempt ? 'billing_exempt_off' : 'billing_exempt_on', 'user', u.id);
+  back(res, `/admin/customers/${u.id}`, 'Billing setting updated.');
+});
+r.post('/customers/:id/sync', async (req, res) => {
+  const u = getCustomer(req); if (!u) return res.status(404).send('Not found');
+  try { await billing.syncFromStripe(u); back(res, `/admin/customers/${u.id}`, 'Synced from Stripe.'); }
+  catch (e) { back(res, `/admin/customers/${u.id}`, 'Stripe sync failed: ' + e.message, 'err'); }
+});
+r.post('/customers/:id/details', (req, res) => {
+  const u = getCustomer(req); if (!u) return res.status(404).send('Not found');
+  db.prepare('UPDATE users SET notes=? WHERE id=?').run(A.clip(req.body.notes, 4000), u.id);
+  back(res, `/admin/customers/${u.id}`, 'Notes saved.');
+});
+r.post('/customers/:id/assign', (req, res) => {
+  const u = getCustomer(req); if (!u) return res.status(404).send('Not found');
+  const { ok, bad } = assignCodes(u.id, req.body.tags, req.user.id);
+  back(res, `/admin/customers/${u.id}`, `${ok} tag(s) assigned.${bad.length ? ' Not assigned: ' + bad.join(', ') : ''}`, bad.length && !ok ? 'err' : 'ok');
+});
+r.post('/customers/:id/link', async (req, res) => {
+  const u = getCustomer(req); if (!u) return res.status(404).send('Not found');
+  const kind = req.body.kind === 'reset' ? 'reset' : 'invite';
+  const t = A.createToken(u.id, kind, kind === 'reset' ? 24 : 24 * 7);
+  const link = `${cfg.BASE_URL}/${kind}/${t}`;
+  const sent = await mail.send(u.email, kind === 'reset' ? `Reset your ${cfg.BRAND} password` : `Your ${cfg.BRAND} account`, `Hi ${u.name || ''},\n\nUse this link to ${kind === 'reset' ? 'set a new password' : 'set up your account'}:\n${link}`);
+  audit(req.user.id, `${kind}_link_created`, 'user', u.id);
+  res.send(adm(req, 'Link created', html`<div class="top"><h1>${kind === 'reset' ? 'Password reset link' : 'Invite link'}</h1></div><div class="card" style="max-width:720px">
+    <p>${sent ? html`Emailed to <b>${u.email}</b>. You can also copy it:` : html`Send this to <b>${u.email}</b>. It works once and expires in ${kind === 'reset' ? '24 hours' : '7 days'}.`}</p>
+    <div class="copy"><input id="lk" readonly value="${link}"><button class="btn sm ghost" type="button" data-copy="lk">Copy</button></div>
+    <p style="margin-top:14px"><a href="/admin/customers/${u.id}">Back to customer</a></p></div>`));
+});
+r.post('/customers/:id/delete', async (req, res) => {
+  const u = getCustomer(req); if (!u || u.role === 'admin') return res.status(404).send('Not found');
+  if (String(req.body.confirm || '').trim().toLowerCase() !== u.email.toLowerCase()) return back(res, `/admin/customers/${u.id}`, 'Type the customer\'s email exactly to confirm deletion.', 'err');
+  const logos = db.prepare('SELECT logo FROM pages WHERE user_id=? AND logo IS NOT NULL').all(u.id);
+  await reviews.disconnect(u.id); // revoke Google access before deleting
+  db.transaction(() => {
+    db.prepare("UPDATE tags SET user_id=NULL, label='', mode='url', target_url='', page_id=NULL, enabled=1, assigned_at=NULL WHERE user_id=?").run(u.id);
+    db.prepare('DELETE FROM taps WHERE tag_id IN (SELECT id FROM tags WHERE user_id IS NULL) AND user_id=?').run(u.id);
+    db.prepare('DELETE FROM users WHERE id=?').run(u.id);
+  })();
+  logos.forEach(l => fs.rm(path.join(cfg.DATA_DIR, 'uploads', l.logo), () => {}));
+  audit(req.user.id, 'customer_deleted', 'user', u.id, `${u.email}${u.stripe_customer_id ? ' (Stripe customer ' + u.stripe_customer_id + ' not deleted)' : ''}`);
+  back(res, '/admin/customers', `Deleted ${u.email}.${u.stripe_customer_id ? ' Cancel their Stripe subscription in Stripe if still active.' : ''}`);
+});
+
+// ---------- tags inventory ----------
+r.get('/tags', (req, res) => {
+  const q = A.clip(req.query.q, 60).toUpperCase(), f = String(req.query.f || ''), batch = A.clip(req.query.batch, 60);
+  const rows = db.prepare(`SELECT t.*, u.email, u.business_name, u.name, (SELECT COUNT(*) FROM taps x WHERE x.tag_id=t.id) taps
+    FROM tags t LEFT JOIN users u ON u.id=t.user_id
+    WHERE (?='' OR t.code LIKE ? OR UPPER(t.label) LIKE ? OR UPPER(u.email) LIKE ? OR UPPER(u.business_name) LIKE ?)
+      AND (?='' OR (?='free' AND t.user_id IS NULL) OR (?='used' AND t.user_id IS NOT NULL) OR (?='off' AND t.enabled=0))
+      AND (?='' OR t.batch=?)
+    ORDER BY t.id DESC LIMIT 500`).all(q, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, f, f, f, f, batch, batch);
+  const batches = db.prepare("SELECT batch, product, COUNT(*) n, SUM(user_id IS NOT NULL) used, MIN(created_at) ts FROM tags WHERE batch<>'' GROUP BY batch ORDER BY ts DESC LIMIT 30").all();
+  const tab = (k, l) => html`<a class="${f === k ? 'on' : ''}" href="/admin/tags?f=${k}">${l}</a>`;
+  res.send(adm(req, 'Tags', html`<div class="top"><div><h1>Tags</h1><p class="sub">Generate links for new NFC products, then write them to chips.</p></div></div>
+  <div class="grid g2">
+    <div class="card"><h2>Generate a batch</h2><form method="post" action="/admin/tags/generate">${csrfField(req)}<div class="fgrid">
+      <div class="f"><label for="c">How many</label><input id="c" type="number" name="count" min="1" max="1000" value="25" required></div>
+      <div class="f"><label for="pr">Product</label><select id="pr" name="product"><option>Review stand</option><option>Table tag</option><option>Business card</option><option>Welcome plaque</option><option>Hotel room tag</option><option>Sticker</option><option>Custom</option></select></div>
+      <div class="f full"><label for="bn">Batch name <span class="hint">optional, e.g. order or supplier reference</span></label><input id="bn" name="batch" maxlength="60"></div>
+    </div><button class="btn">Generate</button></form></div>
+    <div class="card"><h2>Recent batches</h2>${batches.length ? html`<div class="scroll"><table><thead><tr><th>Batch</th><th>Product</th><th class="n">Used</th><th></th></tr></thead><tbody>${batches.map(b => html`<tr><td><a href="/admin/tags?batch=${encodeURIComponent(b.batch)}">${b.batch}</a></td><td>${b.product}</td><td class="n">${b.used}/${b.n}</td>
+      <td class="n"><a class="btn sm ghost" href="/admin/tags/export.csv?batch=${encodeURIComponent(b.batch)}">CSV</a></td></tr>`)}</tbody></table></div>` : html`<p class="hint">No batches yet.</p>`}</div>
+  </div>
+  <form class="row" style="margin-bottom:14px" method="get"><input type="search" name="q" value="${req.query.q || ''}" placeholder="Search code, label or customer" style="max-width:360px" aria-label="Search tags"><button class="btn ghost">Search</button></form>
+  <nav class="tabs">${tab('', 'All')}${tab('free', 'Unassigned')}${tab('used', 'Assigned')}${tab('off', 'Switched off')}${batch ? html`<a class="on" href="/admin/tags">Batch: ${batch} ✕</a>` : ''}</nav>
+  <div class="card">${rows.length ? html`<div class="scroll"><table><thead><tr><th>Code</th><th>Product</th><th>Customer</th><th>Label</th><th class="n">Taps</th><th></th></tr></thead><tbody>
+  ${rows.map(t => html`<tr><td class="mono"><b>${t.code}</b>${t.enabled ? '' : html` <span class="badge b-mute">Off</span>`}</td><td>${t.product}</td>
+    <td>${t.user_id ? html`<a href="/admin/customers/${t.user_id}">${t.business_name || t.name || t.email}</a>` : html`<span class="hint">Unassigned</span>`}</td><td>${t.label}</td><td class="n">${num(t.taps)}</td>
+    <td class="n"><a class="btn sm ghost" href="/admin/tags/${t.id}">Manage</a></td></tr>`)}
+  </tbody></table></div>${rows.length === 500 ? html`<p class="hint">Showing the latest 500. Search to narrow down.</p>` : ''}` : html`<div class="empty">No tags found.</div>`}</div>`));
+});
+
+r.post('/tags/generate', (req, res) => {
+  const n = Math.min(1000, Math.max(1, parseInt(req.body.count, 10) || 0));
+  const product = A.clip(req.body.product, 60);
+  const batch = A.clip(req.body.batch, 60) || `${new Date().toISOString().slice(0, 10)}-${A.randomCode(4)}`;
+  const ins = db.prepare('INSERT INTO tags (code, claim_code, product, batch, created_at) VALUES (?,?,?,?,?)');
+  const exists = db.prepare('SELECT 1 FROM tags WHERE code=?');
+  db.transaction(() => {
+    for (let i = 0; i < n; i++) {
+      let code; do { code = A.randomCode(7); } while (exists.get(code));
+      const k = A.randomCode(8);
+      ins.run(code, `${k.slice(0, 4)}-${k.slice(4)}`, product, batch, Date.now());
+    }
+  })();
+  audit(req.user.id, 'tags_generated', 'batch', null, `${n} × ${product} (${batch})`);
+  back(res, `/admin/tags?batch=${encodeURIComponent(batch)}`, `${n} tags created. Download the CSV to write them onto chips.`);
+});
+
+r.get('/tags/export.csv', (req, res) => {
+  const batch = A.clip(req.query.batch, 60);
+  const rows = db.prepare(`SELECT t.code, t.claim_code, t.product, t.batch, t.label, u.email FROM tags t LEFT JOIN users u ON u.id=t.user_id WHERE (?='' OR t.batch=?) ORDER BY t.id`).all(batch, batch);
+  const cell = v => { let s = String(v ?? ''); if (/^[=+\-@]/.test(s)) s = "'" + s; return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const out = ['code,nfc_url,activation_code,product,batch,label,customer_email'].concat(rows.map(r => [r.code, tagUrl(r.code), r.claim_code, r.product, r.batch, r.label, r.email].map(cell).join(','))).join('\r\n');
+  audit(req.user.id, 'tags_exported', 'batch', null, batch || 'all');
+  res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="tags-${(batch || 'all').replace(/[^\w-]/g, '')}.csv"` });
+  res.send('﻿' + out);
+});
+
+const getTag = req => db.prepare('SELECT * FROM tags WHERE id=?').get(Number(req.params.id));
+r.get('/tags/:id', async (req, res) => {
+  const t = getTag(req); if (!t) return res.status(404).send('Not found');
+  const owner = t.user_id ? db.prepare('SELECT * FROM users WHERE id=?').get(t.user_id) : null;
+  const qr = await QRCode.toString(tagUrl(t.code), { type: 'svg', margin: 1, width: 180 });
+  const pagesList = owner ? db.prepare('SELECT id, name FROM pages WHERE user_id=?').all(owner.id) : [];
+  res.send(adm(req, t.code, html`<div class="top"><div><h1 class="mono">${t.code}</h1><p class="sub">${t.product}${t.batch ? ' · batch ' + t.batch : ''} · created ${fmtDate(t.created_at)}</p></div><a class="btn ghost" href="/admin/tags">All tags</a></div>
+  <div class="grid g2"><div class="card"><h2>Write this to the chip</h2>
+    <div class="copy"><input id="u" readonly value="${tagUrl(t.code)}"><button class="btn sm ghost" type="button" data-copy="u">Copy</button></div>
+    <p style="margin-top:12px">Activation code: <b class="mono">${t.claim_code}</b> <span class="hint">(print on the product card so the customer can activate it)</span></p>
+    <div style="max-width:180px;margin-top:10px" aria-label="QR code backup">${require('../html').raw(qr)}</div>
+    <p class="hint">QR code backup for phones without NFC.</p></div>
+  <div class="card"><h2>Ownership &amp; settings</h2>
+    <p>Customer: ${owner ? html`<a href="/admin/customers/${owner.id}">${owner.business_name || owner.name || owner.email}</a> ${badge(owner)}` : html`<span class="hint">Unassigned</span>`}</p>
+    <form method="post" action="/admin/tags/${t.id}">${csrfField(req)}
+      <div class="f"><label for="ow">Assign to customer email <span class="hint">leave blank to unassign</span></label><input id="ow" type="email" name="owner_email" value="${owner ? owner.email : ''}"></div>
+      <div class="f"><label for="lb">Label</label><input id="lb" name="label" value="${t.label}" maxlength="80"></div>
+      <div class="f"><label for="tu">Goes to web address</label><input id="tu" name="target_url" value="${t.mode === 'url' ? t.target_url : ''}" placeholder="https://…"></div>
+      ${pagesList.length ? html`<div class="f"><label for="pg">…or customer page</label><select id="pg" name="page_id"><option value="">(use web address)</option>${pagesList.map(p => html`<option value="${p.id}" ${t.mode === 'page' && t.page_id === p.id ? 'selected' : ''}>${p.name}</option>`)}</select></div>` : ''}
+      <label class="check f"><input type="checkbox" name="enabled" value="1" ${t.enabled ? 'checked' : ''}><span>Switched on</span></label>
+      <button class="btn">Save</button></form></div></div>`));
+});
+
+r.post('/tags/:id', (req, res) => {
+  const t = getTag(req); if (!t) return res.status(404).send('Not found');
+  const email = A.clip(req.body.owner_email, 200).toLowerCase();
+  let owner = null;
+  if (email) { owner = db.prepare('SELECT * FROM users WHERE email=?').get(email); if (!owner) return back(res, `/admin/tags/${t.id}`, 'No customer with that email.', 'err'); }
+  const url = A.cleanUrl(req.body.target_url);
+  if (url === null) return back(res, `/admin/tags/${t.id}`, "That web address doesn't look right.", 'err');
+  const page = owner && req.body.page_id ? db.prepare('SELECT id FROM pages WHERE id=? AND user_id=?').get(Number(req.body.page_id), owner.id) : null;
+  const ownerChanged = (owner ? owner.id : null) !== t.user_id;
+  db.prepare('UPDATE tags SET user_id=?, label=?, mode=?, target_url=?, page_id=?, enabled=?, assigned_at=? WHERE id=?').run(
+    owner ? owner.id : null, A.clip(req.body.label, 80), page ? 'page' : 'url', url || '', page ? page.id : null,
+    req.body.enabled ? 1 : 0, ownerChanged ? (owner ? Date.now() : null) : t.assigned_at, t.id);
+  audit(req.user.id, 'tag_admin_updated', 'tag', t.id, `${t.code}${ownerChanged ? ' owner → ' + (email || 'none') : ''}`);
+  back(res, `/admin/tags/${t.id}`, 'Tag saved.');
+});
+
+// ---------- audit ----------
+r.get('/audit', (req, res) => {
+  const rows = db.prepare('SELECT a.*, u.email actor FROM audit a LEFT JOIN users u ON u.id=a.actor_id ORDER BY a.ts DESC LIMIT 300').all();
+  res.send(adm(req, 'Activity log', html`<div class="top"><div><h1>Activity log</h1><p class="sub">Latest 300 events: sign-ins, changes, payments and admin actions.</p></div></div>
+  <div class="card"><div class="scroll"><table><thead><tr><th>When</th><th>Who</th><th>What</th><th>Target</th><th>Detail</th></tr></thead><tbody>
+  ${rows.map(l => html`<tr><td style="white-space:nowrap">${fmtDateTime(l.ts)}</td><td>${l.actor || (l.actor_id ? '#' + l.actor_id : 'System / Stripe')}</td><td><b>${l.action.replace(/_/g, ' ')}</b></td>
+    <td>${l.target_type === 'user' && l.target_id ? html`<a href="/admin/customers/${l.target_id}">customer #${l.target_id}</a>` : l.target_type === 'tag' && l.target_id ? html`<a href="/admin/tags/${l.target_id}">tag #${l.target_id}</a>` : l.target_type}</td><td class="hint">${l.detail}</td></tr>`)}
+  </tbody></table></div></div>`));
+});
+
+module.exports = r;

@@ -1,0 +1,141 @@
+const fs = require('fs');
+const path = require('path');
+const Database = require('better-sqlite3');
+const { DATA_DIR } = require('./config');
+
+fs.mkdirSync(path.join(DATA_DIR, 'uploads'), { recursive: true });
+const db = new Database(path.join(DATA_DIR, 'tappenin.db'));
+db.pragma('journal_mode = WAL');
+db.pragma('foreign_keys = ON');
+db.pragma('busy_timeout = 5000');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  password_hash TEXT,
+  name TEXT NOT NULL DEFAULT '',
+  business_name TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  role TEXT NOT NULL DEFAULT 'customer' CHECK (role IN ('customer','admin')),
+  account_status TEXT NOT NULL DEFAULT 'active' CHECK (account_status IN ('active','frozen','cancelled')),
+  status_reason TEXT NOT NULL DEFAULT '',
+  billing_exempt INTEGER NOT NULL DEFAULT 0,
+  stripe_customer_id TEXT UNIQUE,
+  stripe_subscription_id TEXT,
+  subscription_status TEXT NOT NULL DEFAULT '',
+  current_period_end INTEGER,
+  plan_name TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  last_login_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  id TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  csrf TEXT NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tokens (
+  id TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('invite','reset')),
+  expires_at INTEGER NOT NULL,
+  used_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS pages (
+  id INTEGER PRIMARY KEY,
+  public_id TEXT NOT NULL UNIQUE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  template TEXT NOT NULL CHECK (template IN ('card','links','reviews','guide')),
+  name TEXT NOT NULL,
+  data TEXT NOT NULL DEFAULT '{}',
+  logo TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tags (
+  id INTEGER PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  claim_code TEXT NOT NULL,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  label TEXT NOT NULL DEFAULT '',
+  mode TEXT NOT NULL DEFAULT 'url' CHECK (mode IN ('url','page')),
+  target_url TEXT NOT NULL DEFAULT '',
+  page_id INTEGER REFERENCES pages(id) ON DELETE SET NULL,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  product TEXT NOT NULL DEFAULT '',
+  batch TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  assigned_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS tags_user ON tags(user_id);
+CREATE INDEX IF NOT EXISTS tags_batch ON tags(batch);
+CREATE TABLE IF NOT EXISTS taps (
+  id INTEGER PRIMARY KEY,
+  tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+  user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  ts INTEGER NOT NULL,
+  device TEXT NOT NULL DEFAULT 'other'
+);
+CREATE INDEX IF NOT EXISTS taps_user_ts ON taps(user_id, ts);
+CREATE INDEX IF NOT EXISTS taps_tag_ts ON taps(tag_id, ts);
+CREATE INDEX IF NOT EXISTS taps_ts ON taps(ts);
+CREATE TABLE IF NOT EXISTS clicks (
+  id INTEGER PRIMARY KEY,
+  page_id INTEGER NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+  user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  tag_id INTEGER REFERENCES tags(id) ON DELETE SET NULL,
+  target TEXT NOT NULL,
+  ts INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS clicks_user_ts ON clicks(user_id, ts);
+CREATE TABLE IF NOT EXISTS review_sources (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  platform TEXT NOT NULL CHECK (platform IN ('google','tripadvisor')),
+  external_id TEXT NOT NULL DEFAULT '',
+  label TEXT NOT NULL DEFAULT '',
+  last_error TEXT NOT NULL DEFAULT '',
+  last_checked_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS review_snapshots (
+  id INTEGER PRIMARY KEY,
+  source_id INTEGER NOT NULL REFERENCES review_sources(id) ON DELETE CASCADE,
+  ts INTEGER NOT NULL,
+  rating REAL,
+  count INTEGER NOT NULL,
+  manual INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS snaps_src_ts ON review_snapshots(source_id, ts);
+CREATE TABLE IF NOT EXISTS audit (
+  id INTEGER PRIMARY KEY,
+  actor_id INTEGER,
+  action TEXT NOT NULL,
+  target_type TEXT NOT NULL DEFAULT '',
+  target_id INTEGER,
+  detail TEXT NOT NULL DEFAULT '',
+  ts INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS audit_ts ON audit(ts);
+CREATE TABLE IF NOT EXISTS google_accounts (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  refresh_token TEXT NOT NULL,
+  connected_at INTEGER NOT NULL,
+  last_synced_at INTEGER,
+  last_error TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS oauth_states (
+  id TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS stripe_events (id TEXT PRIMARY KEY, ts INTEGER NOT NULL);
+`);
+
+function audit(actorId, action, targetType = '', targetId = null, detail = '') {
+  db.prepare('INSERT INTO audit (actor_id, action, target_type, target_id, detail, ts) VALUES (?,?,?,?,?,?)')
+    .run(actorId ?? null, action, targetType, targetId, String(detail).slice(0, 1000), Date.now());
+}
+
+module.exports = { db, audit };

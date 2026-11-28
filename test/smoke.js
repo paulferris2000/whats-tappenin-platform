@@ -1,0 +1,222 @@
+// End-to-end test: node test/smoke.js   (uses a throwaway database)
+const os = require('os'), fs = require('fs'), path = require('path'), assert = require('assert');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wt-'));
+Object.assign(process.env, { DATA_DIR: dir, PORT: '0', STRIPE_SECRET_KEY: 'sk_test_dummy', STRIPE_WEBHOOK_SECRET: 'whsec_test', STRIPE_PRICES: 'Monthly:price_m,Yearly:price_y', GRACE_DAYS: '7', GOOGLE_CLIENT_ID: 'gid', GOOGLE_CLIENT_SECRET: 'gsecret', APP_SECRET: 'test-secret-1234567890' });
+
+// Simulate Google's servers. Everything else goes to the real local server.
+const realFetch = globalThis.fetch;
+const google = { calls: [], reviews: 212, revoked: false, failRefresh: false };
+globalThis.fetch = async (url, opts = {}) => {
+  const u = String(url);
+  if (!/googleapis\.com|accounts\.google\.com/.test(u)) return realFetch(url, opts);
+  google.calls.push(u);
+  const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
+  if (u.startsWith('https://oauth2.googleapis.com/token')) {
+    const b = new URLSearchParams(opts.body);
+    if (b.get('grant_type') === 'authorization_code') return b.get('code') === 'good' ? json({ access_token: 'at1', refresh_token: 'rt-secret-value' }) : json({ error: 'invalid_grant' }, 400);
+    if (google.failRefresh) return json({ error: 'invalid_grant' }, 400);
+    return b.get('refresh_token') === 'rt-secret-value' ? json({ access_token: 'at2' }) : json({ error: 'invalid_grant' }, 400);
+  }
+  if (u.startsWith('https://oauth2.googleapis.com/revoke')) { google.revoked = true; return json({}); }
+  const auth = (opts.headers || {}).authorization;
+  if (!/^Bearer at[12]$/.test(auth || '')) return json({ error: { message: 'Unauthenticated' } }, 401);
+  if (u.includes('mybusinessaccountmanagement')) return json({ accounts: [{ name: 'accounts/111' }] });
+  if (u.includes('mybusinessbusinessinformation')) return json({ locations: [{ name: 'locations/222', title: 'The Corner Café', storefrontAddress: { addressLines: ['1 Main St'], locality: 'Belfast', postalCode: 'BT1 1AA' } }] });
+  if (u.includes('mybusiness.googleapis.com/v4/accounts/111/locations/222/reviews')) return json({ averageRating: 4.6, totalReviewCount: google.reviews });
+  return json({ error: { message: 'not found' } }, 404);
+};
+
+(async () => {
+  const app = require('../src/server');
+  const { db } = require('../src/db');
+  const A = require('../src/auth');
+  const server = app.listen(0); await new Promise(r => server.once('listening', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  process.env.BASE_URL = base;
+  const stripe = require('stripe')('sk_test_dummy');
+  let passed = 0; const ok = (c, m) => { assert.ok(c, m); passed++; console.log('  ✓', m); };
+
+  class Client {
+    constructor() { this.cookie = ''; }
+    async req(p, { method = 'GET', form, headers = {} } = {}) {
+      const h = { ...headers, cookie: this.cookie, 'user-agent': headers['user-agent'] || 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)' };
+      let body; if (form) { body = new URLSearchParams(form).toString(); h['content-type'] = 'application/x-www-form-urlencoded'; }
+      const res = await fetch(base + p, { method, headers: h, body, redirect: 'manual' });
+      const sc = res.headers.getSetCookie ? res.headers.getSetCookie() : [];
+      for (const c of sc) { const [kv] = c.split(';'); if (kv.startsWith('wt_sid=')) this.cookie = kv.endsWith('=') ? '' : kv; }
+      res.text_ = await res.text(); return res;
+    }
+    async csrf(p = '/app/account') { const r = await this.req(p); const m = /name="_csrf" value="([^"]+)"/.exec(r.text_); return m && m[1]; }
+    async post(p, form, from) { return this.req(p, { method: 'POST', form: { ...form, _csrf: await this.csrf(from) } }); }
+  }
+
+  console.log('Auth & admin');
+  const adminId = db.prepare("INSERT INTO users (email, name, role, password_hash, created_at) VALUES ('admin@test.co.uk','Admin','admin',?,?)").run(A.hashPassword('correct horse battery'), Date.now()).lastInsertRowid;
+  const admin = new Client();
+  let r = await admin.req('/login', { method: 'POST', form: { email: 'admin@test.co.uk', password: 'wrong password!' } });
+  ok(r.status === 401, 'wrong password rejected');
+  r = await admin.req('/login', { method: 'POST', form: { email: 'admin@test.co.uk', password: 'correct horse battery' } });
+  ok(r.status === 302 && r.headers.get('location') === '/admin', 'admin signs in to admin portal');
+  r = await admin.req('/admin/tags/generate', { method: 'POST', form: { count: 3, product: 'Review stand', batch: 'TEST1' } });
+  ok(r.status === 403, 'POST without CSRF token is refused');
+  r = await admin.post('/admin/tags/generate', { count: 3, product: 'Review stand', batch: 'TEST1' }, '/admin/tags');
+  ok(r.status === 302, 'tag batch generated');
+  const tags = db.prepare("SELECT * FROM tags WHERE batch='TEST1'").all();
+  ok(tags.length === 3 && /^[0-9A-Z]{7}$/.test(tags[0].code), '3 tags with 7-character codes');
+  r = await admin.req('/admin/tags/export.csv?batch=TEST1');
+  ok(r.status === 200 && r.text_.includes(`/t/${tags[0].code}`) && r.text_.includes(tags[0].claim_code), 'CSV export has NFC URLs and activation codes');
+  r = await admin.req(`/t/${tags[2].code}`);
+  ok(r.text_.includes('Activate this tag'), 'unassigned tag shows activation page');
+
+  console.log('Customer onboarding');
+  r = await admin.post('/admin/customers/new', { name: 'Sam Café', business_name: 'The Corner Café', email: 'sam@cafe.test' }, '/admin/customers/new');
+  const invite = /value="(http[^"]+\/invite\/[^"]+)"/.exec(r.text_)[1].replace(/^https?:\/\/[^/]+/, '');
+  ok(invite.startsWith('/invite/'), 'admin gets an invite link');
+  const cust = new Client();
+  r = await cust.req(invite, { method: 'POST', form: { password: 'short' } });
+  ok(r.status === 400, 'weak password rejected');
+  r = await cust.req(invite, { method: 'POST', form: { password: 'a much longer password' } });
+  ok(r.status === 302 && r.headers.get('location') === '/app', 'customer sets password and lands in portal');
+  r = await new Client().req(invite, { method: 'POST', form: { password: 'a much longer password' } });
+  ok(r.status === 302 && r.headers.get('location').startsWith('/invite/'), 'invite link cannot be reused');
+  const custId = db.prepare("SELECT id FROM users WHERE email='sam@cafe.test'").get().id;
+
+  r = await cust.post('/app/claim', { code: tags[0].code, claim: 'WRONG-CODE' }, '/app/claim');
+  ok(r.headers.get('location').includes('err='), 'wrong activation code rejected');
+  r = await cust.post('/app/claim', { code: tags[0].code.toLowerCase(), claim: tags[0].claim_code.toLowerCase() }, '/app/claim');
+  ok(r.headers.get('location') === `/app/tags/${tags[0].id}?ok=Tag%20activated!%20Now%20choose%20where%20it%20should%20go.`, 'customer activates tag (case-insensitive)');
+
+  console.log('Pages & destinations');
+  r = await cust.post('/app/pages/new', { template: 'reviews', name: 'Reviews' }, '/app/pages/new');
+  const pageId = Number(r.headers.get('location').split('/').pop());
+  r = await cust.post(`/app/pages/${pageId}`, { name: 'Reviews', business: 'The Corner Café', google_url: 'javascript:alert(1)' }, `/app/pages/${pageId}`);
+  ok(r.status === 400, 'unsafe review link rejected');
+  r = await cust.post(`/app/pages/${pageId}`, { name: 'Reviews', business: 'The <Corner> Café', message: 'Thanks!', google_url: 'https://g.page/r/test/review', tripadvisor_url: 'www.tripadvisor.co.uk/UserReviewEdit-g1-d2', accent: '#F7F472' }, `/app/pages/${pageId}`);
+  ok(r.status === 302, 'review page saved');
+  r = await cust.post(`/app/tags/${tags[0].id}`, { label: 'Table 4', mode: 'page', page_id: pageId, enabled: '1' }, `/app/tags/${tags[0].id}`);
+  ok(r.status === 302 && r.headers.get('location').includes('ok='), 'tag pointed at review page');
+
+  console.log('Billing & freezing');
+  r = await cust.req(`/t/${tags[0].code}`);
+  ok(r.text_.includes('Temporarily unavailable'), 'no subscription → tag shows unavailable page');
+  db.prepare("UPDATE users SET stripe_customer_id='cus_test' WHERE id=?").run(custId);
+  const hook = async (type, obj, id = 'evt_' + Math.random().toString(36).slice(2)) => {
+    const payload = JSON.stringify({ id, type, data: { object: obj } });
+    const sig = stripe.webhooks.generateTestHeaderString({ payload, secret: 'whsec_test' });
+    return fetch(base + '/stripe/webhook', { method: 'POST', headers: { 'content-type': 'application/json', 'stripe-signature': sig }, body: payload });
+  };
+  const sub = (status, endSec) => ({ id: 'sub_1', object: 'subscription', customer: 'cus_test', status, items: { data: [{ current_period_end: endSec, price: { id: 'price_m' } }] } });
+  const bad = await fetch(base + '/stripe/webhook', { method: 'POST', headers: { 'content-type': 'application/json', 'stripe-signature': 't=1,v1=bad' }, body: '{}' });
+  ok(bad.status === 400, 'webhook with bad signature rejected');
+  const future = Math.floor(Date.now() / 1000) + 30 * 86400;
+  r = await hook('customer.subscription.updated', sub('active', future), 'evt_same');
+  ok(r.status === 200 && db.prepare('SELECT subscription_status s, plan_name p FROM users WHERE id=?').get(custId).s === 'active', 'signed webhook activates subscription');
+  r = await hook('customer.subscription.updated', sub('active', future), 'evt_same');
+  ok((await r.json()).duplicate === true, 'duplicate webhook ignored');
+  r = await cust.req(`/t/${tags[0].code}`);
+  ok(r.status === 200 && r.text_.includes('Review us on Google') && r.text_.includes('The &lt;Corner&gt; Café'), 'paid → tap opens review page (content escaped)');
+  r = await cust.req(`/t/${tags[0].code}`, { headers: { 'user-agent': 'Mozilla/5.0 (Linux; Android 14)' } });
+  await cust.req(`/t/${tags[0].code}`, { headers: { 'user-agent': 'facebookexternalhit/1.1' } });
+  ok(db.prepare('SELECT COUNT(*) n FROM taps WHERE tag_id=?').get(tags[0].id).n === 2, 'taps logged, link-preview bots ignored');
+  const pid = db.prepare('SELECT public_id FROM pages WHERE id=?').get(pageId).public_id;
+  r = await cust.req(`/go/${pid}/google?t=${tags[0].code}`);
+  ok(r.status === 302 && r.headers.get('location') === 'https://g.page/r/test/review', 'review button redirects to Google');
+  ok(db.prepare("SELECT COUNT(*) n FROM clicks WHERE target='google' AND tag_id=?").get(tags[0].id).n === 1, 'review click tracked against the tag');
+  r = await cust.req(`/go/${pid}/evil`);
+  ok(r.headers.get('location') === `/p/${pid}`, 'unknown click target cannot redirect elsewhere');
+
+  await hook('customer.subscription.updated', sub('past_due', Math.floor(Date.now() / 1000) - 2 * 86400));
+  r = await cust.req(`/t/${tags[0].code}`);
+  ok(r.text_.includes('Review us on Google'), 'payment overdue 2 days → still works (grace period)');
+  await hook('customer.subscription.updated', sub('past_due', Math.floor(Date.now() / 1000) - 10 * 86400));
+  r = await cust.req(`/t/${tags[0].code}`);
+  ok(r.text_.includes('Temporarily unavailable'), 'overdue past grace period → frozen automatically');
+  await hook('customer.subscription.deleted', sub('canceled', future));
+  r = await cust.req('/app');
+  ok(r.text_.includes('subscription is unpaid'), 'customer sees unpaid banner');
+  await hook('customer.subscription.updated', sub('active', future));
+
+  r = await admin.post(`/admin/customers/${custId}/status`, { status: 'frozen', reason: 'Testing' }, `/admin/customers/${custId}`);
+  r = await cust.req(`/t/${tags[0].code}`);
+  ok(r.text_.includes('Temporarily unavailable'), 'admin freeze → tag unavailable');
+  r = await cust.req('/app');
+  ok(r.text_.includes('Reason: Testing'), 'frozen customer sees reason');
+  await admin.post(`/admin/customers/${custId}/status`, { status: 'active' }, `/admin/customers/${custId}`);
+  r = await cust.req(`/t/${tags[0].code}`);
+  ok(r.text_.includes('Review us on Google'), 'admin reactivate → tag works again');
+
+  console.log('Reviews & dashboards');
+  r = await cust.post('/app/reviews', { platform: 'google', label: 'Main', external_id: '', count: '120' }, '/app/reviews');
+  const srcId = db.prepare('SELECT id FROM review_sources WHERE user_id=?').get(custId).id;
+  db.prepare('UPDATE review_snapshots SET ts=? WHERE source_id=?').run(Date.now() - 35 * 864e5, srcId);
+  await cust.post(`/app/reviews/${srcId}/manual`, { count: '134', rating: '4.7' }, '/app/reviews');
+  r = await cust.req('/app');
+  ok(r.status === 200 && r.text_.includes('+14') && r.text_.includes('Table 4'), 'customer dashboard shows +14 new reviews and per-tag taps');
+  for (const p of ['/app/tags', '/app/pages', `/app/pages/${pageId}`, '/app/reviews', '/app/billing', '/app/account', `/p/${pid}`]) {
+    r = await cust.req(p); ok(r.status === 200, `customer page ${p} renders`);
+  }
+  for (const p of ['/admin', '/admin/customers', '/admin/customers?f=live', `/admin/customers/${custId}`, '/admin/tags', `/admin/tags/${tags[0].id}`, '/admin/audit']) {
+    r = await admin.req(p); ok(r.status === 200, `admin page ${p.split('?')[0]} renders`);
+  }
+  r = await cust.req('/admin');
+  ok(r.status === 404, 'customers cannot open the admin portal');
+
+  console.log('Google Business Profile connection');
+  r = await cust.post('/app/google/connect', {}, '/app/reviews');
+  const authUrl = new URL(r.headers.get('location'));
+  ok(r.status === 303 && authUrl.host === 'accounts.google.com' && authUrl.searchParams.get('access_type') === 'offline', 'Connect Google sends owner to Google sign-in');
+  const state = authUrl.searchParams.get('state');
+  r = await cust.req(`/app/google/callback?code=good&state=forged`);
+  ok(r.headers.get('location').includes('expired'), 'forged OAuth state rejected');
+  r = await cust.req(`/app/google/callback?code=good&state=${encodeURIComponent(state)}`);
+  ok(r.headers.get('location') === '/app/reviews/google', 'Google callback stores connection');
+  const stored = db.prepare('SELECT refresh_token FROM google_accounts WHERE user_id=?').get(custId).refresh_token;
+  ok(!stored.includes('rt-secret-value'), 'Google refresh token is encrypted in the database');
+  r = await cust.req(`/app/google/callback?code=good&state=${encodeURIComponent(state)}`);
+  ok(r.headers.get('location').includes('expired'), 'OAuth state cannot be reused');
+  r = await cust.req('/app/reviews/google');
+  ok(r.text_.includes('The Corner Café') && r.text_.includes('Belfast'), 'owner sees their Google locations');
+  r = await cust.post('/app/reviews/google', { loc: 'accounts/111/locations/222' }, '/app/reviews/google');
+  const gsrc = db.prepare("SELECT * FROM review_sources WHERE user_id=? AND external_id='accounts/111/locations/222'").get(custId);
+  ok(gsrc && gsrc.id === srcId, 'existing manual Google history carries on into the connected location');
+  ok(db.prepare('SELECT count FROM review_snapshots WHERE source_id=? ORDER BY ts DESC LIMIT 1').get(gsrc.id).count === 212, 'review count fetched from Google on connect');
+  r = await cust.post('/app/reviews/google', { loc: 'accounts/999/locations/1' }, '/app/reviews/google');
+  ok(!db.prepare("SELECT 1 FROM review_sources WHERE external_id='accounts/999/locations/1'").get(), "can't track a location the Google account doesn't manage");
+  google.reviews = 215;
+  db.prepare('UPDATE review_sources SET last_checked_at=? WHERE id=?').run(Date.now() - 25 * 36e5, gsrc.id);
+  await require('../src/reviews').refreshDue();
+  ok(db.prepare('SELECT count FROM review_snapshots WHERE source_id=? ORDER BY ts DESC LIMIT 1').get(gsrc.id).count === 215, 'daily sync picks up new reviews');
+  google.failRefresh = true;
+  await cust.post(`/app/reviews/${gsrc.id}/refresh`, {}, '/app/reviews');
+  r = await cust.req('/app/reviews');
+  ok(r.text_.includes('Please reconnect Google'), 'expired Google access asks owner to reconnect');
+  google.failRefresh = false;
+  r = await admin.req(`/admin/customers/${custId}`);
+  ok(r.text_.includes('Google reviews: connected'), 'admin sees Google connection status');
+  r = await cust.post('/app/google/disconnect', {}, '/app/reviews');
+  ok(google.revoked && !db.prepare('SELECT 1 FROM google_accounts WHERE user_id=?').get(custId) && db.prepare('SELECT COUNT(*) n FROM review_snapshots WHERE source_id=?').get(gsrc.id).n >= 3, 'disconnect revokes access and keeps history');
+
+  console.log('Isolation');
+  const other = new Client();
+  await other.req('/signup', { method: 'POST', form: { name: 'Other', email: 'other@test.co.uk', password: 'another long password', terms: '1' } });
+  r = await other.req(`/app/tags/${tags[0].id}`);
+  ok(r.status === 404, "another customer can't open someone else's tag");
+  r = await other.post('/app/claim', { code: tags[0].code, claim: tags[0].claim_code }, '/app/claim');
+  ok(r.headers.get('location').includes('already%20linked'), "can't claim a tag that belongs to someone else");
+
+  console.log('Card page & vCard');
+  r = await cust.post('/app/pages/new', { template: 'card', name: 'Card' }, '/app/pages/new');
+  const cardId = Number(r.headers.get('location').split('/').pop());
+  await cust.post(`/app/pages/${cardId}`, { name: 'Card', 'name': 'Card' }, `/app/pages/${cardId}`);
+  db.prepare('UPDATE pages SET data=? WHERE id=?').run(JSON.stringify({ name: 'Sam Smith', phone: '+44 28 9000 0000', email: 'sam@cafe.test', company: 'Corner, Café' }), cardId);
+  const cpid = db.prepare('SELECT public_id FROM pages WHERE id=?').get(cardId).public_id;
+  r = await cust.req(`/p/${cpid}/contact.vcf`);
+  ok(r.status === 200 && r.text_.includes('FN:Sam Smith') && r.text_.includes('ORG:Corner\\, Café'), 'vCard download works and escapes commas');
+
+  console.log('Delete customer');
+  r = await admin.post(`/admin/customers/${custId}/delete`, { confirm: 'sam@cafe.test' }, `/admin/customers/${custId}`);
+  ok(!db.prepare('SELECT 1 FROM users WHERE id=?').get(custId) && db.prepare('SELECT user_id FROM tags WHERE id=?').get(tags[0].id).user_id === null, 'deleting a customer removes data and returns tags to stock');
+
+  console.log(`\nAll ${passed} checks passed.`);
+  server.close(); fs.rmSync(dir, { recursive: true, force: true });
+})().catch(e => { console.error('\n✗ FAILED:', e.message); process.exit(1); });

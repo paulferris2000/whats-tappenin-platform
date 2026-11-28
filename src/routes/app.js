@@ -1,0 +1,417 @@
+const express = require('express');
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+const multer = require('multer');
+const { db, audit } = require('../db');
+const A = require('../auth');
+const { html, num, fmtDate, fmtDateTime } = require('../html');
+const { page, csrfField } = require('../layout');
+const { barChart, lineChart, change } = require('../charts');
+const stats = require('../stats');
+const P = require('../pages');
+const reviews = require('../reviews');
+const cfg = require('../config');
+
+const r = express.Router();
+r.use(A.requireLogin);
+
+const back = (res, to, msg, kind = 'ok') => res.redirect(`${to}${to.includes('?') ? '&' : '?'}${kind}=${encodeURIComponent(msg)}`);
+const tagUrl = code => `${cfg.TAP_BASE_URL}/t/${code}`;
+const PLATFORM = { google: 'Google', tripadvisor: 'Tripadvisor', other: 'Other' };
+const DEVICE = { ios: 'iPhone', android: 'Android', other: 'Other' };
+
+function accessBanner(u) {
+  const a = A.access(u);
+  if (a.ok && a.reason !== 'grace') return '';
+  const msg = {
+    grace: 'Your last payment failed. Please update your card to keep your tags working.',
+    frozen: `Your account is frozen, so your tags show an "unavailable" page.${u.status_reason ? ' Reason: ' + u.status_reason : ''} Contact us to resolve this.`,
+    unpaid: 'Your subscription is unpaid, so your tags currently show an "unavailable" page. Update your billing to switch them back on.',
+    no_subscription: 'Choose a plan to activate your tags. Until then they show an "unavailable" page.',
+  }[a.reason] || '';
+  return msg ? html`<div class="flash warn">${msg} ${['unpaid', 'grace', 'no_subscription'].includes(a.reason) ? html`<a href="/app/billing">Go to billing →</a>` : ''}</div>` : '';
+}
+
+// ---------- dashboard (also reused by admin for a single customer) ----------
+function dashboardBody(userId) {
+  const s = stats.summary(userId);
+  const tags = stats.tagTable(userId);
+  const srcs = stats.reviewSources(userId);
+  const tc = change(s.taps, s.tapsPrev), rc = change(s.reviewClicks, s.reviewClicksPrev);
+  const gained = srcs.reduce((a, x) => a + (x.gained || 0), 0);
+  const totalReviews = srcs.reduce((a, x) => a + (x.latest ? x.latest.count : 0), 0);
+  const conv = s.taps ? Math.round((s.reviewClicks / s.taps) * 100) : 0;
+  const devTotal = s.devices.reduce((a, d) => a + d.n, 0) || 1;
+  return html`
+  <div class="grid g4" style="margin-bottom:18px">
+    <div class="stat"><div class="l">Taps · last 30 days</div><div class="v">${num(s.taps)}</div><div class="d ${tc.cls}">${tc.text}</div></div>
+    <div class="stat"><div class="l">Review button clicks · 30 days</div><div class="v">${num(s.reviewClicks)}</div><div class="d ${rc.cls}">${rc.text}</div></div>
+    <div class="stat"><div class="l">New reviews · 30 days</div><div class="v">${srcs.some(x => x.latest) ? (gained > 0 ? '+' : '') + num(gained) : '–'}</div><div class="d flat">${srcs.some(x => x.latest) ? `${num(totalReviews)} reviews in total` : html`<a href="/app/reviews">Track your Google reviews</a>`}</div></div>
+    <div class="stat"><div class="l">Tap to review rate</div><div class="v">${s.taps ? conv + '%' : '–'}</div><div class="d flat">of taps led to a review click</div></div>
+  </div>
+  <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h2>Daily activity</h2>
+    <span class="row hint"><span style="display:inline-block;width:12px;height:12px;background:#F2D93B;border-radius:3px"></span>Taps <span style="display:inline-block;width:12px;height:12px;background:#141414;border-radius:3px;margin-left:8px"></span>Review clicks</span></div>
+    ${barChart(s.tapSeries, { second: s.clickSeries, name: 'Taps', name2: 'Review clicks' })}
+  </div>
+  <div class="grid g2">
+    <div class="card"><h2>Reviews</h2>
+      ${srcs.length ? srcs.map(x => html`<div style="margin-bottom:14px"><div class="row" style="justify-content:space-between"><b>${PLATFORM[x.platform]}${x.label ? ' · ' + x.label : ''}</b>
+        <span>${x.latest ? html`${num(x.latest.count)} reviews${x.latest.rating ? html` · ★ ${x.latest.rating.toFixed(1)}` : ''} <span class="${x.gained > 0 ? 'up' : 'flat'}" style="font-weight:700">${x.gained > 0 ? `+${x.gained}` : ''}</span>` : html`<span class="hint">No data yet</span>`}</span></div>
+        ${lineChart(x.points)}</div>`) : html`<p class="hint">See how your review count grows. <a href="/app/reviews">Add your Google or Tripadvisor listing</a>.</p>`}
+      ${s.byPlatform.length ? html`<p class="hint">Review clicks this month: ${s.byPlatform.map(b => `${PLATFORM[b.target] || b.target} ${num(b.n)}`).join(' · ')}</p>` : ''}
+    </div>
+    <div class="card"><h2>Phones used</h2>
+      ${s.devices.length ? s.devices.map(d => html`<div style="margin-bottom:10px"><div class="row" style="justify-content:space-between"><span>${DEVICE[d.device] || d.device}</span><b>${num(d.n)}</b></div>
+        <div style="height:10px;background:#EEEDE4;border-radius:6px;overflow:hidden"><div style="height:100%;width:${Math.round(d.n / devTotal * 100)}%;background:#141414"></div></div></div>`) : html`<p class="hint">No taps in the last 30 days yet.</p>`}
+      <p class="hint" style="margin-top:12px">All-time taps: <b>${num(s.allTimeTaps)}</b></p>
+    </div>
+  </div>
+  <div class="card"><h2>Taps by tag</h2>
+    ${tags.length ? html`<div class="scroll"><table><thead><tr><th>Tag</th><th>Goes to</th><th class="n">Taps (30d)</th><th class="n">Review clicks</th><th class="n">All time</th><th>Last tap</th></tr></thead><tbody>
+      ${tags.map(t => html`<tr><td><b>${t.label || 'Untitled tag'}</b><br><span class="mono hint">${t.code}</span></td>
+        <td>${t.mode === 'page' ? (t.page_name || html`<span class="hint">No page</span>`) : (t.target_url ? html`<span class="hint">${t.target_url.replace(/^https?:\/\//, '').slice(0, 40)}</span>` : html`<span class="hint">Not set</span>`)}</td>
+        <td class="n">${num(t.taps30)}</td><td class="n">${num(t.reviews30)}</td><td class="n">${num(t.taps_all)}</td><td>${t.last_tap ? fmtDateTime(t.last_tap) : '–'}</td></tr>`)}
+    </tbody></table></div>` : html`<div class="empty">No tags yet. <a href="/app/claim">Activate your first tag</a>.</div>`}
+  </div>`;
+}
+
+r.get('/', (req, res) => {
+  const u = req.user;
+  res.send(page(req, 'Dashboard', html`
+    <div class="top"><div><h1>Hello${u.name ? ', ' + u.name.split(' ')[0] : ''}</h1><p class="sub">Here's how your tags performed over the last 30 days.</p></div>
+      <a class="btn ghost" href="/app/claim">Activate a tag</a></div>
+    ${accessBanner(u)}${dashboardBody(u.id)}`));
+});
+
+// ---------- tags ----------
+r.get('/tags', (req, res) => {
+  const tags = stats.tagTable(req.user.id);
+  res.send(page(req, 'My tags', html`<div class="top"><div><h1>My tags</h1><p class="sub">Change where each tag goes at any time. No need to reprogram it.</p></div><a class="btn" href="/app/claim">Activate a tag</a></div>
+    ${accessBanner(req.user)}
+    <div class="card">${tags.length ? html`<div class="scroll"><table><thead><tr><th>Tag</th><th>Goes to</th><th>Status</th><th class="n">Taps (30d)</th><th></th></tr></thead><tbody>
+    ${tags.map(t => html`<tr><td><b>${t.label || 'Untitled tag'}</b><br><span class="mono hint">${t.code}${t.product ? ' · ' + t.product : ''}</span></td>
+      <td>${t.mode === 'page' ? (t.page_name ? html`Page: ${t.page_name}` : html`<span class="hint">Choose a page</span>`) : (t.target_url || html`<span class="hint">Not set</span>`)}</td>
+      <td>${t.enabled ? html`<span class="badge b-ok">On</span>` : html`<span class="badge b-mute">Off</span>`}</td>
+      <td class="n">${num(t.taps30)}</td><td class="n"><a class="btn sm ghost" href="/app/tags/${t.id}">Edit</a></td></tr>`)}
+    </tbody></table></div>` : html`<div class="empty">You haven't activated any tags yet.<br><br><a class="btn" href="/app/claim">Activate a tag</a></div>`}</div>`));
+});
+
+const ownTag = (req) => db.prepare('SELECT * FROM tags WHERE id=? AND user_id=?').get(Number(req.params.id), req.user.id);
+
+function tagForm(req, t, pagesList) {
+  return html`<form method="post">${csrfField(req)}
+    <div class="f"><label for="label">Name <span class="hint">just for you, e.g. "Table 4" or "Front desk"</span></label><input id="label" name="label" value="${t.label}" maxlength="80"></div>
+    <fieldset style="border:0;padding:0;margin:0 0 14px"><legend style="font-weight:700;margin-bottom:8px">When tapped, open…</legend>
+      <label class="check"><input type="radio" name="mode" value="url" ${t.mode === 'url' ? 'checked' : ''}><span>A web address (e.g. your Google review link)</span></label>
+      <div class="f" style="margin:8px 0 12px 28px"><input name="target_url" value="${t.target_url}" placeholder="https://…" aria-label="Web address"></div>
+      <label class="check"><input type="radio" name="mode" value="page" ${t.mode === 'page' ? 'checked' : ''}><span>One of my pages</span></label>
+      <div class="f" style="margin:8px 0 0 28px">${pagesList.length ? html`<select name="page_id" aria-label="Page"><option value="">Choose a page…</option>${pagesList.map(p => html`<option value="${p.id}" ${p.id === t.page_id ? 'selected' : ''}>${p.name} (${P.TEMPLATES[p.template].name})</option>`)}</select>`
+        : html`<p class="hint">You don't have any pages yet. <a href="/app/pages/new">Create one</a>.</p>`}</div>
+    </fieldset>
+    <label class="check f"><input type="checkbox" name="enabled" value="1" ${t.enabled ? 'checked' : ''}><span>Tag switched on</span></label>
+    <button class="btn">Save changes</button></form>`;
+}
+
+r.get('/tags/:id', (req, res) => {
+  const t = ownTag(req); if (!t) return res.status(404).send('Not found');
+  const pagesList = db.prepare('SELECT id, name, template FROM pages WHERE user_id=? ORDER BY name').all(req.user.id);
+  res.send(page(req, t.label || t.code, html`<div class="top"><div><h1>${t.label || 'Untitled tag'}</h1><p class="sub mono">${t.code}</p></div><a class="btn ghost" href="/app/tags">All tags</a></div>
+    <div class="grid g2"><div class="card">${tagForm(req, t, pagesList)}</div>
+    <div class="card"><h2>Tag link</h2><p class="hint">This is the address stored on the chip. It never changes.</p>
+      <div class="copy"><input id="tl" readonly value="${tagUrl(t.code)}"><button class="btn sm ghost" type="button" data-copy="tl">Copy</button></div>
+      <p style="margin-top:14px"><a href="${tagUrl(t.code)}" target="_blank" rel="noopener">Test it →</a> <span class="hint">(test visits count as taps)</span></p></div></div>`));
+});
+
+r.post('/tags/:id', (req, res) => {
+  const t = ownTag(req); if (!t) return res.status(404).send('Not found');
+  const mode = req.body.mode === 'page' ? 'page' : 'url';
+  let target = t.target_url, pageId = t.page_id;
+  if (mode === 'url') {
+    target = A.cleanUrl(req.body.target_url);
+    if (target === null) return back(res, `/app/tags/${t.id}`, "That web address doesn't look right.", 'err');
+  } else {
+    const pg = db.prepare('SELECT id FROM pages WHERE id=? AND user_id=?').get(Number(req.body.page_id), req.user.id);
+    if (!pg) return back(res, `/app/tags/${t.id}`, 'Choose one of your pages.', 'err');
+    pageId = pg.id;
+  }
+  db.prepare('UPDATE tags SET label=?, mode=?, target_url=?, page_id=?, enabled=? WHERE id=?')
+    .run(A.clip(req.body.label, 80), mode, target || '', pageId, req.body.enabled ? 1 : 0, t.id);
+  audit(req.user.id, 'tag_updated', 'tag', t.id, `${mode}: ${mode === 'url' ? target : pageId}`);
+  back(res, `/app/tags/${t.id}`, 'Saved. Taps now go to the new destination.');
+});
+
+// ---------- claim a tag ----------
+r.get('/claim', (req, res) => res.send(page(req, 'Activate a tag', html`<div class="top"><div><h1>Activate a tag</h1><p class="sub">Enter the tag code and activation code from the card that came with your product.</p></div></div>
+  <div class="card" style="max-width:560px"><form method="post" action="/app/claim">${csrfField(req)}
+    <div class="f"><label for="c">Tag code</label><input id="c" name="code" value="${String(req.query.code || '').slice(0, 16)}" placeholder="e.g. 7K3QX9B" required autocapitalize="characters"></div>
+    <div class="f"><label for="k">Activation code</label><input id="k" name="claim" placeholder="e.g. HQ4M-8ZTR" required autocapitalize="characters"></div>
+    <button class="btn">Activate</button></form></div>`)));
+
+r.post('/claim', (req, res) => {
+  if (A.limited('claim:' + req.user.id, 10, 15 * 60e3)) return back(res, '/app/claim', 'Too many attempts. Please wait a few minutes.', 'err');
+  const code = A.clip(req.body.code, 16).toUpperCase().replace(/[^0-9A-Z]/g, '');
+  const claim = A.clip(req.body.claim, 20).toUpperCase().replace(/[^0-9A-Z]/g, '');
+  const t = db.prepare('SELECT * FROM tags WHERE code=?').get(code);
+  const ok = t && t.claim_code.replace(/-/g, '').length === claim.length &&
+    crypto.timingSafeEqual(Buffer.from(t.claim_code.replace(/-/g, '')), Buffer.from(claim));
+  if (!ok) return back(res, '/app/claim?code=' + encodeURIComponent(code), "Those codes don't match. Check them and try again.", 'err');
+  if (t.user_id && t.user_id !== req.user.id) return back(res, '/app/claim', 'This tag is already linked to another account. Contact us if you think this is wrong.', 'err');
+  db.prepare('UPDATE tags SET user_id=?, assigned_at=? WHERE id=?').run(req.user.id, Date.now(), t.id);
+  audit(req.user.id, 'tag_claimed', 'tag', t.id, t.code);
+  back(res, `/app/tags/${t.id}`, 'Tag activated! Now choose where it should go.');
+});
+
+// ---------- pages ----------
+const ownPage = req => db.prepare('SELECT * FROM pages WHERE id=? AND user_id=?').get(Number(req.params.id), req.user.id);
+
+r.get('/pages', (req, res) => {
+  const list = db.prepare('SELECT p.*, (SELECT COUNT(*) FROM tags t WHERE t.page_id=p.id) tags FROM pages p WHERE user_id=? ORDER BY updated_at DESC').all(req.user.id);
+  res.send(page(req, 'Pages', html`<div class="top"><div><h1>Pages</h1><p class="sub">Pages we host for you: review pages, business cards, guest guides and link pages.</p></div><a class="btn" href="/app/pages/new">New page</a></div>
+  <div class="card">${list.length ? html`<div class="scroll"><table><thead><tr><th>Page</th><th>Type</th><th class="n">Tags using it</th><th>Updated</th><th></th></tr></thead><tbody>
+  ${list.map(p => html`<tr><td><b>${p.name}</b></td><td>${P.TEMPLATES[p.template].name}</td><td class="n">${p.tags}</td><td>${fmtDate(p.updated_at)}</td>
+    <td class="n"><a class="btn sm ghost" href="/p/${p.public_id}" target="_blank" rel="noopener">View</a> <a class="btn sm" href="/app/pages/${p.id}">Edit</a></td></tr>`)}</tbody></table></div>`
+    : html`<div class="empty">No pages yet. Pages are optional: a tag can also go straight to any web address.</div>`}</div>`));
+});
+
+r.get('/pages/new', (req, res) => res.send(page(req, 'New page', html`<div class="top"><h1>Create a page</h1></div>
+  <form method="post" action="/app/pages/new">${csrfField(req)}<div class="grid g2">
+  ${Object.entries(P.TEMPLATES).map(([k, t], i) => html`<label class="card check" style="cursor:pointer;margin:0"><input type="radio" name="template" value="${k}" ${i ? '' : 'checked'}><span><b>${t.name}</b><br><span class="hint">${t.desc}</span></span></label>`)}
+  </div><div class="card" style="margin-top:18px;max-width:560px"><div class="f"><label for="n">Page name <span class="hint">just for you</span></label><input id="n" name="name" required maxlength="80" placeholder="e.g. Restaurant reviews"></div><button class="btn">Continue</button></div></form>`)));
+
+r.post('/pages/new', (req, res) => {
+  const template = P.TEMPLATES[req.body.template] ? req.body.template : null;
+  const name = A.clip(req.body.name, 80);
+  if (!template || !name) return back(res, '/app/pages/new', 'Choose a type and give the page a name.', 'err');
+  if (db.prepare('SELECT COUNT(*) n FROM pages WHERE user_id=?').get(req.user.id).n >= 100) return back(res, '/app/pages', 'Page limit reached.', 'err');
+  const seed = template === 'reviews' ? { business: req.user.business_name } : template === 'card' ? { name: req.user.name, company: req.user.business_name, email: req.user.email } : template === 'guide' ? {} : { title: req.user.business_name };
+  const info = db.prepare('INSERT INTO pages (public_id, user_id, template, name, data, created_at, updated_at) VALUES (?,?,?,?,?,?,?)')
+    .run(A.randomCode(10).toLowerCase(), req.user.id, template, name, JSON.stringify(seed), Date.now(), Date.now());
+  audit(req.user.id, 'page_created', 'page', info.lastInsertRowid, template);
+  res.redirect(`/app/pages/${info.lastInsertRowid}`);
+});
+
+function pageEditor(req, p, data, errors = []) {
+  return page(req, p.name, html`<div class="top"><div><h1>${p.name}</h1><p class="sub">${P.TEMPLATES[p.template].name}</p></div>
+    <div class="row"><a class="btn ghost" href="/p/${p.public_id}" target="_blank" rel="noopener">Preview</a><a class="btn ghost" href="/app/pages">All pages</a></div></div>
+    ${errors.length ? html`<div class="flash err">${errors.map(e => html`${e}<br>`)}</div>` : ''}
+    <div class="grid" style="grid-template-columns:minmax(0,2fr) minmax(0,1fr)">
+    <div class="card"><form method="post" action="/app/pages/${p.id}">${csrfField(req)}
+      <div class="f"><label for="pn">Page name</label><input id="pn" name="name" value="${p.name}" maxlength="80"></div>
+      ${P.editorFields(p.template, data)}<button class="btn" style="margin-top:8px">Save page</button></form></div>
+    <div><div class="card"><h2>Logo</h2>${p.logo ? html`<img src="/u/${p.logo}" alt="" style="max-width:120px;max-height:120px;border-radius:14px;margin-bottom:10px">` : html`<p class="hint">PNG, JPG or WebP, up to 2 MB.</p>`}
+      <form method="post" action="/app/pages/${p.id}/logo?_csrf=${req.session.csrf}" enctype="multipart/form-data"><input type="file" name="logo" accept="image/png,image/jpeg,image/webp" required style="margin-bottom:10px"><button class="btn sm">Upload</button></form>
+      ${p.logo ? html`<form method="post" action="/app/pages/${p.id}/logo/remove" style="margin-top:8px">${csrfField(req)}<button class="btn sm ghost">Remove logo</button></form>` : ''}</div>
+      <div class="card"><h2>Share link</h2><div class="copy"><input id="pl" readonly value="${cfg.BASE_URL}/p/${p.public_id}"><button class="btn sm ghost" type="button" data-copy="pl">Copy</button></div>
+      <p class="hint" style="margin-top:8px">To use this page on a tag, open the tag and choose "One of my pages".</p></div>
+      <div class="card"><h2>Delete page</h2><form method="post" action="/app/pages/${p.id}/delete" data-confirm="Delete this page? Tags using it will show 'Coming soon' until you point them elsewhere.">${csrfField(req)}<button class="btn sm danger">Delete page</button></form></div>
+    </div></div>`);
+}
+
+r.get('/pages/:id', (req, res) => {
+  const p = ownPage(req); if (!p) return res.status(404).send('Not found');
+  res.send(pageEditor(req, p, JSON.parse(p.data)));
+});
+r.post('/pages/:id', (req, res) => {
+  const p = ownPage(req); if (!p) return res.status(404).send('Not found');
+  const { data, errors } = P.parseForm(p.template, req.body);
+  const name = A.clip(req.body.name, 80) || p.name;
+  if (errors.length) return res.status(400).send(pageEditor(req, { ...p, name }, data, errors));
+  db.prepare('UPDATE pages SET name=?, data=?, updated_at=? WHERE id=?').run(name, JSON.stringify(data), Date.now(), p.id);
+  audit(req.user.id, 'page_updated', 'page', p.id);
+  back(res, `/app/pages/${p.id}`, 'Page saved. Changes are live.');
+});
+r.post('/pages/:id/delete', (req, res) => {
+  const p = ownPage(req); if (!p) return res.status(404).send('Not found');
+  db.prepare('DELETE FROM pages WHERE id=?').run(p.id);
+  if (p.logo) fs.rm(path.join(cfg.DATA_DIR, 'uploads', p.logo), () => {});
+  audit(req.user.id, 'page_deleted', 'page', p.id, p.name);
+  back(res, '/app/pages', 'Page deleted.');
+});
+
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024, files: 1 } });
+function imageExt(buf) {
+  if (buf.length > 8 && buf.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'png';
+  if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'jpg';
+  if (buf.length > 12 && buf.slice(0, 4).toString() === 'RIFF' && buf.slice(8, 12).toString() === 'WEBP') return 'webp';
+  return null;
+}
+r.post('/pages/:id/logo', (req, res) => {
+  upload.single('logo')(req, res, err => {
+    req.body = { ...(req.body || {}), _csrf: req.query._csrf };
+    if (!A.csrfOk(req)) return res.status(403).send('This form has expired. Refresh and try again.');
+    const p = ownPage(req); if (!p) return res.status(404).send('Not found');
+    if (err) return back(res, `/app/pages/${p.id}`, err.code === 'LIMIT_FILE_SIZE' ? 'That image is over 2 MB.' : 'Upload failed.', 'err');
+    const ext = req.file && imageExt(req.file.buffer);
+    if (!ext) return back(res, `/app/pages/${p.id}`, 'Please upload a PNG, JPG or WebP image.', 'err');
+    const name = `${crypto.randomBytes(12).toString('hex')}.${ext}`;
+    fs.writeFileSync(path.join(cfg.DATA_DIR, 'uploads', name), req.file.buffer);
+    if (p.logo) fs.rm(path.join(cfg.DATA_DIR, 'uploads', p.logo), () => {});
+    db.prepare('UPDATE pages SET logo=?, updated_at=? WHERE id=?').run(name, Date.now(), p.id);
+    back(res, `/app/pages/${p.id}`, 'Logo updated.');
+  });
+});
+r.post('/pages/:id/logo/remove', (req, res) => {
+  const p = ownPage(req); if (!p) return res.status(404).send('Not found');
+  if (p.logo) fs.rm(path.join(cfg.DATA_DIR, 'uploads', p.logo), () => {});
+  db.prepare('UPDATE pages SET logo=NULL WHERE id=?').run(p.id);
+  back(res, `/app/pages/${p.id}`, 'Logo removed.');
+});
+
+// ---------- review tracking ----------
+function googleCard(req) {
+  if (!reviews.available()) return html`<div class="card"><h2>Google reviews</h2><p class="hint">Automatic Google tracking isn't switched on yet, so add your review count below whenever you check your listing.</p></div>`;
+  const g = reviews.connection(req.user.id);
+  if (!g) return html`<div class="card"><h2>Track Google reviews automatically</h2>
+    <p>Connect the Google account that manages your Google Business Profile. We'll check your review count and rating once a day, so your growth chart updates by itself.</p>
+    <p class="hint">We only read your review count and rating. We never post, reply or change anything on your profile, and you can disconnect at any time.</p>
+    <form method="post" action="/app/google/connect">${csrfField(req)}<button class="btn">Connect Google</button></form></div>`;
+  return html`<div class="card"><div class="row" style="justify-content:space-between"><h2>Google connected</h2><span class="badge b-ok">Updating daily</span></div>
+    <p class="hint">Connected ${fmtDate(g.connected_at)}${g.last_synced_at ? html` · last checked ${fmtDateTime(g.last_synced_at)}` : ''}</p>
+    ${g.last_error ? html`<div class="flash err">${g.last_error}</div>` : ''}
+    <div class="row"><a class="btn sm" href="/app/reviews/google">Choose locations</a>
+    <form method="post" action="/app/google/disconnect" data-confirm="Disconnect Google? Your review history is kept, but it will stop updating automatically.">${csrfField(req)}<button class="btn sm ghost">Disconnect</button></form>
+    ${g.last_error ? html`<form method="post" action="/app/google/connect">${csrfField(req)}<button class="btn sm ghost">Reconnect</button></form>` : ''}</div></div>`;
+}
+const isAuto = x => x.platform === 'google' && /^accounts\//.test(x.external_id);
+
+r.get('/reviews', (req, res) => {
+  const srcs = stats.reviewSources(req.user.id);
+  res.send(page(req, 'Reviews', html`<div class="top"><div><h1>Review growth</h1><p class="sub">See how many reviews you have on Google and Tripadvisor, and how fast it's growing.</p></div></div>
+  ${googleCard(req)}
+  ${srcs.map(x => html`<div class="card"><div class="row" style="justify-content:space-between"><h2>${PLATFORM[x.platform]}${x.label ? ' · ' + x.label : ''}</h2>
+    <div class="row">${isAuto(x) ? html`<span class="badge b-ok">Automatic</span>` : html`<span class="badge b-mute">Manual</span>`}
+    <form method="post" action="/app/reviews/${x.id}/delete" data-confirm="Stop tracking this listing and delete its history?">${csrfField(req)}<button class="btn sm ghost">Remove</button></form></div></div>
+    <p>${x.latest ? html`<b>${num(x.latest.count)}</b> reviews${x.latest.rating ? html` · rating <b>${Number(x.latest.rating).toFixed(1)}</b>` : ''} · ${x.gained >= 0 ? '+' : ''}${num(x.gained)} since ${fmtDate(x.since)} <span class="hint">(updated ${fmtDateTime(x.latest.ts)})</span>` : html`<span class="hint">No data yet.</span>`}</p>
+    ${x.last_error ? html`<div class="flash err">Couldn't update automatically: ${x.last_error}</div>` : ''}
+    ${lineChart(x.points)}
+    <div class="row" style="margin-top:10px">
+      ${isAuto(x) ? html`<form method="post" action="/app/reviews/${x.id}/refresh">${csrfField(req)}<button class="btn sm">Check now</button></form>`
+        : html`<form method="post" action="/app/reviews/${x.id}/manual" class="row">${csrfField(req)}<input type="number" name="count" min="0" max="10000000" placeholder="Total reviews" required style="width:150px" aria-label="Total reviews"><input type="text" name="rating" placeholder="Rating, e.g. 4.6" style="width:140px" aria-label="Rating"><button class="btn sm ghost">Add reading</button></form>`}
+    </div></div>`)}
+  <div class="card" style="max-width:720px"><h2>Track a listing manually</h2>
+    <p class="hint">For Tripadvisor (and Google, if you haven't connected it), type in your review count whenever you check. Each reading adds a point to your chart. Tripadvisor's rules don't allow us to collect its review counts automatically.</p>
+    <form method="post" action="/app/reviews">${csrfField(req)}<div class="fgrid">
+      <div class="f"><label for="pf">Platform</label><select id="pf" name="platform"><option value="tripadvisor">Tripadvisor</option><option value="google">Google</option></select></div>
+      <div class="f"><label for="lb">Label <span class="hint">optional</span></label><input id="lb" name="label" placeholder="e.g. Belfast branch" maxlength="60"></div>
+      <div class="f"><label for="ic">Current number of reviews</label><input id="ic" type="number" name="count" min="0"></div>
+      <div class="f"><label for="ir">Rating <span class="hint">optional</span></label><input id="ir" name="rating" placeholder="e.g. 4.5"></div>
+    </div><button class="btn">Start tracking</button></form>
+    <p class="hint" style="margin-top:12px">Whichever way you track, your dashboard also counts every tap on "Review us on Google" or "Review us on Tripadvisor" automatically.</p></div>`));
+});
+
+r.post('/reviews', (req, res) => {
+  const platform = ['google', 'tripadvisor'].includes(req.body.platform) ? req.body.platform : null;
+  if (!platform) return back(res, '/app/reviews', 'Choose a platform.', 'err');
+  if (db.prepare('SELECT COUNT(*) n FROM review_sources WHERE user_id=?').get(req.user.id).n >= 50) return back(res, '/app/reviews', 'Listing limit reached.', 'err');
+  const info = db.prepare("INSERT INTO review_sources (user_id, platform, external_id, label) VALUES (?,?,'',?)").run(req.user.id, platform, A.clip(req.body.label, 60));
+  const c = parseInt(req.body.count, 10), rt = parseFloat(req.body.rating);
+  if (Number.isFinite(c) && c >= 0) db.prepare('INSERT INTO review_snapshots (source_id, ts, rating, count, manual) VALUES (?,?,?,?,1)').run(info.lastInsertRowid, Date.now(), rt >= 0 && rt <= 5 ? rt : null, c);
+  back(res, '/app/reviews', 'Listing added.');
+});
+const ownSource = req => db.prepare('SELECT * FROM review_sources WHERE id=? AND user_id=?').get(Number(req.params.id), req.user.id);
+r.post('/reviews/:id/refresh', async (req, res) => {
+  const s = ownSource(req); if (!s) return res.status(404).send('Not found');
+  if (A.limited('rv:' + s.id, 5, 60 * 60e3)) return back(res, '/app/reviews', 'Please wait a little before checking again.', 'err');
+  const ok = await reviews.refresh(s);
+  back(res, '/app/reviews', ok ? 'Updated from Google.' : "Couldn't update. See the message on the listing.", ok ? 'ok' : 'err');
+});
+r.post('/reviews/:id/manual', (req, res) => {
+  const s = ownSource(req); if (!s) return res.status(404).send('Not found');
+  const c = parseInt(req.body.count, 10), rt = parseFloat(req.body.rating);
+  if (!Number.isFinite(c) || c < 0) return back(res, '/app/reviews', 'Enter the total number of reviews.', 'err');
+  db.prepare('INSERT INTO review_snapshots (source_id, ts, rating, count, manual) VALUES (?,?,?,?,1)').run(s.id, Date.now(), rt >= 0 && rt <= 5 ? rt : null, c);
+  back(res, '/app/reviews', 'Reading saved.');
+});
+r.post('/reviews/:id/delete', (req, res) => {
+  const s = ownSource(req); if (!s) return res.status(404).send('Not found');
+  db.prepare('DELETE FROM review_sources WHERE id=?').run(s.id);
+  back(res, '/app/reviews', 'Listing removed.');
+});
+
+// ---------- Google Business Profile connection ----------
+r.post('/google/connect', (req, res) => {
+  if (!reviews.available()) return back(res, '/app/reviews', "Google tracking isn't switched on yet.", 'err');
+  res.redirect(303, reviews.startAuth(req.user.id));
+});
+r.get('/google/callback', async (req, res) => {
+  if (req.query.error) return back(res, '/app/reviews', req.query.error === 'access_denied' ? 'Google connection cancelled.' : 'Google connection failed. Please try again.', 'err');
+  if (!reviews.checkState(req.query.state, req.user.id)) return back(res, '/app/reviews', 'That Google sign-in link expired. Please try connecting again.', 'err');
+  try { await reviews.finishAuth(req.user.id, String(req.query.code || '')); }
+  catch (e) { return back(res, '/app/reviews', "Couldn't connect Google: " + e.message, 'err'); }
+  res.redirect('/app/reviews/google');
+});
+r.get('/reviews/google', async (req, res) => {
+  if (!reviews.connection(req.user.id)) return res.redirect('/app/reviews');
+  let locs, error = '';
+  try { locs = await reviews.listLocations(req.user.id); } catch (e) { locs = []; error = e.message; }
+  const tracked = new Set(db.prepare("SELECT external_id FROM review_sources WHERE user_id=? AND platform='google'").all(req.user.id).map(x => x.external_id));
+  const manual = db.prepare("SELECT COUNT(*) n FROM review_sources WHERE user_id=? AND platform='google' AND external_id=''").get(req.user.id).n;
+  res.send(page(req, 'Choose Google locations', html`<div class="top"><div><h1>Choose locations to track</h1><p class="sub">These are the businesses your Google account manages.</p></div><a class="btn ghost" href="/app/reviews">Back</a></div>
+  ${error ? html`<div class="flash err">Couldn't load your Google locations: ${error}</div>` : ''}
+  <div class="card" style="max-width:760px">${locs.length ? html`<form method="post" action="/app/reviews/google">${csrfField(req)}
+    ${locs.map(l => html`<label class="check f"><input type="checkbox" name="loc" value="${l.name}" ${tracked.has(l.name) ? 'checked disabled' : ''}><span><b>${l.title}</b>${l.address ? html`<br><span class="hint">${l.address}</span>` : ''}${tracked.has(l.name) ? html` <span class="badge b-ok">Tracking</span>` : ''}</span></label>`)}
+    ${manual ? html`<p class="hint">Your existing manual Google history will carry on into the first location you choose.</p>` : ''}
+    <button class="btn">Track selected</button></form>`
+    : error ? '' : html`<p>We couldn't find any Business Profile locations on this Google account. Make sure you signed in with the account that owns or manages your verified Google Business Profile.</p>`}</div>`));
+});
+r.post('/reviews/google', async (req, res) => {
+  if (!reviews.connection(req.user.id)) return res.redirect('/app/reviews');
+  const chosen = [].concat(req.body.loc || []).map(String).slice(0, 50);
+  let locs;
+  try { locs = await reviews.listLocations(req.user.id); } catch (e) { return back(res, '/app/reviews', "Couldn't reach Google: " + e.message, 'err'); }
+  const valid = new Map(locs.map(l => [l.name, l]));
+  let added = 0;
+  for (const name of chosen) {
+    const l = valid.get(name); if (!l) continue;
+    if (db.prepare("SELECT 1 FROM review_sources WHERE user_id=? AND platform='google' AND external_id=?").get(req.user.id, name)) continue;
+    const reuse = db.prepare("SELECT id FROM review_sources WHERE user_id=? AND platform='google' AND external_id='' ORDER BY id LIMIT 1").get(req.user.id);
+    let id;
+    if (reuse) { db.prepare('UPDATE review_sources SET external_id=?, label=? WHERE id=?').run(name, A.clip(l.title, 60), reuse.id); id = reuse.id; }
+    else id = db.prepare('INSERT INTO review_sources (user_id, platform, external_id, label) VALUES (?,?,?,?)').run(req.user.id, 'google', name, A.clip(l.title, 60)).lastInsertRowid;
+    await reviews.refresh(db.prepare('SELECT * FROM review_sources WHERE id=?').get(id));
+    added++;
+  }
+  back(res, '/app/reviews', added ? `Now tracking ${added} location${added > 1 ? 's' : ''} automatically.` : 'No new locations selected.');
+});
+r.post('/google/disconnect', async (req, res) => {
+  await reviews.disconnect(req.user.id);
+  back(res, '/app/reviews', 'Google disconnected. Your history is kept.');
+});
+
+// ---------- account ----------
+r.get('/account', (req, res) => {
+  const u = req.user;
+  res.send(page(req, 'Account', html`<div class="top"><h1>Account</h1></div><div class="grid g2">
+  <div class="card"><h2>Your details</h2><form method="post" action="/app/account">${csrfField(req)}
+    <div class="f"><label for="n">Name</label><input id="n" name="name" value="${u.name}" maxlength="120"></div>
+    <div class="f"><label for="b">Business name</label><input id="b" name="business_name" value="${u.business_name}" maxlength="120"></div>
+    <div class="f"><label for="ph">Phone</label><input id="ph" type="tel" name="phone" value="${u.phone}" maxlength="40"></div>
+    <div class="f"><label for="e">Email</label><input id="e" type="email" name="email" value="${u.email}" required></div>
+    <button class="btn">Save</button></form></div>
+  <div class="card"><h2>Change password</h2><form method="post" action="/app/account/password">${csrfField(req)}
+    <div class="f"><label for="cp">Current password</label><input id="cp" type="password" name="current" autocomplete="current-password" required></div>
+    <div class="f"><label for="np">New password <span class="hint">at least 10 characters</span></label><input id="np" type="password" name="password" autocomplete="new-password" required></div>
+    <button class="btn">Update password</button></form>
+    <p class="hint" style="margin-top:16px">Want your account and data deleted? Contact us and we'll remove it.</p></div></div>`));
+});
+r.post('/account', (req, res) => {
+  const email = A.clip(req.body.email, 200).toLowerCase();
+  if (!A.validEmail(email)) return back(res, '/app/account', 'Enter a valid email.', 'err');
+  const clash = db.prepare('SELECT id FROM users WHERE email=? AND id<>?').get(email, req.user.id);
+  if (clash) return back(res, '/app/account', 'That email is already used by another account.', 'err');
+  db.prepare('UPDATE users SET name=?, business_name=?, phone=?, email=? WHERE id=?')
+    .run(A.clip(req.body.name, 120), A.clip(req.body.business_name, 120), A.clip(req.body.phone, 40), email, req.user.id);
+  audit(req.user.id, 'account_updated', 'user', req.user.id);
+  back(res, '/app/account', 'Details saved.');
+});
+r.post('/account/password', (req, res) => {
+  if (!A.checkPassword(String(req.body.current || ''), req.user.password_hash)) return back(res, '/app/account', 'Your current password is wrong.', 'err');
+  const p = A.passwordProblem(req.body.password); if (p) return back(res, '/app/account', p, 'err');
+  db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(A.hashPassword(req.body.password), req.user.id);
+  A.endAllSessions(req.user.id); A.startSession(res, req.user.id);
+  audit(req.user.id, 'password_changed', 'user', req.user.id);
+  back(res, '/app/account', 'Password updated.');
+});
+
+module.exports = { router: r, dashboardBody, accessBanner, tagUrl };

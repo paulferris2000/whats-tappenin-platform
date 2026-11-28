@@ -1,0 +1,147 @@
+// Automatic Google review counts via the business owner's own Google Business Profile (OAuth).
+// Tripadvisor counts are entered manually: its API terms don't allow storing review counts.
+const crypto = require('crypto');
+const { db, audit } = require('./db');
+const cfg = require('./config');
+
+const SCOPE = 'https://www.googleapis.com/auth/business.manage';
+const REDIRECT = () => `${cfg.BASE_URL}/app/google/callback`;
+const available = () => !!(cfg.GOOGLE_CLIENT_ID && cfg.GOOGLE_CLIENT_SECRET && cfg.APP_SECRET);
+
+// ---------- refresh tokens are encrypted at rest (AES-256-GCM) ----------
+const key = () => crypto.createHash('sha256').update('wt-google:' + cfg.APP_SECRET).digest();
+function encrypt(text) {
+  const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', key(), iv);
+  const enc = Buffer.concat([c.update(text, 'utf8'), c.final()]);
+  return [iv, c.getAuthTag(), enc].map(b => b.toString('base64')).join('.');
+}
+function decrypt(s) {
+  const [iv, tag, enc] = s.split('.').map(x => Buffer.from(x, 'base64'));
+  const d = crypto.createDecipheriv('aes-256-gcm', key(), iv); d.setAuthTag(tag);
+  return Buffer.concat([d.update(enc), d.final()]).toString('utf8');
+}
+
+// ---------- OAuth ----------
+function startAuth(userId) {
+  const state = crypto.randomBytes(24).toString('base64url');
+  db.prepare('DELETE FROM oauth_states WHERE expires_at<?').run(Date.now());
+  db.prepare('INSERT INTO oauth_states (id, user_id, expires_at) VALUES (?,?,?)')
+    .run(crypto.createHash('sha256').update(state).digest('hex'), userId, Date.now() + 10 * 60e3);
+  const q = new URLSearchParams({ client_id: cfg.GOOGLE_CLIENT_ID, redirect_uri: REDIRECT(), response_type: 'code', scope: SCOPE, access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true', state });
+  return `https://accounts.google.com/o/oauth2/v2/auth?${q}`;
+}
+function checkState(state, userId) {
+  if (typeof state !== 'string' || !state) return false;
+  const id = crypto.createHash('sha256').update(state).digest('hex');
+  const row = db.prepare('SELECT * FROM oauth_states WHERE id=? AND expires_at>?').get(id, Date.now());
+  db.prepare('DELETE FROM oauth_states WHERE id=?').run(id);
+  return !!row && row.user_id === userId;
+}
+
+async function tokenRequest(params) {
+  const res = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: cfg.GOOGLE_CLIENT_ID, client_secret: cfg.GOOGLE_CLIENT_SECRET, ...params }),
+    signal: AbortSignal.timeout(15000),
+  });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) { const e = new Error(j.error_description || j.error || `Google returned ${res.status}`); e.code = j.error; throw e; }
+  return j;
+}
+
+async function finishAuth(userId, code) {
+  const t = await tokenRequest({ code, grant_type: 'authorization_code', redirect_uri: REDIRECT() });
+  if (!t.refresh_token) throw new Error('Google did not grant offline access. Please try connecting again.');
+  db.prepare(`INSERT INTO google_accounts (user_id, refresh_token, connected_at, last_error) VALUES (?,?,?, '')
+    ON CONFLICT(user_id) DO UPDATE SET refresh_token=excluded.refresh_token, connected_at=excluded.connected_at, last_error=''`)
+    .run(userId, encrypt(t.refresh_token), Date.now());
+  audit(userId, 'google_connected', 'user', userId);
+  return t.access_token;
+}
+
+const connection = userId => db.prepare('SELECT * FROM google_accounts WHERE user_id=?').get(userId);
+
+async function accessToken(userId) {
+  const g = connection(userId);
+  if (!g) throw new Error('Google is not connected.');
+  try {
+    return (await tokenRequest({ refresh_token: decrypt(g.refresh_token), grant_type: 'refresh_token' })).access_token;
+  } catch (e) {
+    const msg = e.code === 'invalid_grant' ? 'Google connection expired or was removed. Please reconnect Google.' : e.message;
+    db.prepare('UPDATE google_accounts SET last_error=? WHERE user_id=?').run(msg.slice(0, 300), userId);
+    throw new Error(msg);
+  }
+}
+
+async function gget(url, token) {
+  const res = await fetch(url, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(15000) });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((j.error && j.error.message) || `Google returned ${res.status}`);
+  return j;
+}
+
+// All Business Profile locations the owner manages: [{ name: 'accounts/1/locations/2', title, address }]
+async function listLocations(userId) {
+  const token = await accessToken(userId);
+  const out = [];
+  let pageToken = '';
+  const accounts = [];
+  do {
+    const j = await gget(`https://mybusinessaccountmanagement.googleapis.com/v1/accounts?pageSize=20${pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : ''}`, token);
+    accounts.push(...(j.accounts || [])); pageToken = j.nextPageToken || '';
+  } while (pageToken && accounts.length < 100);
+  for (const a of accounts) {
+    let pt = '';
+    do {
+      const j = await gget(`https://mybusinessbusinessinformation.googleapis.com/v1/${a.name}/locations?readMask=name,title,storefrontAddress&pageSize=100${pt ? '&pageToken=' + encodeURIComponent(pt) : ''}`, token);
+      for (const l of j.locations || []) {
+        const addr = l.storefrontAddress ? [...(l.storefrontAddress.addressLines || []), l.storefrontAddress.locality, l.storefrontAddress.postalCode].filter(Boolean).join(', ') : '';
+        out.push({ name: `${a.name}/${l.name}`, title: l.title || 'Untitled location', address: addr });
+      }
+      pt = j.nextPageToken || '';
+    } while (pt && out.length < 500);
+  }
+  return out;
+}
+
+// Fetch the current review count for one tracked location and store a snapshot.
+async function refresh(src) {
+  if (src.platform !== 'google' || !/^accounts\/[^/]+\/locations\/[^/]+$/.test(src.external_id)) return false;
+  try {
+    const token = await accessToken(src.user_id);
+    const j = await gget(`https://mybusiness.googleapis.com/v4/${src.external_id}/reviews?pageSize=1`, token);
+    db.prepare('INSERT INTO review_snapshots (source_id, ts, rating, count) VALUES (?,?,?,?)')
+      .run(src.id, Date.now(), j.averageRating ?? null, Number(j.totalReviewCount || 0));
+    db.prepare("UPDATE review_sources SET last_error='', last_checked_at=? WHERE id=?").run(Date.now(), src.id);
+    db.prepare("UPDATE google_accounts SET last_error='', last_synced_at=? WHERE user_id=?").run(Date.now(), src.user_id);
+    return true;
+  } catch (e) {
+    db.prepare('UPDATE review_sources SET last_error=?, last_checked_at=? WHERE id=?').run(String(e.message).slice(0, 300), Date.now(), src.id);
+    return false;
+  }
+}
+
+async function disconnect(userId) {
+  const g = connection(userId);
+  if (!g) return;
+  try { await fetch('https://oauth2.googleapis.com/revoke', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: decrypt(g.refresh_token) }), signal: AbortSignal.timeout(10000) }); }
+  catch (e) { /* token may already be invalid; we still forget it */ }
+  db.prepare('DELETE FROM google_accounts WHERE user_id=?').run(userId);
+  // Keep the history, but stop automatic updates for these listings.
+  db.prepare("UPDATE review_sources SET external_id='', last_error='' WHERE user_id=? AND platform='google'").run(userId);
+  audit(userId, 'google_disconnected', 'user', userId);
+}
+
+// Once a day per connected listing, checked hourly.
+async function refreshDue() {
+  const due = db.prepare(`SELECT s.* FROM review_sources s JOIN google_accounts g ON g.user_id=s.user_id
+    WHERE s.platform='google' AND s.external_id LIKE 'accounts/%' AND (s.last_checked_at IS NULL OR s.last_checked_at<?)`).all(Date.now() - 23 * 36e5);
+  for (const s of due) { await refresh(s); await new Promise(r => setTimeout(r, 300)); }
+}
+function startScheduler() {
+  if (!available()) return;
+  setTimeout(() => refreshDue().catch(() => {}), 15000);
+  setInterval(() => refreshDue().catch(() => {}), 36e5).unref();
+}
+
+module.exports = { available, startAuth, checkState, finishAuth, connection, listLocations, refresh, refreshDue, disconnect, startScheduler };

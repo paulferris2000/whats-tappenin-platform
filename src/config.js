@@ -1,0 +1,37 @@
+const path = require('path');
+
+const env = process.env;
+const bool = (v, d) => (v == null || v === '' ? d : /^(1|true|yes)$/i.test(v));
+
+const BASE_URL = (env.BASE_URL || `http://localhost:${env.PORT || 3000}`).replace(/\/$/, '');
+
+module.exports = {
+  PORT: Number(env.PORT || 3000),
+  BASE_URL,
+  // Domain written onto NFC tags. Can be the same as BASE_URL, or a short domain pointed at the same app.
+  TAP_BASE_URL: (env.TAP_BASE_URL || BASE_URL).replace(/\/$/, ''),
+  DATA_DIR: path.resolve(env.DATA_DIR || path.join(__dirname, '..', 'data')),
+  SECURE_COOKIES: BASE_URL.startsWith('https://'),
+  ALLOW_SIGNUP: bool(env.ALLOW_SIGNUP, true),
+  GRACE_DAYS: Number(env.GRACE_DAYS || 7),
+
+  STRIPE_SECRET_KEY: env.STRIPE_SECRET_KEY || '',
+  STRIPE_WEBHOOK_SECRET: env.STRIPE_WEBHOOK_SECRET || '',
+  // "Monthly:price_123,Yearly:price_456"
+  STRIPE_PRICES: (env.STRIPE_PRICES || '')
+    .split(',').map(s => s.trim()).filter(Boolean)
+    .map(s => { const i = s.lastIndexOf(':'); return { name: s.slice(0, i).trim(), id: s.slice(i + 1).trim() }; })
+    .filter(p => p.name && p.id),
+
+  SMTP_URL: env.SMTP_URL || '',
+  MAIL_FROM: env.MAIL_FROM || '',
+
+  // Google Business Profile connection (automatic review counts)
+  GOOGLE_CLIENT_ID: env.GOOGLE_CLIENT_ID || '',
+  GOOGLE_CLIENT_SECRET: env.GOOGLE_CLIENT_SECRET || '',
+  // Long random secret used to encrypt stored Google tokens. Never change it once set.
+  APP_SECRET: env.APP_SECRET || '',
+
+  SUPPORT_EMAIL: env.SUPPORT_EMAIL || '',
+  BRAND: "What's Tappenin'?",
+};

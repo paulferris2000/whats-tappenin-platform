@@ -1,0 +1,230 @@
+// Hosted page templates: field definitions, form parsing and public rendering.
+const { html, raw, esc } = require('./html');
+const { cleanUrl, clip, validEmail } = require('./auth');
+const cfg = require('./config');
+
+const TEMPLATES = {
+  reviews: { name: 'Review page', desc: 'Sends customers to your Google or Tripadvisor review page.' },
+  card: { name: 'Digital business card', desc: 'Contact details with a "Save contact" button.' },
+  guide: { name: 'Guest guide', desc: 'Wi-Fi, check-in, house rules and info for Airbnb or hotel guests.' },
+  links: { name: 'Links page', desc: 'A list of buttons linking anywhere you like.' },
+};
+const SOCIALS = ['instagram', 'facebook', 'tiktok', 'linkedin', 'x', 'youtube'];
+const SOCIAL_NAMES = { instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok', linkedin: 'LinkedIn', x: 'X', youtube: 'YouTube' };
+
+const hex = v => /^#[0-9a-fA-F]{6}$/.test(v || '') ? v : '#F7F472';
+const asList = v => Array.isArray(v) ? v : v && typeof v === 'object' ? Object.values(v) : [];
+
+// Returns { data, errors[] }
+function parseForm(template, b) {
+  const errors = [];
+  const url = (v, label) => {
+    const u = cleanUrl(v);
+    if (u === null) { errors.push(`${label} isn't a valid web address.`); return ''; }
+    return u;
+  };
+  const d = { accent: hex(b.accent) };
+  if (template === 'reviews') {
+    d.business = clip(b.business, 80);
+    d.message = clip(b.message, 300);
+    d.google_url = url(b.google_url, 'Google review link');
+    d.tripadvisor_url = url(b.tripadvisor_url, 'Tripadvisor review link');
+    d.other_label = clip(b.other_label, 40);
+    d.other_url = url(b.other_url, 'Other review link');
+    if (!d.google_url && !d.tripadvisor_url && !d.other_url) errors.push('Add at least one review link.');
+  } else if (template === 'card') {
+    for (const k of ['name', 'title', 'company', 'phone', 'address']) d[k] = clip(b[k], 120);
+    d.bio = clip(b.bio, 500);
+    d.email = clip(b.email, 200);
+    if (d.email && !validEmail(d.email)) errors.push("That email address doesn't look right.");
+    d.website = url(b.website, 'Website');
+    d.socials = {};
+    for (const s of SOCIALS) d.socials[s] = url((b.socials || {})[s], SOCIAL_NAMES[s]);
+    if (!d.name) errors.push('Add a name.');
+  } else if (template === 'guide') {
+    for (const k of ['property', 'wifi_name', 'wifi_password', 'checkin', 'checkout', 'contact_phone']) d[k] = clip(b[k], 120);
+    d.welcome = clip(b.welcome, 800);
+    d.contact_email = clip(b.contact_email, 200);
+    if (d.contact_email && !validEmail(d.contact_email)) errors.push("That contact email doesn't look right.");
+    d.sections = asList(b.sections).map(s => ({ title: clip(s && s.title, 80), body: clip(s && s.body, 2000) })).filter(s => s.title || s.body).slice(0, 12);
+    if (!d.property) errors.push('Add the property name.');
+  } else if (template === 'links') {
+    d.title = clip(b.title, 80);
+    d.subtitle = clip(b.subtitle, 300);
+    d.links = asList(b.links).map(l => ({ label: clip(l && l.label, 60), url: url(l && l.url, `Link "${clip(l && l.label, 30) || 'untitled'}"`) })).filter(l => l.label && l.url).slice(0, 15);
+    if (!d.title) errors.push('Add a title.');
+  }
+  return { data: d, errors };
+}
+
+// ---------- editor form ----------
+function field(name, label, value, { type = 'text', hint = '', full = false, area = false, placeholder = '' } = {}) {
+  const id = 'f-' + name.replace(/[^\w]/g, '-');
+  return html`<div class="f ${full ? 'full' : ''}"><label for="${id}">${label}${hint ? html` <span class="hint">${hint}</span>` : ''}</label>
+    ${area ? html`<textarea id="${id}" name="${name}" placeholder="${placeholder}">${value || ''}</textarea>`
+      : html`<input id="${id}" type="${type}" name="${name}" value="${value || ''}" placeholder="${placeholder}">`}</div>`;
+}
+
+function editorFields(template, d = {}) {
+  const common = html`<div class="f"><label for="f-accent">Accent colour</label><input id="f-accent" type="color" name="accent" value="${hex(d.accent)}" style="width:80px;padding:4px"></div>`;
+  if (template === 'reviews') return html`<div class="fgrid">
+    ${field('business', 'Business name', d.business)}
+    ${field('message', 'Message', d.message, { placeholder: 'Thanks for visiting! We\'d love to hear what you thought.' })}
+    ${field('google_url', 'Google review link', d.google_url, { full: true, hint: 'From Google Business Profile → "Ask for reviews"', placeholder: 'https://g.page/r/…/review' })}
+    ${field('tripadvisor_url', 'Tripadvisor review link', d.tripadvisor_url, { full: true, placeholder: 'https://www.tripadvisor.co.uk/UserReviewEdit-…' })}
+    ${field('other_label', 'Other site name', d.other_label, { hint: 'optional', placeholder: 'e.g. Facebook' })}
+    ${field('other_url', 'Other review link', d.other_url, { hint: 'optional' })}
+    ${common}</div>
+    <p class="hint">Google and Tripadvisor don't allow offering rewards for reviews or only asking happy customers, so this page invites everyone equally.</p>`;
+  if (template === 'card') {
+    const s = d.socials || {};
+    return html`<div class="fgrid">
+    ${field('name', 'Full name', d.name)}${field('title', 'Job title', d.title)}
+    ${field('company', 'Company', d.company)}${field('phone', 'Phone', d.phone, { type: 'tel' })}
+    ${field('email', 'Email', d.email, { type: 'email' })}${field('website', 'Website', d.website)}
+    ${field('address', 'Address', d.address, { full: true, hint: 'optional' })}
+    ${field('bio', 'Short bio', d.bio, { full: true, area: true, hint: 'optional' })}
+    ${SOCIALS.map(k => field(`socials[${k}]`, SOCIAL_NAMES[k], s[k], { hint: 'profile link' }))}
+    ${common}</div>`;
+  }
+  if (template === 'guide') {
+    const secs = (d.sections || []).concat(Array(Math.max(2, 12 - (d.sections || []).length) > 0 ? 3 : 0).fill({})).slice(0, 12);
+    return html`<div class="fgrid">
+    ${field('property', 'Property name', d.property)}${field('contact_phone', 'Host phone', d.contact_phone, { type: 'tel', hint: 'optional' })}
+    ${field('welcome', 'Welcome message', d.welcome, { full: true, area: true })}
+    ${field('wifi_name', 'Wi-Fi network', d.wifi_name)}${field('wifi_password', 'Wi-Fi password', d.wifi_password)}
+    ${field('checkin', 'Check-in', d.checkin, { placeholder: 'From 3pm' })}${field('checkout', 'Check-out', d.checkout, { placeholder: 'By 11am' })}
+    ${field('contact_email', 'Host email', d.contact_email, { type: 'email', hint: 'optional' })}${common}
+    </div><h3 style="margin:8px 0 10px">Sections <span class="hint">e.g. House rules, Heating, Bins, Local tips. Leave blank to remove.</span></h3>
+    ${secs.map((s, i) => html`<details class="box" ${s.title || s.body ? '' : ''} open><summary>${s.title || `New section`}</summary><div style="margin-top:10px">
+      ${field(`sections[${i}][title]`, 'Title', s.title)}${field(`sections[${i}][body]`, 'Text', s.body, { area: true })}</div></details>`)}`;
+  }
+  if (template === 'links') {
+    const links = (d.links || []).concat(Array(4).fill({})).slice(0, 15);
+    return html`<div class="fgrid">${field('title', 'Title', d.title)}${field('subtitle', 'Subtitle', d.subtitle, { hint: 'optional' })}${common}</div>
+    <h3 style="margin:8px 0 10px">Buttons <span class="hint">Leave blank to remove.</span></h3>
+    ${links.map((l, i) => html`<div class="fgrid">${field(`links[${i}][label]`, `Button ${i + 1} text`, l.label)}${field(`links[${i}][url]`, 'Link', l.url)}</div>`)}`;
+  }
+  return '';
+}
+
+// ---------- public rendering ----------
+const PUB_CSS = `
+@font-face{font-family:"Archivo";src:url(/static/archivo-wdth.woff2) format("woff2");font-weight:100 900;font-stretch:62% 125%;font-display:swap}
+*{box-sizing:border-box}body{margin:0;background:#F7F6EF;color:#141414;font:16px/1.55 "Archivo",system-ui,-apple-system,sans-serif}
+.wrap{max-width:520px;margin:0 auto;padding:0 18px 40px}
+.hero{background:var(--a);padding:36px 18px 56px;text-align:center}
+.hero img{max-width:120px;max-height:120px;border-radius:24px;background:#fff;object-fit:contain;margin-bottom:14px}
+.hero h1{font-size:28px;line-height:1.15;font-stretch:112%;font-weight:800;margin:0;color:var(--on)}
+.hero p{margin:8px auto 0;max-width:30em;color:var(--on);opacity:.85}
+.card{background:#fff;border-radius:20px;padding:18px;margin-top:-34px;box-shadow:0 18px 40px -26px rgba(0,0,0,.45);position:relative}
+.card+.card{margin-top:14px}
+.b{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:56px;border-radius:16px;background:#141414;color:#fff;font-weight:700;font-size:17px;text-decoration:none;margin-top:10px;border:0;cursor:pointer;font-family:inherit}
+.b:first-child{margin-top:0}.b.alt{background:#fff;color:#141414;border:2px solid #141414}
+.b svg{width:22px;height:22px}
+.stars{display:flex;justify-content:center;gap:6px;margin:4px 0 14px;color:#F2B705}.stars svg{width:30px;height:30px}
+.row{display:flex;justify-content:space-between;gap:14px;padding:12px 2px;border-bottom:1px solid #eee}.row:last-child{border:0}
+.row span{color:#666}.row b{text-align:right;overflow-wrap:anywhere}
+h2{font-size:18px;margin:0 0 6px;font-stretch:108%}
+.sec p{white-space:pre-line;margin:0;color:#333}
+.wifi{display:flex;gap:8px;align-items:center}.wifi code{flex:1;font-size:17px;background:#F4F3EA;padding:10px 12px;border-radius:10px;overflow-wrap:anywhere}
+.copyb{border:0;background:#141414;color:#fff;border-radius:10px;padding:10px 14px;font-weight:700;cursor:pointer;font-family:inherit}
+.soc{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:6px}.soc a{padding:8px 14px;border-radius:999px;background:#F4F3EA;text-decoration:none;font-weight:600;font-size:14px}
+.foot{text-align:center;font-size:12.5px;color:#888;margin-top:26px}.foot a{color:#666}
+`;
+
+function onColor(hexv) {
+  const n = parseInt(hexv.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? '#141414' : '#ffffff';
+}
+const STAR = raw('<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/></svg>');
+
+function publicShell(title, accent, inner, { desc = '' } = {}) {
+  const a = hex(accent);
+  return String(html`<!DOCTYPE html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>${title}</title>${desc ? html`<meta name="description" content="${desc}">` : ''}
+<link rel="icon" href="/static/icon-32.png"><style>${raw(PUB_CSS)}:root{--a:${raw(a)};--on:${raw(onColor(a))}}</style></head>
+<body>${inner}<p class="foot">Powered by <a href="${cfg.BASE_URL}">${cfg.BRAND}</a> · <a href="/privacy">Privacy</a></p>
+<script>document.querySelectorAll('[data-copytext]').forEach(b=>b.addEventListener('click',()=>{navigator.clipboard&&navigator.clipboard.writeText(b.dataset.copytext);b.textContent='Copied!';setTimeout(()=>b.textContent='Copy',1500)}))</script></body></html>`);
+}
+
+function renderPage(page, { tagCode = '' } = {}) {
+  const d = JSON.parse(page.data || '{}');
+  const logo = page.logo ? html`<img src="/u/${page.logo}" alt="">` : '';
+  const go = target => `/go/${page.public_id}/${target}${tagCode ? '?t=' + encodeURIComponent(tagCode) : ''}`;
+  if (page.template === 'reviews') {
+    const btns = [];
+    if (d.google_url) btns.push(html`<a class="b" href="${go('google')}">Review us on Google</a>`);
+    if (d.tripadvisor_url) btns.push(html`<a class="b ${btns.length ? 'alt' : ''}" href="${go('tripadvisor')}">Review us on Tripadvisor</a>`);
+    if (d.other_url) btns.push(html`<a class="b alt" href="${go('other')}">Review us on ${d.other_label || 'our other page'}</a>`);
+    return publicShell(`Review ${d.business || ''}`, d.accent, html`
+      <div class="hero">${logo}<h1>${d.business || 'Thanks for visiting'}</h1><p>${d.message || "We'd love to hear about your visit."}</p></div>
+      <div class="wrap"><div class="card"><div class="stars">${STAR}${STAR}${STAR}${STAR}${STAR}</div>${btns}</div></div>`);
+  }
+  if (page.template === 'card') {
+    const s = d.socials || {};
+    const rows = [['Phone', d.phone, d.phone && 'tel:' + d.phone.replace(/[^\d+]/g, '')], ['Email', d.email, d.email && 'mailto:' + d.email], ['Website', d.website && d.website.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''), d.website && go('website')], ['Address', d.address, '']].filter(r => r[1]);
+    return publicShell(d.name || 'Contact', d.accent, html`
+      <div class="hero">${logo}<h1>${d.name}</h1><p>${[d.title, d.company].filter(Boolean).join(' · ')}</p></div>
+      <div class="wrap"><div class="card"><a class="b" href="/p/${page.public_id}/contact.vcf">Save contact</a>
+        ${d.phone ? html`<a class="b alt" href="tel:${d.phone.replace(/[^\d+]/g, '')}">Call</a>` : ''}</div>
+      <div class="card">${rows.map(([l, v, h]) => html`<div class="row"><span>${l}</span><b>${h ? html`<a href="${h}">${v}</a>` : v}</b></div>`)}
+        ${d.bio ? html`<p style="margin:12px 2px 0;color:#444">${d.bio}</p>` : ''}
+        ${SOCIALS.some(k => s[k]) ? html`<div class="soc" style="margin-top:14px">${SOCIALS.filter(k => s[k]).map(k => html`<a href="${go('social-' + k)}">${SOCIAL_NAMES[k]}</a>`)}</div>` : ''}
+      </div></div>`);
+  }
+  if (page.template === 'guide') {
+    return publicShell(d.property || 'Guest guide', d.accent, html`
+      <div class="hero">${logo}<h1>${d.property}</h1><p>${d.welcome}</p></div>
+      <div class="wrap">
+      ${d.wifi_name || d.wifi_password ? html`<div class="card"><h2>Wi-Fi</h2>
+        ${d.wifi_name ? html`<div class="row"><span>Network</span><b>${d.wifi_name}</b></div>` : ''}
+        ${d.wifi_password ? html`<div class="wifi" style="margin-top:8px"><code>${d.wifi_password}</code><button class="copyb" data-copytext="${d.wifi_password}">Copy</button></div>` : ''}</div>` : ''}
+      ${d.checkin || d.checkout ? html`<div class="card">${d.checkin ? html`<div class="row"><span>Check-in</span><b>${d.checkin}</b></div>` : ''}${d.checkout ? html`<div class="row"><span>Check-out</span><b>${d.checkout}</b></div>` : ''}</div>` : ''}
+      ${(d.sections || []).map(s => html`<div class="card sec"><h2>${s.title}</h2><p>${s.body}</p></div>`)}
+      ${d.contact_phone || d.contact_email ? html`<div class="card"><h2>Need anything?</h2>
+        ${d.contact_phone ? html`<a class="b" href="tel:${d.contact_phone.replace(/[^\d+]/g, '')}">Call your host</a>` : ''}
+        ${d.contact_email ? html`<a class="b alt" href="mailto:${d.contact_email}">Email your host</a>` : ''}</div>` : ''}
+      </div>`);
+  }
+  // links
+  return publicShell(d.title || 'Links', d.accent, html`
+    <div class="hero">${logo}<h1>${d.title}</h1>${d.subtitle ? html`<p>${d.subtitle}</p>` : ''}</div>
+    <div class="wrap"><div class="card">${(d.links || []).map((l, i) => html`<a class="b ${i ? 'alt' : ''}" href="${go('link-' + i)}">${l.label}</a>`)}</div></div>`);
+}
+
+// Where a /go/ click should land. Returns URL or null.
+function clickTarget(page, target) {
+  const d = JSON.parse(page.data || '{}');
+  if (page.template === 'reviews') return ({ google: d.google_url, tripadvisor: d.tripadvisor_url, other: d.other_url })[target] || null;
+  if (page.template === 'card') {
+    if (target === 'website') return d.website || null;
+    const m = /^social-(\w+)$/.exec(target); return m && d.socials ? d.socials[m[1]] || null : null;
+  }
+  if (page.template === 'links') { const m = /^link-(\d+)$/.exec(target); return m && d.links && d.links[+m[1]] ? d.links[+m[1]].url : null; }
+  return null;
+}
+
+function vcard(page) {
+  const d = JSON.parse(page.data || '{}');
+  const e = s => String(s || '').replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/([,;])/g, '\\$1');
+  const parts = String(d.name || '').trim().split(/\s+/);
+  const last = parts.length > 1 ? parts.pop() : '';
+  const lines = ['BEGIN:VCARD', 'VERSION:3.0', `N:${e(last)};${e(parts.join(' '))};;;`, `FN:${e(d.name)}`];
+  if (d.company) lines.push(`ORG:${e(d.company)}`);
+  if (d.title) lines.push(`TITLE:${e(d.title)}`);
+  if (d.phone) lines.push(`TEL;TYPE=CELL:${e(d.phone)}`);
+  if (d.email) lines.push(`EMAIL;TYPE=INTERNET:${e(d.email)}`);
+  if (d.website) lines.push(`URL:${e(d.website)}`);
+  if (d.address) lines.push(`ADR;TYPE=WORK:;;${e(d.address)};;;;`);
+  if (d.bio) lines.push(`NOTE:${e(d.bio)}`);
+  lines.push('END:VCARD');
+  return lines.join('\r\n');
+}
+
+function noticePage(title, message, { status = '' } = {}) {
+  return publicShell(title, '#F7F472', html`<div class="hero"><h1>${title}</h1><p>${message}</p></div>
+    <div class="wrap"><div class="card" style="text-align:center">${status}</div></div>`);
+}
+
+module.exports = { TEMPLATES, parseForm, editorFields, renderPage, clickTarget, vcard, noticePage, publicShell };

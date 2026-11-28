@@ -1,0 +1,140 @@
+const { html, raw } = require('./html');
+const cfg = require('./config');
+
+const CSS = `
+@font-face{font-family:"Archivo";src:url(/static/archivo-wdth.woff2) format("woff2");font-weight:100 900;font-stretch:62% 125%;font-display:swap}
+:root{--y:#F7F472;--k:#141414;--coral:#FF6B4A;--bg:#F7F6EF;--card:#fff;--ink:#141414;--muted:#5d5d55;--line:#E4E2D3;--ok:#1E7B4A;--bad:#B3261E;--warn:#8A5A00}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15.5px/1.55 "Archivo",system-ui,-apple-system,Segoe UI,sans-serif}
+a{color:inherit}
+h1,h2,h3{font-stretch:112%;font-weight:800;letter-spacing:-.015em;line-height:1.15;margin:0}
+h1{font-size:clamp(24px,3vw,32px)}h2{font-size:19px}h3{font-size:16px}
+.shell{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:100vh}
+.side{background:var(--k);color:#E9E8DD;padding:22px 14px;display:flex;flex-direction:column;gap:4px;position:sticky;top:0;height:100vh}
+.side .logo{display:flex;align-items:center;gap:10px;padding:4px 10px 22px;text-decoration:none}
+.side .logo img{height:30px;width:auto}
+.side .role{font-size:12px;color:var(--y);font-weight:700;padding:0 10px 10px}
+.side a.nav{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;text-decoration:none;font-weight:600;color:#D7D6CB}
+.side a.nav:hover{background:#222}
+.side a.nav.on{background:var(--y);color:var(--k)}
+.side .grow{flex:1}
+.side form button{width:100%;text-align:left;background:none;border:0;color:#A9A89C;font:inherit;padding:10px 12px;cursor:pointer;border-radius:10px}
+.side form button:hover{background:#222;color:#fff}
+.main{padding:28px clamp(16px,3vw,40px) 60px;max-width:1240px;width:100%}
+.top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:14px;margin-bottom:22px}
+.sub{color:var(--muted);margin-top:4px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;margin-bottom:18px}
+.card>h2{margin-bottom:12px}
+.grid{display:grid;gap:16px}
+.g2{grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:repeat(3,minmax(0,1fr))}.g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
+.stat .l{font-size:13px;color:var(--muted);font-weight:600}
+.stat .v{font-size:30px;font-weight:800;font-stretch:115%;letter-spacing:-.02em;margin-top:4px;white-space:nowrap}
+.stat .d{font-size:13px;margin-top:2px;font-weight:600}
+.up{color:var(--ok)}.down{color:var(--bad)}.flat{color:var(--muted)}
+table{width:100%;border-collapse:collapse;font-size:14.5px}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+th{font-size:12.5px;color:var(--muted);font-weight:700}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr:last-child td{border-bottom:0}
+.scroll{overflow-x:auto}
+.badge{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;padding:3px 10px;border-radius:999px;background:#EEEDE4;white-space:nowrap}
+.badge::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.b-ok{background:#E3F3E9;color:var(--ok)}.b-bad{background:#FBE4E1;color:var(--bad)}.b-warn{background:#FFF1D6;color:var(--warn)}.b-mute{color:var(--muted)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:42px;padding:0 18px;border-radius:999px;border:2px solid var(--k);background:var(--k);color:var(--y);font:700 14.5px/1 "Archivo",sans-serif;text-decoration:none;cursor:pointer;white-space:nowrap}
+.btn:hover{filter:brightness(1.15)}
+.btn.ghost{background:transparent;color:var(--k)}.btn.ghost:hover{background:var(--k);color:var(--y)}
+.btn.y{background:var(--y);border-color:var(--y);color:var(--k)}
+.btn.danger{background:var(--bad);border-color:var(--bad);color:#fff}
+.btn.sm{min-height:34px;padding:0 12px;font-size:13px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+label{display:block;font-weight:700;font-size:14px;margin-bottom:6px}
+.hint{font-weight:400;color:var(--muted);font-size:13px}
+input:not([type]),input[type=text],input[type=email],input[type=password],input[type=url],input[type=number],input[type=tel],input[type=search],select,textarea{width:100%;font:15px/1.4 "Archivo",sans-serif;padding:10px 12px;min-height:44px;border:1.5px solid #D6D4C4;border-radius:10px;background:#FCFCF8;color:var(--ink)}
+textarea{min-height:90px;resize:vertical}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--k);box-shadow:0 0 0 3px rgba(247,244,114,.9)}
+.f{margin-bottom:14px}
+.fgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px}
+.full{grid-column:1/-1}
+.check{display:flex;gap:10px;align-items:flex-start;font-weight:500}
+.check input{width:18px;height:18px;margin-top:2px;accent-color:#141414}
+.flash{padding:12px 16px;border-radius:12px;margin-bottom:18px;font-weight:600}
+.flash.ok{background:#E3F3E9;color:#14502F}.flash.err{background:#FBE4E1;color:#7A1C12}.flash.warn{background:#FFF1D6;color:#5a3d00}
+.empty{padding:28px;text-align:center;color:var(--muted)}
+code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13.5px}
+.copy{display:flex;gap:8px}.copy input{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
+.chart{width:100%;height:auto;display:block}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px}
+.tabs a{padding:8px 14px;border-radius:999px;text-decoration:none;font-weight:600;font-size:14px;background:#EEEDE4}
+.tabs a.on{background:var(--k);color:var(--y)}
+details.box{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:10px;background:#FCFCF8}
+details.box summary{cursor:pointer;font-weight:700}
+.auth{min-height:100vh;display:grid;place-items:center;padding:24px;background:var(--y)}
+.auth .panel{background:#fff;border-radius:22px;padding:32px;width:100%;max-width:420px;box-shadow:0 30px 60px -30px rgba(0,0,0,.4)}
+.auth .panel img{height:40px;margin-bottom:18px}
+.auth h1{margin-bottom:6px}
+.auth .btn{width:100%;margin-top:6px}
+.auth p.alt{text-align:center;margin-top:16px;color:var(--muted);font-size:14px}
+:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
+.menu-btn{display:none}
+@media(max-width:900px){
+  .shell{grid-template-columns:1fr}
+  .side{position:static;height:auto;flex-direction:row;flex-wrap:wrap;align-items:center;padding:10px 12px;gap:2px}
+  .side .logo{padding:4px 8px}.side .role,.side .grow{display:none}
+  .side a.nav{padding:8px 10px;font-size:14px}
+  .side form{margin-left:auto}
+  .g3,.g4{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:600px){.g2,.g3,.g4,.fgrid{grid-template-columns:1fr}.stat .v{font-size:26px}}
+`;
+
+function flash(q) {
+  if (!q) return '';
+  if (q.ok) return html`<div class="flash ok" role="status">${q.ok}</div>`;
+  if (q.err) return html`<div class="flash err" role="alert">${q.err}</div>`;
+  return '';
+}
+
+function doc(title, body, { bodyClass = '' } = {}) {
+  return String(html`<!DOCTYPE html>
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>${title} · ${cfg.BRAND}</title>
+<link rel="icon" href="/static/icon-32.png">
+<link rel="preload" href="/static/archivo-wdth.woff2" as="font" type="font/woff2" crossorigin>
+<style>${raw(CSS)}</style></head>
+<body class="${bodyClass}">${body}
+<script>document.querySelectorAll('[data-copy]').forEach(b=>b.addEventListener('click',()=>{const i=document.getElementById(b.dataset.copy);i.select();navigator.clipboard&&navigator.clipboard.writeText(i.value);b.textContent='Copied';setTimeout(()=>b.textContent='Copy',1500)}));document.querySelectorAll('form[data-confirm]').forEach(f=>f.addEventListener('submit',e=>{if(!confirm(f.dataset.confirm))e.preventDefault()}));</script>
+</body></html>`);
+}
+
+const NAV = {
+  customer: [['/app', 'Dashboard'], ['/app/tags', 'My tags'], ['/app/pages', 'Pages'], ['/app/reviews', 'Reviews'], ['/app/billing', 'Billing'], ['/app/account', 'Account']],
+  admin: [['/admin', 'Overview'], ['/admin/customers', 'Customers'], ['/admin/tags', 'Tags'], ['/admin/audit', 'Activity log'], ['/app', 'Customer view']],
+};
+
+function page(req, title, body, { area = 'customer' } = {}) {
+  const u = req.user;
+  const items = u && u.role === 'admin' && area === 'admin' ? NAV.admin : NAV.customer.concat(u && u.role === 'admin' ? [['/admin', 'Admin portal']] : []);
+  const path = req.path === '/' ? req.baseUrl || '/' : req.baseUrl + req.path;
+  const isOn = href => href === path || (href !== '/app' && href !== '/admin' && path.startsWith(href));
+  return doc(title, html`
+<div class="shell">
+  <nav class="side" aria-label="Main">
+    <a class="logo" href="${area === 'admin' ? '/admin' : '/app'}"><img src="/static/wordmark-light.png" alt="${cfg.BRAND}"></a>
+    <div class="role">${area === 'admin' ? 'Admin portal' : (u.business_name || u.name || 'My account')}</div>
+    ${items.map(([h, l]) => html`<a class="nav ${isOn(h) ? 'on' : ''}" href="${h}">${l}</a>`)}
+    <div class="grow"></div>
+    <form method="post" action="/logout"><input type="hidden" name="_csrf" value="${req.session.csrf}"><button>Sign out</button></form>
+  </nav>
+  <main class="main" id="main">${flash(req.query)}${body}</main>
+</div>`);
+}
+
+function authPage(title, body) {
+  return doc(title, html`<div class="auth"><div class="panel"><img src="/static/wordmark.png" alt="${cfg.BRAND}">${body}</div></div>`);
+}
+
+const csrfField = req => html`<input type="hidden" name="_csrf" value="${req.session ? req.session.csrf : ''}">`;
+
+module.exports = { doc, page, authPage, csrfField, flash, CSS };
