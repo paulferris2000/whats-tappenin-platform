@@ -23,7 +23,7 @@ const label = d => d.length === 7 ? new Date(d + '-15T00:00:00Z').toLocaleDateSt
 function niceMax(v) {
   if (v <= 4) return 4;
   const p = Math.pow(10, Math.floor(Math.log10(v)));
-  for (const k of [1, 1.2, 1.6, 2, 2.4, 3, 4, 5, 6, 8, 10]) if (k * p >= v) return k * p;
+  for (const k of [1, 1.2, 1.4, 1.6, 1.8, 2, 2.4, 3, 4, 5, 6, 7, 8, 10]) if (k * p >= v) return k * p;
   return 10 * p;
 }
 const DESK = { W: 720, H: 220, pl: 36, pr: 8, pt: 12, pb: 26, fs: 11, labels: 6 };
