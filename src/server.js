@@ -6,6 +6,15 @@ const A = require('./auth');
 const billing = require('./routes/billing');
 const reviews = require('./reviews');
 
+// Send errors from async route handlers to the error page instead of crashing the server.
+const Layer = require('express/lib/router/layer');
+const origHandle = Layer.prototype.handle_request;
+Layer.prototype.handle_request = function (req, res, next) {
+  if (this.handle.length > 3) return origHandle.call(this, req, res, next);
+  try { const r = this.handle(req, res, next); if (r && typeof r.catch === 'function') r.catch(next); } catch (e) { next(e); }
+};
+process.on('unhandledRejection', e => console.error('Unhandled rejection:', e));
+
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);

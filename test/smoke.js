@@ -94,6 +94,10 @@ globalThis.fetch = async (url, opts = {}) => {
   r = await new Client().req(invite, { method: 'POST', form: { password: 'a much longer password' } });
   ok(r.status === 302 && r.headers.get('location').startsWith('/invite/'), 'invite link cannot be reused');
   const custId = db.prepare("SELECT id FROM users WHERE email='sam@cafe.test'").get().id;
+  r = await cust.req('/app');
+  ok(r.status === 200 && r.text_.includes('No tags yet'), 'brand-new customer with no tags can open their dashboard');
+  r = await admin.req(`/admin/customers/${custId}`);
+  ok(r.status === 200, 'admin can open a customer with no tags');
 
   r = await cust.post('/app/claim', { code: tags[0].code, claim: 'WRONG-CODE' }, '/app/claim');
   ok(r.headers.get('location').includes('err='), 'wrong activation code rejected');

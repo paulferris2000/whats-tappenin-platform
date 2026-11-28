@@ -93,7 +93,7 @@ async function dashboardBody(userId, period = Pd.fromQuery({})) {
       ${tags.map(t => html`<tr><td><b>${t.label || 'Untitled tag'}</b><br><span class="mono hint">${t.code}</span></td>
         <td>${t.mode === 'page' ? (t.page_name || html`<span class="hint">No page</span>`) : (t.target_url ? html`<span class="hint">${t.target_url.replace(/^https?:\/\//, '').slice(0, 40)}</span>` : html`<span class="hint">Not set</span>`)}</td>
         <td class="n">${num(t.taps30)}</td><td class="n">${num(t.reviews30)}</td><td class="n">${num(t.taps_all)}</td><td>${t.last_tap ? fmtDateTime(t.last_tap) : '–'}</td></tr>`)}
-    </tbody></table></div>` : html`<div class="empty">No tags yet. ${S.canActivate(req.user) ? html`<a href="/app/claim">Activate your first tag</a>.` : html`We'll link your tags to your account before they arrive.`}</div>`}
+    </tbody></table></div>` : html`<div class="empty">No tags yet. ${S.canActivate(db.prepare("SELECT self_activation FROM users WHERE id=?").get(userId)) ? html`<a href="/app/claim">Activate your first tag</a>.` : html`We'll link your tags to your account before they arrive.`}</div>`}
   </div>`;
 }
 
