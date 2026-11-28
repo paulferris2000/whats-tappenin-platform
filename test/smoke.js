@@ -202,7 +202,7 @@ globalThis.fetch = async (url, opts = {}) => {
   ok(/reconnect/i.test(db.prepare('SELECT last_error FROM review_sources WHERE id=?').get(gsrc.id).last_error), 'expired Google access is recorded');
   google.failRefresh = false;
   r = await cust.req('/app/reviews');
-  ok(!r.text_.includes('google-link') && r.text_.includes('/app/google/connect'), 'Reviews page has no paid Google link box, only the free connection');
+  ok(r.text_.includes('action="/app/reviews/google-link"') && r.text_.includes('/app/google/connect'), 'Reviews page offers the Google link and the optional growth connection');
   { const cfg = require('../src/config'); const id = cfg.GOOGLE_CLIENT_ID; cfg.GOOGLE_CLIENT_ID = ''; const r2 = await cust.req('/app/reviews'); cfg.GOOGLE_CLIENT_ID = id;
     ok(!r2.text_.includes('/app/google/connect') && !/coming soon/i.test(r2.text_), 'growth section stays hidden until Google access is set up'); }
   r = await cust.post('/app/google/disconnect', {}, '/app/reviews');
@@ -486,6 +486,34 @@ globalThis.fetch = async (url, opts = {}) => {
     mail.enabled = orig.enabled; mail.send = orig.send;
     ok(n1 >= 1 && n2 === 0 && sentTo.some(([to]) => to === 'sam@cafe.test'), 'report sent once per month to active customers');
     ok(await R.sendDue(new Date(lm.end + 3600e3)) === 0, 'not sent before 9am on the 1st');
+  }
+
+  console.log('Google by link');
+  {
+    const cfg = require('../src/config'); const R = require('../src/reviews');
+    cfg.GOOGLE_PLACES_API_KEY = '';
+    let x = await cust.req('/app/reviews');
+    ok(x.text_.includes('action="/app/reviews/google-link"'), 'reviews page has a Google link box');
+    x = await cust.post('/app/reviews/google-link', { link: 'https://evil.example/maps/place/x' }, '/app/reviews');
+    ok(x.headers.get('location').includes('err='), 'non-Google links refused');
+    x = await cust.post('/app/reviews/google-link', { link: 'https://maps.app.goo.gl/abc123' }, '/app/reviews');
+    const pend = db.prepare("SELECT * FROM review_sources WHERE user_id=? AND external_id LIKE 'pending:%'").get(custId);
+    ok(pend, 'link saved even before Google is switched on');
+    cfg.GOOGLE_PLACES_API_KEY = 'places-key';
+    x = await cust.req('/app/reviews');
+    ok(x.text_.includes('<b>389</b> reviews') && db.prepare('SELECT external_id FROM review_sources WHERE id=?').get(pend.id).external_id === 'place:ChIJcornercafe1234567', 'saved link resolves to the place and shows live rating');
+    ok(google.lastSearch && google.lastSearch.locationBias, 'short link followed and map position used');
+    x = await cust.post('/app/reviews/google-link', { link: 'https://search.google.com/local/writereview?placeid=ChIJdirectid12345678' }, '/app/reviews');
+    ok(db.prepare("SELECT 1 FROM review_sources WHERE external_id='place:ChIJdirectid12345678'").get() && decodeURIComponent(x.headers.get('location')).includes('Corner Café'), 'review link with place ID connects directly');
+    x = await cust.post('/app/reviews/google-link', { link: 'The Corner Cafe, Belfast' }, '/app/reviews');
+    ok(x.headers.get('location').includes('already'), 'business name search works and duplicates are caught');
+    x = await cust.post('/app/reviews/google-link', { link: 'Nowhere At All' }, '/app/reviews');
+    ok(x.headers.get('location').includes('err='), 'unknown business gives a clear error');
+    const dash = await cust.req('/app');
+    ok(dash.text_.includes('Live from Google'), 'dashboard shows live Google rating');
+    ok(!db.prepare("SELECT 1 FROM review_snapshots s JOIN review_sources r ON r.id=s.source_id WHERE r.external_id LIKE 'place:%'").get(), 'Google link ratings are never stored');
+    await R.disconnect(custId);
+    ok(db.prepare("SELECT COUNT(*) c FROM review_sources WHERE external_id LIKE 'place:%'").get().c === 2, "disconnecting a Google account doesn't wipe pasted links");
   }
 
   console.log('Guides');

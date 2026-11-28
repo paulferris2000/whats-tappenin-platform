@@ -154,9 +154,6 @@ for (const [t, c, def] of [['tags', 'last_seen_at', 'INTEGER'], ['tags', 'last_s
   if (!db.prepare(`PRAGMA table_info(${t})`).all().some(x => x.name === c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${def}`);
 }
 
-// The paid Google-by-link feature was removed: drop any links saved with it.
-db.prepare("DELETE FROM review_sources WHERE platform='google' AND (external_id LIKE 'place:%' OR external_id LIKE 'pending:%')").run();
-
 function audit(actorId, action, targetType = '', targetId = null, detail = '') {
   db.prepare('INSERT INTO audit (actor_id, action, target_type, target_id, detail, ts) VALUES (?,?,?,?,?,?)')
     .run(actorId ?? null, action, targetType, targetId, String(detail).slice(0, 1000), Date.now());
