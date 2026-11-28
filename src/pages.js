@@ -65,13 +65,18 @@ function field(name, label, value, { type = 'text', hint = '', full = false, are
       : html`<input id="${id}" type="${type}" name="${name}" value="${value || ''}" placeholder="${placeholder}">`}</div>`;
 }
 
-function editorFields(template, d = {}) {
-  const common = html`<div class="f full"><span class="lbl" style="font-weight:700;font-size:14px;display:block;margin-bottom:8px">Theme</span><div class="themes">
-    ${Object.entries(THEMES).map(([k, t]) => { const v = x => x === 'A' ? hex(d.accent) : x === 'ON' ? onColor(hex(d.accent)) : x; return html`<label class="theme"><input type="radio" name="theme" value="${k}" ${themeKey(d.theme) === k ? 'checked' : ''}>
+function themePicker(d = {}) {
+  const v = x => x === 'A' ? hex(d.accent) : x === 'ON' ? onColor(hex(d.accent)) : x;
+  return html`<div class="f full"><span class="lbl" style="font-weight:700;font-size:14px;display:block;margin-bottom:8px">Theme</span><div class="themes">
+    ${Object.entries(THEMES).map(([k, t]) => html`<label class="theme"><input type="radio" name="theme" value="${k}" ${themeKey(d.theme) === k ? 'checked' : ''}>
       <span class="sw" style="background:${v(t.bg)}"><i style="background:${v(t.hero)}"></i><b style="background:${v(t.card)};border-color:${v(t.cardline)}"><u style="background:${v(t.btn)}"></u><u style="border-color:${v(t.altline)}"></u></b></span>
-      <span><b>${t.name}</b><br><span class="hint">${t.desc}</span></span></label>`; })}
+      <span><b>${t.name}</b><br><span class="hint">${t.desc}</span></span></label>`)}
     </div></div>
     <div class="f"><label for="f-accent">Accent colour <span class="hint">used by most themes</span></label><input id="f-accent" type="color" name="accent" value="${hex(d.accent)}" style="width:80px;padding:4px"></div>`;
+}
+
+function editorFields(template, d = {}) {
+  const common = themePicker(d);
   if (template === 'reviews') return html`<div class="fgrid">
     ${field('business', 'Business name', d.business)}
     ${field('message', 'Message', d.message, { placeholder: 'Thanks for visiting! We\'d love to hear what you thought.' })}
@@ -246,4 +251,4 @@ function noticePage(title, message, { status = '' } = {}) {
     <div class="wrap"><div class="card" style="text-align:center">${status}</div></div>`);
 }
 
-module.exports = { THEMES, TEMPLATES, parseForm, editorFields, renderPage, clickTarget, vcard, noticePage, publicShell };
+module.exports = { hex, THEMES, themeKey, themePicker, TEMPLATES, parseForm, editorFields, renderPage, clickTarget, vcard, noticePage, publicShell };

@@ -11,6 +11,7 @@ const { barChart, lineChart, change } = require('../charts');
 const stats = require('../stats');
 const P = require('../pages');
 const reviews = require('../reviews');
+const D = require('../design');
 const cfg = require('../config');
 
 const r = express.Router();
@@ -128,10 +129,12 @@ r.get('/tags/:id', (req, res) => {
   const t = ownTag(req); if (!t) return res.status(404).send('Not found');
   const pagesList = db.prepare('SELECT id, name, template FROM pages WHERE user_id=? ORDER BY name').all(req.user.id);
   res.send(page(req, t.label || t.code, html`<div class="top"><div><h1>${t.label || 'Untitled tag'}</h1><p class="sub mono">${t.code}</p></div><a class="btn ghost" href="/app/tags">All tags</a></div>
-    <div class="grid g2"><div class="card">${tagForm(req, t, pagesList)}</div>
+    <div class="grid g2"><div><div class="card">${tagForm(req, t, pagesList)}</div>
     <div class="card"><h2>Tag link</h2><p class="hint">This is the address stored on the chip. It never changes.</p>
       <div class="copy"><input id="tl" readonly value="${tagUrl(t.code)}"><button class="btn sm ghost" type="button" data-copy="tl">Copy</button></div>
-      <p style="margin-top:14px"><a href="${tagUrl(t.code)}" target="_blank" rel="noopener">Test it →</a> <span class="hint">(test visits count as taps)</span></p></div></div>`));
+      <p style="margin-top:14px"><a href="${tagUrl(t.code)}" target="_blank" rel="noopener">Test it →</a> <span class="hint">(test visits count as taps)</span></p></div></div>
+    <div>${(() => { const pg = t.mode === 'page' && t.page_id ? db.prepare('SELECT * FROM pages WHERE id=? AND user_id=?').get(t.page_id, req.user.id) : null;
+      return D.designCard(req, { tag: t, page: pg, base: pg ? `/app/pages/${pg.id}` : '', editHref: pg ? `/app/pages/${pg.id}` : '', ret: `/app/tags/${t.id}`, convertAction: `/app/tags/${t.id}/convert` }); })()}</div></div>`));
 });
 
 r.post('/tags/:id', (req, res) => {
@@ -150,6 +153,18 @@ r.post('/tags/:id', (req, res) => {
     .run(A.clip(req.body.label, 80), mode, target || '', pageId, req.body.enabled ? 1 : 0, t.id);
   audit(req.user.id, 'tag_updated', 'tag', t.id, `${mode}: ${mode === 'url' ? target : pageId}`);
   back(res, `/app/tags/${t.id}`, 'Saved. Taps now go to the new destination.');
+});
+
+r.post('/tags/:id/convert', (req, res) => {
+  const t = ownTag(req); if (!t) return res.status(404).send('Not found');
+  if (t.mode !== 'url' || !t.target_url) return back(res, `/app/tags/${t.id}`, 'This tag already opens a page.', 'err');
+  D.convertTag(t, req.user, req.user.id);
+  back(res, `/app/tags/${t.id}`, 'Done! Your tag now opens a branded page. Pick a theme and add your logo below.');
+});
+r.post('/pages/:id/style', (req, res) => {
+  const p = ownPage(req); if (!p) return res.status(404).send('Not found');
+  D.applyStyle(p, req.body);
+  back(res, D.safeRet(req.body.ret) || `/app/pages/${p.id}`, 'Design saved. It\'s live now.');
 });
 
 // ---------- claim a tag ----------
@@ -252,26 +267,27 @@ r.post('/pages/:id/logo', (req, res) => {
     req.body = { ...(req.body || {}), _csrf: req.query._csrf };
     if (!A.csrfOk(req)) return res.status(403).send('This form has expired. Refresh and try again.');
     const p = ownPage(req); if (!p) return res.status(404).send('Not found');
-    if (err) return back(res, `/app/pages/${p.id}`, err.code === 'LIMIT_FILE_SIZE' ? 'That image is over 2 MB.' : 'Upload failed.', 'err');
+    const to = D.safeRet(req.query.ret) || `/app/pages/${p.id}`;
+    if (err) return back(res, to, err.code === 'LIMIT_FILE_SIZE' ? 'That image is over 2 MB.' : 'Upload failed.', 'err');
     const ext = req.file && imageExt(req.file.buffer);
-    if (!ext) return back(res, `/app/pages/${p.id}`, 'Please upload a PNG, JPG or WebP image.', 'err');
+    if (!ext) return back(res, to, 'Please upload a PNG, JPG or WebP image.', 'err');
     const name = `${crypto.randomBytes(12).toString('hex')}.${ext}`;
     fs.writeFileSync(path.join(cfg.DATA_DIR, 'uploads', name), req.file.buffer);
     if (p.logo) fs.rm(path.join(cfg.DATA_DIR, 'uploads', p.logo), () => {});
     db.prepare('UPDATE pages SET logo=?, updated_at=? WHERE id=?').run(name, Date.now(), p.id);
-    back(res, `/app/pages/${p.id}`, 'Logo updated.');
+    back(res, to, 'Logo updated.');
   });
 });
 r.post('/pages/:id/logo/remove', (req, res) => {
   const p = ownPage(req); if (!p) return res.status(404).send('Not found');
   if (p.logo) fs.rm(path.join(cfg.DATA_DIR, 'uploads', p.logo), () => {});
   db.prepare('UPDATE pages SET logo=NULL WHERE id=?').run(p.id);
-  back(res, `/app/pages/${p.id}`, 'Logo removed.');
+  back(res, D.safeRet(req.body.ret) || `/app/pages/${p.id}`, 'Logo removed.');
 });
 
 // ---------- review tracking ----------
 function googleCard(req) {
-  if (!reviews.available()) return html`<div class="card"><h2>Google reviews</h2><p class="hint">Automatic Google tracking isn't switched on yet, so add your review count below whenever you check your listing.</p></div>`;
+  if (!reviews.available()) return html`<div class="card"><h2>Google reviews</h2><p class="hint">Automatic Google tracking switches on as soon as Google approves our connection. Your Google rating and review count will then update here every day.</p></div>`;
   const g = reviews.connection(req.user.id);
   if (!g) return html`<div class="card"><h2>Track Google reviews automatically</h2>
     <p>Connect the Google account that manages your Google Business Profile. We'll check your review count and rating once a day, so your growth chart updates by itself.</p>

@@ -250,6 +250,26 @@ globalThis.fetch = async (url, opts = {}) => {
   r = await cust.post('/app/reviews/tripadvisor', { link: '1234567' }, '/app/reviews');
   ok(r.headers.get('location').includes('already'), "same listing can't be added twice");
 
+  console.log('Design from the tag screen');
+  r = await cust.req(`/app/tags/${tags[0].id}`);
+  ok(r.text_.includes('Save design') && (r.text_.match(/name="theme"/g) || []).length === 5, 'customer tag screen shows theme picker for the page it opens');
+  r = await cust.post(`/app/pages/${pageId}/style`, { theme: 'warm', accent: '#2E7D5B', ret: `/app/tags/${tags[0].id}` }, `/app/tags/${tags[0].id}`);
+  ok(r.headers.get('location').startsWith(`/app/tags/${tags[0].id}`) && JSON.parse(db.prepare('SELECT data FROM pages WHERE id=?').get(pageId).data).theme === 'warm', 'theme changed from the tag screen and returns there');
+  r = await cust.post(`/app/pages/${pageId}/style`, { theme: 'clean', ret: 'https://evil.example/' }, `/app/tags/${tags[0].id}`);
+  ok(r.headers.get('location').startsWith(`/app/pages/${pageId}`), 'unsafe return address ignored');
+  // URL tag -> branded page
+  db.prepare("UPDATE tags SET user_id=?, mode='url', target_url='https://g.page/r/abc/review', page_id=NULL WHERE id=?").run(custId, tags[1].id);
+  r = await cust.req(`/app/tags/${tags[1].id}`);
+  ok(r.text_.includes('Turn into a branded page'), 'web-address tag offers to become a branded page');
+  r = await cust.post(`/app/tags/${tags[1].id}/convert`, {}, `/app/tags/${tags[1].id}`);
+  const t1 = db.prepare('SELECT * FROM tags WHERE id=?').get(tags[1].id);
+  const newPg = db.prepare('SELECT * FROM pages WHERE id=?').get(t1.page_id);
+  ok(t1.mode === 'page' && newPg.template === 'reviews' && JSON.parse(newPg.data).google_url === 'https://g.page/r/abc/review', 'converted to a review page with the same Google link');
+  r = await admin.req(`/admin/tags/${tags[1].id}`);
+  ok(r.text_.includes('Save design'), 'admin tag screen shows the design panel too');
+  r = await admin.post(`/admin/customers/${custId}/pages/${newPg.id}/style`, { theme: 'midnight', accent: '#FF6B4A', ret: `/admin/tags/${tags[1].id}` }, `/admin/tags/${tags[1].id}`);
+  ok(JSON.parse(db.prepare('SELECT data FROM pages WHERE id=?').get(newPg.id).data).theme === 'midnight', 'admin changes the theme from the tag screen');
+
   console.log('Isolation');
   const other = new Client();
   await other.req('/signup', { method: 'POST', form: { name: 'Other', email: 'other@test.co.uk', password: 'another long password', terms: '1' } });
