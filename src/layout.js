@@ -81,6 +81,8 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--k);box-s
 code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13.5px}
 .copy{display:flex;gap:8px}.copy input{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
 .chart{width:100%;height:auto;display:block}
+.chart-sm{display:none}
+@media(max-width:600px){.chart-lg{display:none}.chart-sm{display:block}}
 .tiles{grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:18px}
 a.tile{display:block;text-decoration:none;color:inherit;transition:border-color .15s,box-shadow .15s}
 a.tile:hover{border-color:#C9C7B8}a.tile.on{border-color:var(--k);box-shadow:inset 0 0 0 1px var(--k)}
