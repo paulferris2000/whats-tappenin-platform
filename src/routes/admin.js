@@ -51,6 +51,9 @@ r.get('/', (req, res) => {
   res.send(adm(req, 'Overview', html`<div class="top"><div><h1>Master dashboard</h1><p class="sub">Everything across all customers.</p></div>
     <div class="row"><a class="btn ghost" href="/admin/tags/new">Create tags</a><a class="btn" href="/admin/customers/new">Add customer</a></div></div>
   ${Pd.bar(period, '/admin', firstAll)}
+  <div class="card row" style="justify-content:space-between;gap:12px"><div><h2>Monthly report email</h2><p class="hint" style="margin:4px 0 0">Customers get this on the 1st of each month. See what it looks like with sample numbers.</p></div>
+    <div class="row"><a class="btn sm ghost" href="/admin/report-sample" target="_blank" rel="noopener">Preview</a>
+    <form method="post" action="/admin/report-sample">${csrfField(req)}<button class="btn sm">Email a sample to ${cfg.ENQUIRY_TO}</button></form></div></div>
   <div class="grid g4" style="margin-bottom:18px">
     <div class="stat"><div class="l">Live customers</div><div class="v">${num(groups.live)}</div><div class="d flat">+${num(newCustomers)} new sign-ups this month</div></div>
     <div class="stat"><div class="l">Total taps · ${period.label}</div><div class="v">${num(s.taps)}</div><div class="d ${tc.cls}">${tc.text}</div></div>
@@ -613,6 +616,20 @@ r.post('/tags/:id', (req, res) => {
 });
 
 // ---------- audit ----------
+r.post('/report-sample', async (req, res) => {
+  const mail = require('../mail');
+  if (!mail.enabled()) return back(res, '/admin', "Email sending isn't switched on.", 'err');
+  const to = req.body.to === 'me' ? req.user.email : cfg.ENQUIRY_TO;
+  const r = require('../report').sample();
+  const ok = await mail.send(to, r.subject, r.text, { html: r.html });
+  audit(req.user.id, 'report_sample_sent', 'user', req.user.id, to);
+  back(res, '/admin', ok ? `Sample monthly report sent to ${to}.` : 'Sending failed. Check the email settings.', ok ? 'ok' : 'err');
+});
+r.get('/report-sample', (req, res) => {
+  res.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'");
+  res.send(require('../report').sample().html);
+});
+
 // ---------- website enquiries ----------
 const ENQ_STATUS = { new: ['New', 'b-warn'], contacted: ['Contacted', 'b-mute'], won: ['Became a customer', 'b-ok'], closed: ['Closed', 'b-mute'] };
 r.get('/enquiries', (req, res) => {

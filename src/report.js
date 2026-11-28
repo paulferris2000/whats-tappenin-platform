@@ -54,8 +54,8 @@ function data(user, period) {
   return { weeks, taps, tapsPrev, clicks, reviewClicks, rate: taps ? Math.round(reviewClicks / taps * 100) : 0, best, quiet, google };
 }
 
-function build(user, period = lastMonth()) {
-  const d = data(user, period);
+function build(user, period = lastMonth(), override = null) {
+  const d = override || data(user, period);
   const biz = user.business_name || user.name || 'your business';
   const change = d.tapsPrev ? Math.round((d.taps - d.tapsPrev) / d.tapsPrev * 100) : null;
   const changeTxt = change === null ? '' : change > 0 ? `up ${change}% on the month before` : change < 0 ? `down ${-change}% on the month before` : 'the same as the month before';
@@ -126,4 +126,20 @@ function startScheduler() {
   setTimeout(() => sendDue().catch(e => console.error('report', e)), 60e3);
   setInterval(() => sendDue().catch(e => console.error('report', e)), 36e5).unref();
 }
-module.exports = { lastMonth, build, send, sendDue, startScheduler };
+// Made-up numbers for a sample email that shows what the report looks like.
+function sample(period = lastMonth()) {
+  const user = { business_name: 'Harbour Kitchen (sample)', name: 'Sample', email: '' };
+  const weeks = [[96, 34], [118, 45], [131, 52], [164, 66], [61, 24]];
+  const P = require('./period'); const s = P.ukParts(period.start + 12 * 36e5);
+  const mon = new Date(period.start + 12 * 36e5).toLocaleDateString('en-GB', { month: 'short', timeZone: TZ });
+  const daysIn = Math.round((period.end - period.start) / 864e5);
+  const w = weeks.map(([t, c], i) => ({ label: `${1 + i * 7}–${Math.min(daysIn, 7 + i * 7)} ${mon}`, taps: t, clicks: c })).filter((x, i) => 1 + i * 7 <= daysIn);
+  const taps = w.reduce((a, x) => a + x.taps, 0), reviewClicks = w.reduce((a, x) => a + x.clicks, 0);
+  const d = { weeks: w, taps, tapsPrev: 452, clicks: [{ target: 'google', c: Math.round(reviewClicks * 0.7) }, { target: 'tripadvisor', c: reviewClicks - Math.round(reviewClicks * 0.7) }],
+    reviewClicks, rate: Math.round(reviewClicks / taps * 100), best: [{ label: 'Front counter', c: 142 }, { label: 'Table 4', c: 97 }, { label: 'Window seat', c: 81 }],
+    quiet: [{ label: 'Takeaway bag sticker' }], google: [] };
+  void s;
+  const r = build(user, period, d);
+  return { ...r, subject: '[Sample] ' + r.subject };
+}
+module.exports = { sample, lastMonth, build, send, sendDue, startScheduler };

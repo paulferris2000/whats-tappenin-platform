@@ -541,6 +541,21 @@ globalThis.fetch = async (url, opts = {}) => {
     const oct = P.fromQuery({ m: '2026-10' }); ok(P.series([], oct).length === 31, 'October has 31 days despite the clock change');
   }
 
+  console.log('Sample report');
+  {
+    const R = require('../src/report'); const smp = R.sample();
+    ok(smp.subject.startsWith('[Sample]') && smp.html.includes('Week by week') && smp.html.includes('Front counter'), 'sample report builds');
+    let x = await admin.req('/admin/report-sample');
+    ok(x.status === 200 && x.text_.includes('Week by week'), 'admin can preview the sample');
+    const mail = require('../src/mail'); const orig = { e: mail.enabled, s: mail.send }; const sent = [];
+    mail.enabled = () => true; mail.send = async (to, subj) => { sent.push([to, subj]); return true; };
+    x = await admin.post('/admin/report-sample', {}, '/admin');
+    mail.enabled = orig.e; mail.send = orig.s;
+    ok(sent.length === 1 && sent[0][0] === 'info@whatstappenin.com' && sent[0][1].startsWith('[Sample]'), 'sample emailed to info@');
+    x = await cust.post('/admin/report-sample', {}, '/app');
+    ok(sent.length === 1, 'customers cannot send samples');
+  }
+
   console.log('Guides');
   {
     let g = await cust.req('/app/guides');
