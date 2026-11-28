@@ -297,6 +297,18 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(r.text_.includes('Suggested from your logo'), 'theme picker offers suggestions once a logo exists');
   }
 
+  console.log('Tag search when assigning');
+  r = await admin.post('/admin/tags/generate', { count: 2, product: 'Table tag', batch: 'PICK' }, '/admin/tags');
+  const pick = db.prepare("SELECT code FROM tags WHERE batch='PICK'").all().map(x => x.code);
+  r = await admin.req(`/admin/customers/${custId}`);
+  ok(r.text_.includes('data-filter') && r.text_.includes(`value="${pick[0]}"`), 'assign card has a searchable list of unassigned tags');
+  const tk = /name="_csrf" value="([^"]+)"/.exec(r.text_)[1];
+  const body = new URLSearchParams([['_csrf', tk], ['tag_codes', pick[0]], ['tag_codes', pick[1]], ['tags', '']]);
+  r = await fetch(base + `/admin/customers/${custId}/assign`, { method: 'POST', headers: { cookie: admin.cookie, 'content-type': 'application/x-www-form-urlencoded' }, body: body.toString(), redirect: 'manual' });
+  ok(db.prepare("SELECT COUNT(*) n FROM tags WHERE batch='PICK' AND user_id=?").get(custId).n === 2, 'ticked tags are assigned to the customer');
+  r = await admin.post(`/admin/customers/${custId}/link`, { kind: 'invite' }, `/admin/customers/${custId}`);
+  ok(r.status === 200 && /\/invite\/[\w-]{20,}/.test(r.text_), 'admin can create a fresh invite link for a customer');
+
   console.log('Isolation');
   const other = new Client();
   await other.req('/signup', { method: 'POST', form: { name: 'Other', email: 'other@test.co.uk', password: 'another long password', terms: '1' } });

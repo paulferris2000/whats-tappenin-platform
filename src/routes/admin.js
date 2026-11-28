@@ -92,12 +92,22 @@ r.get('/customers/new', (req, res) => res.send(adm(req, 'Add customer', html`<di
     <div class="f"><label for="b">Business name</label><input id="b" name="business_name"></div>
     <div class="f"><label for="e">Email</label><input id="e" type="email" name="email" required></div>
     <div class="f"><label for="p">Phone <span class="hint">optional</span></label><input id="p" type="tel" name="phone"></div>
-    <div class="f full"><label for="tg">Assign tags <span class="hint">optional: tag codes separated by spaces or commas</span></label><input id="tg" name="tags" placeholder="7K3QX9B, 9PQ2M4D"></div>
+    <div class="f full"><span class="lbl" style="font-weight:700;font-size:14px;display:block;margin-bottom:6px">Assign tags <span class="hint">optional: search and tick, or type codes below</span></span>${tagPicker()}
+      <input id="tg" name="tags" placeholder="…or type codes, e.g. 7K3QX9B, 9PQ2M4D" style="margin-top:8px" aria-label="Tag codes"></div>
     <label class="check f full"><input type="checkbox" name="billing_exempt" value="1"><span>Billed manually / free (tags work without a Stripe subscription)</span></label>
   </div><button class="btn">Create and get invite link</button></form></div>`)));
 
-function assignCodes(userId, text, actorId) {
-  const codes = String(text || '').toUpperCase().split(/[\s,;]+/).map(c => c.replace(/[^0-9A-Z]/g, '')).filter(Boolean).slice(0, 500);
+// Searchable list of unassigned tags (ticked ones are submitted as tag_codes).
+function tagPicker() {
+  const free = db.prepare('SELECT code, product, batch, created_at FROM tags WHERE user_id IS NULL ORDER BY id DESC LIMIT 500').all();
+  if (!free.length) return html`<p class="hint">No unassigned tags in stock. <a href="/admin/tags">Generate some</a>.</p>`;
+  return html`<div class="picker"><input type="search" data-filter placeholder="Search ${free.length} unassigned tags by code, product or batch" aria-label="Search unassigned tags">
+    <div class="pick-list">${free.map(t => html`<label class="check pick" data-filter-item="${(t.code + ' ' + t.product + ' ' + t.batch).toLowerCase()}"><input type="checkbox" name="tag_codes" value="${t.code}"><span><b class="mono">${t.code}</b> <span class="hint">${t.product}${t.batch ? ' · ' + t.batch : ''}</span></span></label>`)}
+    <p class="hint pick-none" hidden>No tags match that search.</p></div></div>`;
+}
+
+function assignCodes(userId, text, actorId, picked = []) {
+  const codes = [].concat(picked || []).concat(String(text || '').split(/[\s,;]+/)).join(' ').toUpperCase().split(/[\s,;]+/).map(c => c.replace(/[^0-9A-Z]/g, '')).filter(Boolean).slice(0, 500);
   let ok = 0; const bad = [];
   for (const c of codes) {
     const t = db.prepare('SELECT * FROM tags WHERE code=?').get(c);
@@ -116,7 +126,7 @@ r.post('/customers/new', async (req, res) => {
     .run(email, A.clip(b.name, 120), A.clip(b.business_name, 120), A.clip(b.phone, 40), b.billing_exempt ? 1 : 0, Date.now());
   const id = info.lastInsertRowid;
   audit(req.user.id, 'customer_created', 'user', id, email);
-  const { ok, bad } = assignCodes(id, b.tags, req.user.id);
+  const { ok, bad } = assignCodes(id, b.tags, req.user.id, b.tag_codes);
   const t = A.createToken(id, 'invite', 24 * 7);
   const link = `${cfg.BASE_URL}/invite/${t}`;
   const sent = await mail.send(email, `Your ${cfg.BRAND} account`, `Hi ${A.clip(b.name)},\n\nYour ${cfg.BRAND} account is ready. Set your password here (link valid for 7 days):\n${link}\n\nThen you can manage your tags at ${cfg.BASE_URL}/app`);
@@ -170,7 +180,8 @@ r.get('/customers/:id', async (req, res) => {
         <td>${t.mode === 'page' ? (t.page_name ? html`Page: ${t.page_name}` : html`<span class="hint">No page</span>`) : (t.target_url ? html`<span class="hint">${t.target_url.replace(/^https?:\/\//, '').slice(0, 36)}</span>` : html`<span class="hint">Not set</span>`)}</td>
         <td class="n"><a class="btn sm ghost" href="/admin/tags/${t.id}">Manage</a></td></tr>`)}</tbody></table>` : html`<p class="hint">No tags assigned yet.</p>`; })()}</div>
     <div class="card"><h2>Assign tags</h2><form method="post" action="/admin/customers/${u.id}/assign">${csrfField(req)}
-      <div class="f"><label for="tg">Tag codes <span class="hint">separated by spaces or commas</span></label><textarea id="tg" name="tags" placeholder="7K3QX9B 9PQ2M4D"></textarea></div><button class="btn sm">Assign</button></form></div>
+      ${tagPicker()}
+      <div class="f" style="margin-top:10px"><label for="tg">…or type tag codes <span class="hint">separated by spaces or commas</span></label><input id="tg" name="tags" placeholder="7K3QX9B 9PQ2M4D"></div><button class="btn sm">Assign selected</button></form></div>
     <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:12px"><h2>Their pages</h2><a class="btn sm" href="/admin/customers/${u.id}/pages/new">Create page</a></div>
       ${pagesList.length ? html`<table><tbody>${pagesList.map(p => html`<tr><td><b>${p.name}</b><br><span class="hint">${P.TEMPLATES[p.template].name} · updated ${fmtDate(p.updated_at)}</span></td>
         <td class="n"><a class="btn sm ghost" href="/p/${p.public_id}" target="_blank" rel="noopener">View</a> <a class="btn sm" href="/admin/customers/${u.id}/pages/${p.id}">Edit</a></td></tr>`)}</tbody></table>`
@@ -208,7 +219,7 @@ r.post('/customers/:id/details', (req, res) => {
 });
 r.post('/customers/:id/assign', (req, res) => {
   const u = getCustomer(req); if (!u) return res.status(404).send('Not found');
-  const { ok, bad } = assignCodes(u.id, req.body.tags, req.user.id);
+  const { ok, bad } = assignCodes(u.id, req.body.tags, req.user.id, req.body.tag_codes);
   back(res, `/admin/customers/${u.id}`, `${ok} tag(s) assigned.${bad.length ? ' Not assigned: ' + bad.join(', ') : ''}`, bad.length && !ok ? 'err' : 'ok');
 });
 r.post('/customers/:id/link', async (req, res) => {

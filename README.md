@@ -41,7 +41,7 @@ You need Node.js 22.9 or newer from nodejs.org.
 
 ```bash
 npm install
-npm test                                        # 94 automated checks
+npm test                                        # 97 automated checks
 DATA_DIR=./demo-data npm run seed-demo          # SAMPLE data, never on your live database
 DATA_DIR=./demo-data npm start
 ```

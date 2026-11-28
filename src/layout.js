@@ -57,6 +57,9 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--k);box-s
 .fgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px}
 .full{grid-column:1/-1}
 .check{display:flex;gap:10px;align-items:flex-start;font-weight:500}
+.picker input[type=search]{margin-bottom:8px}
+.pick-list{max-height:240px;overflow-y:auto;border:1px solid var(--line);border-radius:10px;padding:6px 10px;background:#FCFCF8}
+.pick{padding:7px 0;border-bottom:1px solid var(--line);margin:0}.pick:last-of-type{border-bottom:0}
 .suggest{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 14px;border-radius:12px;background:#FFFBD6;border:1px solid #EEE7A8;margin-bottom:14px}
 .suggest .sws{display:inline-flex;gap:6px}.sw-dot{width:26px;height:26px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.15);display:inline-block}
 .logo-preview .sw-dot{width:16px;height:16px;vertical-align:middle;margin-left:3px}
@@ -130,6 +133,7 @@ const lightLogo=tot>0&&light/tot>.5;
 let theme='classic';if(lightLogo)theme='midnight';else if(a&&a.s>.5&&lum>90)theme='bold';else if(a&&lum<90)theme='clean';
 if(!a&&lightLogo)return{colors:['#FFFFFF'],accent:'#FFFFFF',theme:'midnight',light:true};
 return{colors:out.map(hx),accent:a?hx(a):null,theme,light:lightLogo}}catch(e){return null}}
+document.querySelectorAll('[data-filter]').forEach(inp=>{const box=inp.closest('.picker');inp.addEventListener('input',()=>{const q=inp.value.trim().toLowerCase();let n=0;box.querySelectorAll('[data-filter-item]').forEach(el=>{const show=!q||el.dataset.filterItem.includes(q);el.hidden=!show;if(show)n++});const none=box.querySelector('.pick-none');if(none)none.hidden=n>0;});inp.addEventListener('keydown',e=>{if(e.key==='Enter')e.preventDefault()});});
 var WT_THEME_NAMES={classic:'Classic',midnight:'Midnight',clean:'Clean',warm:'Warm',bold:'Bold'};
 function wtDots(cols){return cols.map(c=>'<span class="sw-dot" style="background:'+c+'"></span>').join('')}
 document.querySelectorAll('.suggest[data-logo]').forEach(box=>{const img=new Image();img.onload=()=>{const p=wtPalette(img);if(!p||!p.accent)return;
