@@ -1,14 +1,14 @@
 // End-to-end test: node test/smoke.js   (uses a throwaway database)
 const os = require('os'), fs = require('fs'), path = require('path'), assert = require('assert');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wt-'));
-Object.assign(process.env, { DATA_DIR: dir, PORT: '0', STRIPE_SECRET_KEY: 'sk_test_dummy', STRIPE_WEBHOOK_SECRET: 'whsec_test', STRIPE_PRICES: 'Monthly:price_m,Yearly:price_y', GRACE_DAYS: '7', GOOGLE_CLIENT_ID: 'gid', GOOGLE_CLIENT_SECRET: 'gsecret', APP_SECRET: 'test-secret-1234567890' });
+Object.assign(process.env, { DATA_DIR: dir, PORT: '0', STRIPE_SECRET_KEY: 'sk_test_dummy', STRIPE_WEBHOOK_SECRET: 'whsec_test', STRIPE_PRICES: 'Monthly:price_m,Yearly:price_y', GRACE_DAYS: '7', GOOGLE_CLIENT_ID: 'gid', GOOGLE_CLIENT_SECRET: 'gsecret', APP_SECRET: 'test-secret-1234567890', TRIPADVISOR_API_KEY: 'ta-key' });
 
 // Simulate Google's servers. Everything else goes to the real local server.
 const realFetch = globalThis.fetch;
 const google = { calls: [], reviews: 212, revoked: false, failRefresh: false };
 globalThis.fetch = async (url, opts = {}) => {
   const u = String(url);
-  if (!/googleapis\.com|accounts\.google\.com/.test(u)) return realFetch(url, opts);
+  if (!/googleapis\.com|accounts\.google\.com|tripadvisor\.com/.test(u)) return realFetch(url, opts);
   google.calls.push(u);
   const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
   if (u.startsWith('https://oauth2.googleapis.com/token')) {
@@ -16,6 +16,9 @@ globalThis.fetch = async (url, opts = {}) => {
     if (b.get('grant_type') === 'authorization_code') return b.get('code') === 'good' ? json({ access_token: 'at1', refresh_token: 'rt-secret-value' }) : json({ error: 'invalid_grant' }, 400);
     if (google.failRefresh) return json({ error: 'invalid_grant' }, 400);
     return b.get('refresh_token') === 'rt-secret-value' ? json({ access_token: 'at2' }) : json({ error: 'invalid_grant' }, 400);
+  }
+  if (u.startsWith('https://api.content.tripadvisor.com/api/v1/location/1234567/details')) {
+    return u.includes('key=ta-key') ? json({ name: 'The Corner Café', rating: '4.5', num_reviews: '117', web_url: 'https://www.tripadvisor.co.uk/Restaurant_Review-g1-d1234567-Reviews-x.html' }) : json({ error: { message: 'bad key' } }, 401);
   }
   if (u.startsWith('https://oauth2.googleapis.com/revoke')) { google.revoked = true; return json({}); }
   const auth = (opts.headers || {}).authorization;
@@ -146,10 +149,10 @@ globalThis.fetch = async (url, opts = {}) => {
   ok(r.text_.includes('Review us on Google'), 'admin reactivate → tag works again');
 
   console.log('Reviews & dashboards');
-  r = await cust.post('/app/reviews', { platform: 'google', label: 'Main', external_id: '', count: '120' }, '/app/reviews');
-  const srcId = db.prepare('SELECT id FROM review_sources WHERE user_id=?').get(custId).id;
-  db.prepare('UPDATE review_snapshots SET ts=? WHERE source_id=?').run(Date.now() - 35 * 864e5, srcId);
-  await cust.post(`/app/reviews/${srcId}/manual`, { count: '134', rating: '4.7' }, '/app/reviews');
+  // review history (as written by the automatic Google sync)
+  const srcId = db.prepare("INSERT INTO review_sources (user_id, platform, external_id, label) VALUES (?, 'google', '', 'Main')").run(custId).lastInsertRowid;
+  db.prepare('INSERT INTO review_snapshots (source_id, ts, count) VALUES (?,?,?)').run(srcId, Date.now() - 35 * 864e5, 120);
+  db.prepare('INSERT INTO review_snapshots (source_id, ts, rating, count) VALUES (?,?,?,?)').run(srcId, Date.now(), 4.7, 134);
   r = await cust.req('/app');
   ok(r.status === 200 && r.text_.includes('+14') && r.text_.includes('Table 4'), 'customer dashboard shows +14 new reviews and per-tag taps');
   for (const p of ['/app/tags', '/app/pages', `/app/pages/${pageId}`, '/app/reviews', '/app/billing', '/app/account', `/p/${pid}`]) {
@@ -232,6 +235,20 @@ globalThis.fetch = async (url, opts = {}) => {
   ok(r.text_.includes('--bg:#F7F6EF') && !r.text_.includes('</style><script>'), 'unknown theme or colour falls back safely');
   r = await cust.req(`/app/pages/${pageId}`);
   ok((r.text_.match(/name="theme"/g) || []).length === 5, 'editor offers 5 themes');
+
+  console.log('Tripadvisor live stats');
+  r = await cust.post('/app/reviews/tripadvisor', { link: 'https://www.tripadvisor.co.uk/something-else' }, '/app/reviews');
+  ok(r.headers.get('location').includes('err='), 'non-Tripadvisor link rejected');
+  r = await cust.post('/app/reviews/tripadvisor', { link: 'https://www.tripadvisor.co.uk/Restaurant_Review-g186470-d1234567-Reviews-The_Corner_Cafe-Belfast.html' }, '/app/reviews');
+  const taSrc = db.prepare("SELECT * FROM review_sources WHERE user_id=? AND platform='tripadvisor'").get(custId);
+  ok(taSrc && taSrc.external_id === '1234567', 'Tripadvisor listing ID taken from the pasted link');
+  r = await cust.req('/app');
+  ok(r.text_.includes('117 reviews') && r.text_.includes('Live from Tripadvisor'), 'dashboard shows live Tripadvisor rating and count');
+  ok(db.prepare('SELECT COUNT(*) n FROM review_snapshots WHERE source_id=?').get(taSrc.id).n === 0, 'Tripadvisor numbers are never stored');
+  r = await cust.req('/app/reviews');
+  ok(!r.text_.includes('Add reading') && !r.text_.includes('Total reviews'), 'no manual review entry anywhere');
+  r = await cust.post('/app/reviews/tripadvisor', { link: '1234567' }, '/app/reviews');
+  ok(r.headers.get('location').includes('already'), "same listing can't be added twice");
 
   console.log('Isolation');
   const other = new Client();

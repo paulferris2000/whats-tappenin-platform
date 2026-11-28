@@ -128,7 +128,7 @@ r.post('/customers/new', async (req, res) => {
 
 const getCustomer = req => db.prepare('SELECT * FROM users WHERE id=?').get(Number(req.params.id));
 
-r.get('/customers/:id', (req, res) => {
+r.get('/customers/:id', async (req, res) => {
   const u = getCustomer(req); if (!u) return res.status(404).send('Not found');
   const log = db.prepare("SELECT * FROM audit WHERE (target_type='user' AND target_id=?) OR actor_id=? ORDER BY ts DESC LIMIT 25").all(u.id, u.id);
   const pagesList = db.prepare('SELECT * FROM pages WHERE user_id=? ORDER BY updated_at DESC').all(u.id);
@@ -162,7 +162,7 @@ r.get('/customers/:id', (req, res) => {
   </div>
   ${a.ok ? '' : html`<div class="flash warn">This customer's tags currently show the "temporarily unavailable" page.</div>`}
   <h2 style="margin:10px 0 14px">Their dashboard</h2>
-  ${dashboardBody(u.id)}
+  ${await dashboardBody(u.id)}
   <div class="grid g2">
     <div class="card"><h2>Their tags</h2>${(() => { const tl = db.prepare('SELECT t.*, p.name page_name FROM tags t LEFT JOIN pages p ON p.id=t.page_id WHERE t.user_id=? ORDER BY t.id').all(u.id);
       return tl.length ? html`<table><tbody>${tl.map(t => html`<tr><td><b>${t.label || 'Untitled tag'}</b><br><span class="mono hint">${t.code}</span></td>

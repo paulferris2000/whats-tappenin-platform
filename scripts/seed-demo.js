@@ -56,5 +56,5 @@ const src = (u, platform, label, start, perWeek, rating) => {
     .run(id, now - w * 7 * DAY, rating, Math.round(start + (12 - w) * perWeek * (1 + (12 - w) / 20)));
 };
 src(cafe, 'google', '', 212, 4, 4.6);
-src(cafe, 'tripadvisor', '', 88, 1.5, 4.5);
+db.prepare("INSERT INTO review_sources (user_id, platform, external_id, label) VALUES (?, 'tripadvisor', '1234567', '')").run(cafe);
 console.log('Sample data added. Sign in as admin@demo.test or cafe@demo.test with password: demo-password-123');

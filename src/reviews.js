@@ -144,4 +144,30 @@ function startScheduler() {
   setInterval(() => refreshDue().catch(() => {}), 36e5).unref();
 }
 
-module.exports = { available, startAuth, checkState, finishAuth, connection, listLocations, refresh, refreshDue, disconnect, startScheduler };
+// ---------- Tripadvisor: live numbers only ----------
+// Tripadvisor's Content API terms allow caching only the location ID, so ratings and counts are
+// fetched when a dashboard is viewed and never written to the database.
+const taAvailable = () => !!cfg.TRIPADVISOR_API_KEY;
+function parseTripadvisorId(input) {
+  const s = String(input || '').trim();
+  const m = /-d(\d{3,12})(?:-|\.|$)/.exec(s) || /^(\d{3,12})$/.exec(s);
+  return m ? m[1] : '';
+}
+async function tripadvisorLive(locationId) {
+  const url = `https://api.content.tripadvisor.com/api/v1/location/${encodeURIComponent(locationId)}/details?language=en&key=${encodeURIComponent(cfg.TRIPADVISOR_API_KEY)}`;
+  const res = await fetch(url, { headers: { accept: 'application/json', referer: cfg.BASE_URL }, signal: AbortSignal.timeout(6000) });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok || j.error) throw new Error((j.error && j.error.message) || `Tripadvisor returned ${res.status}`);
+  return { rating: j.rating ? Number(j.rating) : null, count: Number(j.num_reviews || 0), url: /^https:\/\//.test(j.web_url || '') ? j.web_url : '', name: j.name || '' };
+}
+// Adds .live / .liveError to Tripadvisor sources (in parallel, short timeout).
+async function withLive(sources) {
+  await Promise.all(sources.map(async s => {
+    if (s.platform !== 'tripadvisor' || !s.external_id) return;
+    if (!taAvailable()) { s.liveError = 'off'; return; }
+    try { s.live = await tripadvisorLive(s.external_id); } catch (e) { s.liveError = e.message; }
+  }));
+  return sources;
+}
+
+module.exports = { taAvailable, parseTripadvisorId, withLive, available, startAuth, checkState, finishAuth, connection, listLocations, refresh, refreshDue, disconnect, startScheduler };

@@ -6,7 +6,7 @@ This app hosts the links written onto your NFC products. It has three parts:
 - **Customer portal** (`/app`). Businesses sign in to:
   - point each tag at a web address or a hosted page
   - build pages: a review page, a business card, a guest guide or a links page
-  - see their dashboard: taps, review button clicks, review growth on Google (automatic) and Tripadvisor (typed in), and which phones were used
+  - see their dashboard: taps, review button clicks, Google review growth and live Tripadvisor ratings (all automatic), and which phones were used
   - manage billing
 - **Admin portal** (`/admin`). This is your master dashboard, covering all customers. From it you can:
   - generate tag batches and export them to CSV
@@ -41,7 +41,7 @@ You need Node.js 22.9 or newer from nodejs.org.
 
 ```bash
 npm install
-npm test                                        # 64 automated checks
+npm test                                        # 81 automated checks
 DATA_DIR=./demo-data npm run seed-demo          # SAMPLE data, never on your live database
 DATA_DIR=./demo-data npm start
 ```
@@ -110,7 +110,11 @@ Set `SMTP_URL` and `MAIL_FROM`, using a provider such as Postmark, Brevo or your
 
 Business owners click **Connect Google** in their portal and sign in with the Google account that manages their Business Profile. The platform then reads their review count and average rating once a day from Google's Business Profile API, so their growth chart updates by itself. It only reads: it never posts, replies or changes anything. Owners can disconnect at any time.
 
-Tripadvisor counts are entered by hand. Tripadvisor's API terms don't allow storing review counts, so automatic tracking isn't offered. Taps on "Review us on Google/Tripadvisor" are always counted automatically.
+**Tripadvisor:** owners paste their Tripadvisor listing link once. Their rating and review count are then fetched live every time a dashboard is viewed, and are never stored, because Tripadvisor's API terms only allow storing the listing ID. That means there's no Tripadvisor history chart. To switch this on, sign up for the Tripadvisor Content API (tripadvisor.com/developers), restrict the key to your domain and set `TRIPADVISOR_API_KEY`. Tripadvisor bills API calls against a daily budget you set.
+
+**Airbnb and Booking.com:** neither offers an API that a platform like this can join today. Airbnb isn't accepting new API partners, and Booking.com's review API is only for approved connectivity partners. So their review counts can't be pulled in automatically.
+
+Owners never type in review numbers. Taps on "Review us on Google/Tripadvisor" are always counted automatically.
 
 Set this up once, for the whole platform:
 

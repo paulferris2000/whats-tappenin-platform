@@ -34,20 +34,33 @@ function accessBanner(u) {
 }
 
 // ---------- dashboard (also reused by admin for a single customer) ----------
-function dashboardBody(userId) {
+function reviewSummary(x, { chart = true } = {}) {
+  const title = html`<b>${PLATFORM[x.platform]}${x.label ? ' · ' + x.label : ''}</b>`;
+  if (x.platform === 'tripadvisor') {
+    if (x.live) return html`<div style="margin-bottom:14px"><div class="row" style="justify-content:space-between">${title}<span>${num(x.live.count)} reviews${x.live.rating ? html` · ★ ${x.live.rating.toFixed(1)}` : ''}</span></div>
+      <p class="hint" style="margin:4px 0 0">Live from Tripadvisor${x.live.url ? html` · <a href="${x.live.url}" target="_blank" rel="noopener">View listing</a>` : ''}</p></div>`;
+    return html`<div style="margin-bottom:14px"><div class="row" style="justify-content:space-between">${title}<span class="hint">${x.liveError === 'off' ? 'Live stats switching on soon' : x.external_id ? "Couldn't reach Tripadvisor just now" : 'Not connected'}</span></div></div>`;
+  }
+  return html`<div style="margin-bottom:14px"><div class="row" style="justify-content:space-between">${title}
+    <span>${x.latest ? html`${num(x.latest.count)} reviews${x.latest.rating ? html` · ★ ${Number(x.latest.rating).toFixed(1)}` : ''} <span class="${x.gained > 0 ? 'up' : 'flat'}" style="font-weight:700">${x.gained > 0 ? `+${x.gained}` : ''}</span>` : html`<span class="hint">Waiting for the first update</span>`}</span></div>
+    ${chart ? lineChart(x.points) : ''}</div>`;
+}
+
+async function dashboardBody(userId) {
   const s = stats.summary(userId);
   const tags = stats.tagTable(userId);
-  const srcs = stats.reviewSources(userId);
+  const srcs = await reviews.withLive(stats.reviewSources(userId));
   const tc = change(s.taps, s.tapsPrev), rc = change(s.reviewClicks, s.reviewClicksPrev);
-  const gained = srcs.reduce((a, x) => a + (x.gained || 0), 0);
-  const totalReviews = srcs.reduce((a, x) => a + (x.latest ? x.latest.count : 0), 0);
+  const gained = srcs.reduce((a, x) => a + (x.platform === 'google' ? (x.gained || 0) : 0), 0);
+  const totalReviews = srcs.reduce((a, x) => a + (x.live ? x.live.count : x.platform === 'google' && x.latest ? x.latest.count : 0), 0);
+  const hasData = srcs.some(x => x.live || (x.platform === 'google' && x.latest));
   const conv = s.taps ? Math.round((s.reviewClicks / s.taps) * 100) : 0;
   const devTotal = s.devices.reduce((a, d) => a + d.n, 0) || 1;
   return html`
   <div class="grid g4" style="margin-bottom:18px">
     <div class="stat"><div class="l">Taps · last 30 days</div><div class="v">${num(s.taps)}</div><div class="d ${tc.cls}">${tc.text}</div></div>
     <div class="stat"><div class="l">Review button clicks · 30 days</div><div class="v">${num(s.reviewClicks)}</div><div class="d ${rc.cls}">${rc.text}</div></div>
-    <div class="stat"><div class="l">New reviews · 30 days</div><div class="v">${srcs.some(x => x.latest) ? (gained > 0 ? '+' : '') + num(gained) : '–'}</div><div class="d flat">${srcs.some(x => x.latest) ? `${num(totalReviews)} reviews in total` : html`<a href="/app/reviews">Track your Google reviews</a>`}</div></div>
+    <div class="stat"><div class="l">New reviews · 30 days</div><div class="v">${srcs.some(x => x.platform === 'google' && x.latest) ? (gained > 0 ? '+' : '') + num(gained) : '–'}</div><div class="d flat">${hasData ? `${num(totalReviews)} reviews in total` : html`<a href="/app/reviews">Connect your reviews</a>`}</div></div>
     <div class="stat"><div class="l">Tap to review rate</div><div class="v">${s.taps ? conv + '%' : '–'}</div><div class="d flat">of taps led to a review click</div></div>
   </div>
   <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h2>Daily activity</h2>
@@ -56,9 +69,7 @@ function dashboardBody(userId) {
   </div>
   <div class="grid g2">
     <div class="card"><h2>Reviews</h2>
-      ${srcs.length ? srcs.map(x => html`<div style="margin-bottom:14px"><div class="row" style="justify-content:space-between"><b>${PLATFORM[x.platform]}${x.label ? ' · ' + x.label : ''}</b>
-        <span>${x.latest ? html`${num(x.latest.count)} reviews${x.latest.rating ? html` · ★ ${x.latest.rating.toFixed(1)}` : ''} <span class="${x.gained > 0 ? 'up' : 'flat'}" style="font-weight:700">${x.gained > 0 ? `+${x.gained}` : ''}</span>` : html`<span class="hint">No data yet</span>`}</span></div>
-        ${lineChart(x.points)}</div>`) : html`<p class="hint">See how your review count grows. <a href="/app/reviews">Add your Google or Tripadvisor listing</a>.</p>`}
+      ${srcs.length ? srcs.map(x => reviewSummary(x)) : html`<p class="hint">Your Google and Tripadvisor ratings appear here automatically. <a href="/app/reviews">Connect them</a>.</p>`}
       ${s.byPlatform.length ? html`<p class="hint">Review clicks this month: ${s.byPlatform.map(b => `${PLATFORM[b.target] || b.target} ${num(b.n)}`).join(' · ')}</p>` : ''}
     </div>
     <div class="card"><h2>Phones used</h2>
@@ -76,12 +87,12 @@ function dashboardBody(userId) {
   </div>`;
 }
 
-r.get('/', (req, res) => {
+r.get('/', async (req, res) => {
   const u = req.user;
   res.send(page(req, 'Dashboard', html`
     <div class="top"><div><h1>Hello${u.name ? ', ' + u.name.split(' ')[0] : ''}</h1><p class="sub">Here's how your tags performed over the last 30 days.</p></div>
       <a class="btn ghost" href="/app/claim">Activate a tag</a></div>
-    ${accessBanner(u)}${dashboardBody(u.id)}`));
+    ${accessBanner(u)}${await dashboardBody(u.id)}`));
 });
 
 // ---------- tags ----------
@@ -275,39 +286,39 @@ function googleCard(req) {
 }
 const isAuto = x => x.platform === 'google' && /^accounts\//.test(x.external_id);
 
-r.get('/reviews', (req, res) => {
-  const srcs = stats.reviewSources(req.user.id);
-  res.send(page(req, 'Reviews', html`<div class="top"><div><h1>Review growth</h1><p class="sub">See how many reviews you have on Google and Tripadvisor, and how fast it's growing.</p></div></div>
+r.get('/reviews', async (req, res) => {
+  const srcs = await reviews.withLive(stats.reviewSources(req.user.id));
+  const google = srcs.filter(x => x.platform === 'google'), ta = srcs.filter(x => x.platform === 'tripadvisor');
+  res.send(page(req, 'Reviews', html`<div class="top"><div><h1>Reviews</h1><p class="sub">Your Google and Tripadvisor ratings, updated automatically. Nothing to type in.</p></div></div>
   ${googleCard(req)}
-  ${srcs.map(x => html`<div class="card"><div class="row" style="justify-content:space-between"><h2>${PLATFORM[x.platform]}${x.label ? ' · ' + x.label : ''}</h2>
-    <div class="row">${isAuto(x) ? html`<span class="badge b-ok">Automatic</span>` : html`<span class="badge b-mute">Manual</span>`}
+  ${google.map(x => html`<div class="card"><div class="row" style="justify-content:space-between"><h2>Google${x.label ? ' · ' + x.label : ''}</h2>
+    <div class="row">${isAuto(x) ? html`<span class="badge b-ok">Automatic</span>` : html`<span class="badge b-mute">Not connected</span>`}
     <form method="post" action="/app/reviews/${x.id}/delete" data-confirm="Stop tracking this listing and delete its history?">${csrfField(req)}<button class="btn sm ghost">Remove</button></form></div></div>
-    <p>${x.latest ? html`<b>${num(x.latest.count)}</b> reviews${x.latest.rating ? html` · rating <b>${Number(x.latest.rating).toFixed(1)}</b>` : ''} · ${x.gained >= 0 ? '+' : ''}${num(x.gained)} since ${fmtDate(x.since)} <span class="hint">(updated ${fmtDateTime(x.latest.ts)})</span>` : html`<span class="hint">No data yet.</span>`}</p>
+    <p>${x.latest ? html`<b>${num(x.latest.count)}</b> reviews${x.latest.rating ? html` · rating <b>${Number(x.latest.rating).toFixed(1)}</b>` : ''} · ${x.gained >= 0 ? '+' : ''}${num(x.gained)} since ${fmtDate(x.since)} <span class="hint">(updated ${fmtDateTime(x.latest.ts)})</span>` : html`<span class="hint">Waiting for the first update.</span>`}</p>
     ${x.last_error ? html`<div class="flash err">Couldn't update automatically: ${x.last_error}</div>` : ''}
     ${lineChart(x.points)}
-    <div class="row" style="margin-top:10px">
-      ${isAuto(x) ? html`<form method="post" action="/app/reviews/${x.id}/refresh">${csrfField(req)}<button class="btn sm">Check now</button></form>`
-        : html`<form method="post" action="/app/reviews/${x.id}/manual" class="row">${csrfField(req)}<input type="number" name="count" min="0" max="10000000" placeholder="Total reviews" required style="width:150px" aria-label="Total reviews"><input type="text" name="rating" placeholder="Rating, e.g. 4.6" style="width:140px" aria-label="Rating"><button class="btn sm ghost">Add reading</button></form>`}
-    </div></div>`)}
-  <div class="card" style="max-width:720px"><h2>Track a listing manually</h2>
-    <p class="hint">For Tripadvisor (and Google, if you haven't connected it), type in your review count whenever you check. Each reading adds a point to your chart. Tripadvisor's rules don't allow us to collect its review counts automatically.</p>
-    <form method="post" action="/app/reviews">${csrfField(req)}<div class="fgrid">
-      <div class="f"><label for="pf">Platform</label><select id="pf" name="platform"><option value="tripadvisor">Tripadvisor</option><option value="google">Google</option></select></div>
-      <div class="f"><label for="lb">Label <span class="hint">optional</span></label><input id="lb" name="label" placeholder="e.g. Belfast branch" maxlength="60"></div>
-      <div class="f"><label for="ic">Current number of reviews</label><input id="ic" type="number" name="count" min="0"></div>
-      <div class="f"><label for="ir">Rating <span class="hint">optional</span></label><input id="ir" name="rating" placeholder="e.g. 4.5"></div>
-    </div><button class="btn">Start tracking</button></form>
-    <p class="hint" style="margin-top:12px">Whichever way you track, your dashboard also counts every tap on "Review us on Google" or "Review us on Tripadvisor" automatically.</p></div>`));
+    ${isAuto(x) ? html`<form method="post" action="/app/reviews/${x.id}/refresh" style="margin-top:10px">${csrfField(req)}<button class="btn sm">Check now</button></form>` : ''}</div>`)}
+  <div class="card"><h2>Tripadvisor</h2>
+    ${ta.map(x => html`<div style="padding:12px 0;border-bottom:1px solid var(--line)"><div class="row" style="justify-content:space-between">
+      <span>${x.live ? html`<b>${num(x.live.count)}</b> reviews${x.live.rating ? html` · rating <b>${x.live.rating.toFixed(1)}</b>` : ''}${x.live.name ? html` · ${x.live.name}` : ''}` : html`<span class="hint">${x.liveError === 'off' ? 'Saved. Live stats will appear here once Tripadvisor is switched on.' : "Couldn't reach Tripadvisor just now. Try again later."}</span>`}</span>
+      <form method="post" action="/app/reviews/${x.id}/delete" data-confirm="Remove this Tripadvisor listing?">${csrfField(req)}<button class="btn sm ghost">Remove</button></form></div>
+      ${x.live ? html`<p class="hint" style="margin:6px 0 0">Live from Tripadvisor${x.live.url ? html` · <a href="${x.live.url}" target="_blank" rel="noopener">View listing</a>` : ''}</p>` : ''}</div>`)}
+    <form method="post" action="/app/reviews/tripadvisor" style="margin-top:14px">${csrfField(req)}
+      <div class="f"><label for="ta">${ta.length ? 'Add another Tripadvisor listing' : 'Your Tripadvisor listing link'} <span class="hint">open your business on tripadvisor.co.uk and copy the address from your browser</span></label>
+      <input id="ta" name="link" placeholder="https://www.tripadvisor.co.uk/Restaurant_Review-g186470-d1234567-Reviews-….html" required></div>
+      <button class="btn">${ta.length ? 'Add listing' : 'Connect Tripadvisor'}</button></form>
+    <p class="hint" style="margin-top:12px">Your Tripadvisor rating and review count are fetched live each time you look. Tripadvisor's rules don't let us store them, so there's no history chart for Tripadvisor.</p></div>
+  <p class="hint">Every tap on "Review us on Google" or "Review us on Tripadvisor" is also counted on your dashboard.</p>`));
 });
 
-r.post('/reviews', (req, res) => {
-  const platform = ['google', 'tripadvisor'].includes(req.body.platform) ? req.body.platform : null;
-  if (!platform) return back(res, '/app/reviews', 'Choose a platform.', 'err');
+r.post('/reviews/tripadvisor', (req, res) => {
+  const id = reviews.parseTripadvisorId(req.body.link);
+  if (!id) return back(res, '/app/reviews', "That doesn't look like a Tripadvisor listing link. It should contain something like -d1234567-.", 'err');
+  if (db.prepare("SELECT 1 FROM review_sources WHERE user_id=? AND platform='tripadvisor' AND external_id=?").get(req.user.id, id)) return back(res, '/app/reviews', 'That listing is already connected.', 'err');
   if (db.prepare('SELECT COUNT(*) n FROM review_sources WHERE user_id=?').get(req.user.id).n >= 50) return back(res, '/app/reviews', 'Listing limit reached.', 'err');
-  const info = db.prepare("INSERT INTO review_sources (user_id, platform, external_id, label) VALUES (?,?,'',?)").run(req.user.id, platform, A.clip(req.body.label, 60));
-  const c = parseInt(req.body.count, 10), rt = parseFloat(req.body.rating);
-  if (Number.isFinite(c) && c >= 0) db.prepare('INSERT INTO review_snapshots (source_id, ts, rating, count, manual) VALUES (?,?,?,?,1)').run(info.lastInsertRowid, Date.now(), rt >= 0 && rt <= 5 ? rt : null, c);
-  back(res, '/app/reviews', 'Listing added.');
+  db.prepare("INSERT INTO review_sources (user_id, platform, external_id, label) VALUES (?, 'tripadvisor', ?, '')").run(req.user.id, id);
+  audit(req.user.id, 'tripadvisor_connected', 'user', req.user.id, id);
+  back(res, '/app/reviews', 'Tripadvisor connected.');
 });
 const ownSource = req => db.prepare('SELECT * FROM review_sources WHERE id=? AND user_id=?').get(Number(req.params.id), req.user.id);
 r.post('/reviews/:id/refresh', async (req, res) => {
@@ -315,13 +326,6 @@ r.post('/reviews/:id/refresh', async (req, res) => {
   if (A.limited('rv:' + s.id, 5, 60 * 60e3)) return back(res, '/app/reviews', 'Please wait a little before checking again.', 'err');
   const ok = await reviews.refresh(s);
   back(res, '/app/reviews', ok ? 'Updated from Google.' : "Couldn't update. See the message on the listing.", ok ? 'ok' : 'err');
-});
-r.post('/reviews/:id/manual', (req, res) => {
-  const s = ownSource(req); if (!s) return res.status(404).send('Not found');
-  const c = parseInt(req.body.count, 10), rt = parseFloat(req.body.rating);
-  if (!Number.isFinite(c) || c < 0) return back(res, '/app/reviews', 'Enter the total number of reviews.', 'err');
-  db.prepare('INSERT INTO review_snapshots (source_id, ts, rating, count, manual) VALUES (?,?,?,?,1)').run(s.id, Date.now(), rt >= 0 && rt <= 5 ? rt : null, c);
-  back(res, '/app/reviews', 'Reading saved.');
 });
 r.post('/reviews/:id/delete', (req, res) => {
   const s = ownSource(req); if (!s) return res.status(404).send('Not found');
@@ -414,4 +418,4 @@ r.post('/account/password', (req, res) => {
   back(res, '/app/account', 'Password updated.');
 });
 
-module.exports = { router: r, dashboardBody, accessBanner, tagUrl, upload, imageExt };
+module.exports = { router: r, dashboardBody, reviewSummary, accessBanner, tagUrl, upload, imageExt };
