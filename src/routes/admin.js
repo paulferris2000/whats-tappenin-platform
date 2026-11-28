@@ -87,9 +87,9 @@ r.get('/customers', (req, res) => {
   res.send(adm(req, 'Customers', html`<div class="top"><div><h1>Customers</h1><p class="sub">${rows.length} shown</p></div><a class="btn" href="/admin/customers/new">Add customer</a></div>
   <form class="row" style="margin-bottom:14px" method="get"><input type="search" name="q" value="${q}" placeholder="Search name, business or email" style="max-width:360px" aria-label="Search">${f ? html`<input type="hidden" name="f" value="${f}">` : ''}<button class="btn ghost">Search</button></form>
   <nav class="tabs">${tab('', 'All')}${tab('live', 'Live')}${tab('overdue', 'Overdue / unpaid')}${tab('frozen', 'Frozen')}${tab('waiting', 'Awaiting subscription')}${tab('cancelled', 'Cancelled')}</nav>
-  <div class="card">${rows.length ? html`<div class="scroll"><table><thead><tr><th>Customer</th><th>Status</th><th>Plan</th><th class="n">Tags</th><th class="n">Taps (30d)</th><th class="sm-hide">Joined</th></tr></thead><tbody>
+  <div class="card">${rows.length ? html`<div class="scroll"><table><thead><tr><th>Customer</th><th>Status</th><th>Plan</th><th class="n">Tags</th><th class="n">Taps (30d)</th><th>Can activate tags</th><th class="sm-hide">Joined</th></tr></thead><tbody>
   ${rows.map(u => html`<tr><td><a href="/admin/customers/${u.id}"><b>${u.business_name || u.name || '(no name)'}</b></a><br><span class="hint">${u.email}</span></td><td>${badge(u)}</td>
-    <td>${u.billing_exempt ? 'Billed manually' : u.plan_name || (u.subscription_status ? billing.SUB_LABEL[u.subscription_status] : '–')}</td><td class="n">${u.tags}</td><td class="n">${num(u.taps30)}</td><td>${fmtDate(u.created_at)}</td></tr>`)}
+    <td>${u.billing_exempt ? 'Billed manually' : u.plan_name || (u.subscription_status ? billing.SUB_LABEL[u.subscription_status] : '–')}</td><td class="n">${u.tags}</td><td class="n">${num(u.taps30)}</td><td>${require('../settings').canActivate(u) ? html`<span class="badge b-ok">Yes</span>` : html`<span class="badge b-mute">No</span>`}${u.self_activation == null ? html` <span class="hint">default</span>` : ''}</td><td>${fmtDate(u.created_at)}</td></tr>`)}
   </tbody></table></div>` : html`<div class="empty">No customers found.</div>`}</div>`));
 });
 
@@ -137,6 +137,14 @@ r.post('/customers/:id/report', async (req, res) => {
   back(res, `/admin/customers/${u.id}`, ok ? `Report sent to ${req.user.email}.` : 'Sending failed. Check the email settings.', ok ? 'ok' : 'err');
 });
 
+r.post('/customers/:id/activation', (req, res) => {
+  const u = getCustomer(req); if (!u) return res.status(404).send('Not found');
+  const v = req.body.self_activation === '1' ? 1 : req.body.self_activation === '0' ? 0 : null;
+  db.prepare('UPDATE users SET self_activation=? WHERE id=?').run(v, u.id);
+  audit(req.user.id, 'customer_activation', 'user', u.id, v === null ? 'default' : String(v));
+  back(res, `/admin/customers/${u.id}`, v === null ? 'This customer now follows the default.' : v ? 'This customer can activate tags themselves.' : 'Only you can assign tags for this customer.');
+});
+
 r.post('/customers/:id/details', (req, res) => {
   const u = getCustomer(req); if (!u) return res.status(404).send('Not found');
   const bn = A.clip(req.body.business_name, 120);
@@ -175,6 +183,13 @@ r.get('/customers/:id', async (req, res) => {
   res.send(adm(req, u.business_name || u.name, html`
   <div class="top"><div><h1>${u.business_name || u.name || u.email}</h1><p class="sub">${u.name} · ${u.email}${u.phone ? ' · ' + u.phone : ''} · joined ${fmtDate(u.created_at)}</p></div>${badge(u)}</div>
   ${!(u.business_name || '').trim() ? html`<div class="flash warn">This customer has no business name yet, so they show as "${u.name || u.email}" in lists. Add one below.</div>` : ''}
+  <div class="card"><form method="post" action="/admin/customers/${u.id}/activation" class="row" style="justify-content:space-between;gap:12px">${csrfField(req)}
+    <div><h2>Tag activation</h2><p class="hint" style="margin:4px 0 0">Can this customer link new tags to their account themselves, using the codes on the card?</p></div>
+    <div class="row"><select name="self_activation" aria-label="Tag activation for this customer">
+      <option value="" ${u.self_activation == null ? 'selected' : ''}>Use the default (${require('../settings').selfActivation() ? 'allowed' : 'not allowed'})</option>
+      <option value="1" ${u.self_activation === 1 ? 'selected' : ''}>Allowed</option>
+      <option value="0" ${u.self_activation === 0 ? 'selected' : ''}>Not allowed: I assign their tags</option></select>
+    <button class="btn sm">Save</button></div></form></div>
   <div class="row" style="margin-bottom:14px"><a class="btn sm ghost" href="/admin/customers/${u.id}/report" target="_blank" rel="noopener">Preview monthly report</a>
     <form method="post" action="/admin/customers/${u.id}/report">${csrfField(req)}<button class="btn sm ghost">Email the report to me</button></form>
     <span class="hint">Monthly report: ${u.monthly_report ? 'on' : 'off'}${u.last_report_month ? ' · last sent for ' + u.last_report_month : ''}</span></div>
@@ -636,7 +651,7 @@ r.get('/settings', (req, res) => {
   res.send(adm(req, 'Settings', html`<div class="top"><div><h1>Settings</h1></div></div>
   <div class="card" style="max-width:720px"><h2>Tag activation</h2>
     <form method="post" action="/admin/settings">${csrfField(req)}
-      <label class="check f"><input type="checkbox" name="self_activation" value="1" ${S.selfActivation() ? 'checked' : ''}><span><b>Let customers activate tags themselves</b><br><span class="hint">On: customers can enter a tag code and activation code to link a tag to their account (useful when you post tags out). Off: you assign every tag in admin, and customers don't see any "Activate a tag" buttons.</span></span></label>
+      <label class="check f"><input type="checkbox" name="self_activation" value="1" ${S.selfActivation() ? 'checked' : ''}><span><b>Default: let customers activate tags themselves</b><br><span class="hint">On: customers can enter a tag code and activation code to link a tag to their account (useful when you post tags out). Off: you assign every tag in admin, and customers don't see any "Activate a tag" buttons. You can override this for any single customer on their page.</span></span></label>
       <button class="btn">Save</button></form></div>`));
 });
 r.post('/settings', (req, res) => {

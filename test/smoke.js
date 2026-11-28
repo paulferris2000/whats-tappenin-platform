@@ -580,6 +580,13 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(x.text_.includes('Your tags are already set up'), 'getting started explains tags arrive set up');
     x = await cust.req('/app/guides/activate-a-tag');
     ok(x.status === 404, 'activation guide unavailable when off');
+    await admin.post(`/admin/customers/${custId}/activation`, { self_activation: '1' }, `/admin/customers/${custId}`);
+    x = await cust.req('/app/tags');
+    ok(x.text_.includes('href="/app/claim"'), 'a single customer can be allowed while the default is off');
+    x = await admin.req('/admin/customers');
+    ok(x.text_.includes('Can activate tags'), 'customers list shows who can activate');
+    await admin.post(`/admin/customers/${custId}/activation`, { self_activation: '' }, `/admin/customers/${custId}`);
+    ok(db.prepare('SELECT self_activation FROM users WHERE id=?').get(custId).self_activation === null, 'customer can go back to the default');
     await admin.post('/admin/settings', { self_activation: '1' }, '/admin/settings');
     ok(SET.selfActivation(), 'admin can switch it back on');
     x = await cust.req('/app/tags');

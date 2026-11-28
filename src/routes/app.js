@@ -93,7 +93,7 @@ async function dashboardBody(userId, period = Pd.fromQuery({})) {
       ${tags.map(t => html`<tr><td><b>${t.label || 'Untitled tag'}</b><br><span class="mono hint">${t.code}</span></td>
         <td>${t.mode === 'page' ? (t.page_name || html`<span class="hint">No page</span>`) : (t.target_url ? html`<span class="hint">${t.target_url.replace(/^https?:\/\//, '').slice(0, 40)}</span>` : html`<span class="hint">Not set</span>`)}</td>
         <td class="n">${num(t.taps30)}</td><td class="n">${num(t.reviews30)}</td><td class="n">${num(t.taps_all)}</td><td>${t.last_tap ? fmtDateTime(t.last_tap) : '–'}</td></tr>`)}
-    </tbody></table></div>` : html`<div class="empty">No tags yet. ${S.selfActivation() ? html`<a href="/app/claim">Activate your first tag</a>.` : html`We'll link your tags to your account before they arrive.`}</div>`}
+    </tbody></table></div>` : html`<div class="empty">No tags yet. ${S.canActivate(req.user) ? html`<a href="/app/claim">Activate your first tag</a>.` : html`We'll link your tags to your account before they arrive.`}</div>`}
   </div>`;
 }
 
@@ -101,7 +101,7 @@ r.get('/', async (req, res) => {
   const u = req.user;
   res.send(page(req, 'Dashboard', html`
     <div class="top"><div><h1>Hello${u.name ? ', ' + u.name.split(' ')[0] : ''}</h1><p class="sub">Here's how your tags are performing.</p></div>
-      ${S.selfActivation() ? html`<a class="btn ghost" href="/app/claim">Activate a tag</a>` : ''}</div>
+      ${S.canActivate(req.user) ? html`<a class="btn ghost" href="/app/claim">Activate a tag</a>` : ''}</div>
     ${accessBanner(u)}${(() => { const first = stats.firstTap(u.id); req._period = Pd.fromQuery(req.query, { earliest: first }); return Pd.bar(req._period, '/app', first); })()}${!db.prepare("SELECT 1 FROM tags WHERE user_id=? AND enabled=1 AND ((mode='page' AND page_id IS NOT NULL) OR (mode='url' AND target_url<>'')) LIMIT 1").get(u.id) ? html`<div class="card guide-hero"><div><h2>Let's get your first tag live</h2><p class="hint">Follow the 5-step setup guide. It takes about five minutes.</p></div><a class="btn" href="/app/guides/getting-started">Open the guide</a></div>` : ''}${await dashboardBody(u.id, req._period)}`));
 });
 
@@ -109,10 +109,10 @@ r.get('/', async (req, res) => {
 r.get('/guides', (req, res) => {
   res.send(page(req, 'Guides', html`<div class="top"><div><h1>Guides</h1><p class="sub">Step-by-step help for everything in your portal.</p></div></div>
     <div class="card guide-hero"><div><h2>New here?</h2><p class="hint">Get your first tag live in about five minutes.</p></div><a class="btn" href="/app/guides/getting-started">Start the setup guide</a></div>
-    ${G.GROUPS.filter(g => g !== 'Start here').map(g => html`<h2 class="guide-group">${g}</h2><div class="guide-grid">${G.list(S.selfActivation()).filter(x => x.group === g).map(x => html`<a class="card guide-card" href="/app/guides/${x.slug}"><b>${x.title}</b><span class="hint">${x.intro}</span><span class="guide-meta">${x.steps.length} steps · ${x.time}</span></a>`)}</div>`)}`));
+    ${G.GROUPS.filter(g => g !== 'Start here').map(g => html`<h2 class="guide-group">${g}</h2><div class="guide-grid">${G.list(S.canActivate(req.user)).filter(x => x.group === g).map(x => html`<a class="card guide-card" href="/app/guides/${x.slug}"><b>${x.title}</b><span class="hint">${x.intro}</span><span class="guide-meta">${x.steps.length} steps · ${x.time}</span></a>`)}</div>`)}`));
 });
 r.get('/guides/:slug', (req, res) => {
-  const L = G.list(S.selfActivation()), g = L.find(x => x.slug === req.params.slug); if (!g) return res.status(404).send('Not found');
+  const L = G.list(S.canActivate(req.user)), g = L.find(x => x.slug === req.params.slug); if (!g) return res.status(404).send('Not found');
   const i = L.indexOf(g), prev = L[i - 1], next = L[i + 1];
   res.send(page(req, g.title, html`<div class="top"><div><p class="sub"><a href="/app/guides">Guides</a> › ${g.group}</p><h1>${g.title}</h1><p class="sub">${g.intro} · ${g.time}</p></div></div>
     <div class="card" style="max-width:760px"><ol class="steps">${g.steps.map(([t, d, link]) => html`<li><div><b>${t}</b><p>${d}</p>${link ? html`<a class="btn sm ghost" href="${link[0]}">${link[1]} →</a>` : ''}</div></li>`)}</ol>
@@ -130,7 +130,7 @@ r.get('/tags', (req, res) => {
   const tags = all.filter(t => (!type || (t.product || 'Untyped') === type) && (!view || t.status === view));
   const qs = (o) => { const p = new URLSearchParams(); const m = { type, view, ...o }; for (const k in m) if (m[k]) p.set(k, m[k]); const s = p.toString(); return '/app/tags' + (s ? '?' + s : ''); };
   const setupN = all.filter(t => t.status === 'setup').length;
-  res.send(page(req, 'My tags', html`<div class="top"><div><h1>My tags</h1><p class="sub">Change where each tag goes at any time. No need to reprogram it.</p></div><div class="row"><a class="btn ghost" href="/app/tags/identify">Which tag is this?</a>${S.selfActivation() ? html`<a class="btn" href="/app/claim">Activate a tag</a>` : ''}</div></div>
+  res.send(page(req, 'My tags', html`<div class="top"><div><h1>My tags</h1><p class="sub">Change where each tag goes at any time. No need to reprogram it.</p></div><div class="row"><a class="btn ghost" href="/app/tags/identify">Which tag is this?</a>${S.canActivate(req.user) ? html`<a class="btn" href="/app/claim">Activate a tag</a>` : ''}</div></div>
     ${accessBanner(req.user)}
     ${setupN ? html`<div class="flash warn">${setupN} tag${setupN === 1 ? ' needs' : 's need'} setting up. <a href="${qs({ view: 'setup' })}">Show ${setupN === 1 ? 'it' : 'them'}</a></div>` : ''}
     ${all.length > 1 ? html`<div class="chips">
@@ -145,7 +145,7 @@ r.get('/tags', (req, res) => {
       <td>${t.mode === 'page' ? (t.page_name ? html`Page: ${t.page_name}` : html`<span class="hint">Choose a page</span>`) : (t.target_url || html`<span class="hint">Not set</span>`)}</td>
       <td><span class="badge ${TT.STATUS[t.status].cls}">${TT.STATUS[t.status].label}</span></td>
       <td class="n">${num(t.taps30)}</td><td class="n"><a class="btn sm ghost" href="/app/tags/${t.id}">Edit</a></td></tr>`)}
-    </tbody></table></div>` : all.length ? html`<div class="empty">No tags match. <a href="/app/tags">Show all</a></div>` : (S.selfActivation() ? html`<div class="empty">You haven't activated any tags yet.<br><br><a class="btn" href="/app/claim">Activate a tag</a></div>` : html`<div class="empty">You don't have any tags yet. We link them to your account before they arrive. Need some? Email <a href="mailto:info@whatstappenin.com">info@whatstappenin.com</a>.</div>`)}</div>`));
+    </tbody></table></div>` : all.length ? html`<div class="empty">No tags match. <a href="/app/tags">Show all</a></div>` : (S.canActivate(req.user) ? html`<div class="empty">You haven't activated any tags yet.<br><br><a class="btn" href="/app/claim">Activate a tag</a></div>` : html`<div class="empty">You don't have any tags yet. We link them to your account before they arrive. Need some? Email <a href="mailto:info@whatstappenin.com">info@whatstappenin.com</a>.</div>`)}</div>`));
 });
 
 r.get('/tags/identify', (req, res) => res.send(page(req, 'Which tag is this?', D.identifyPage(req, { pollUrl: '/app/tags/identify.json', back: '/app/tags', title: 'Which tag is this?' }))));
@@ -214,8 +214,8 @@ r.post('/pages/:id/style', (req, res) => {
 // ---------- claim a tag ----------
 const claimOff = (req, res) => res.status(403).send(page(req, 'Activate a tag', html`<div class="top"><div><h1>Activate a tag</h1></div></div>
   <div class="card" style="max-width:560px"><p>We set up your tags for you, so there's nothing to activate. Need more tags, or one isn't working? Email <a href="mailto:info@whatstappenin.com">info@whatstappenin.com</a> and we'll sort it.</p><a class="btn ghost" href="/app/tags">Back to My tags</a></div>`));
-r.get('/claim', (req, res, next) => S.selfActivation() ? next() : claimOff(req, res));
-r.post('/claim', (req, res, next) => S.selfActivation() ? next() : claimOff(req, res));
+r.get('/claim', (req, res, next) => S.canActivate(req.user) ? next() : claimOff(req, res));
+r.post('/claim', (req, res, next) => S.canActivate(req.user) ? next() : claimOff(req, res));
 r.get('/claim', (req, res) => res.send(page(req, 'Activate a tag', html`<div class="top"><div><h1>Activate a tag</h1><p class="sub">Enter the tag code and activation code from the card that came with your product.</p></div></div>
   <div class="card" style="max-width:560px"><form method="post" action="/app/claim">${csrfField(req)}
     <div class="f"><label for="c">Tag code</label><input id="c" name="code" value="${String(req.query.code || '').slice(0, 16)}" placeholder="e.g. 7K3QX9B" required autocapitalize="characters"></div>

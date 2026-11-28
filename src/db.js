@@ -151,7 +151,7 @@ CREATE INDEX IF NOT EXISTS enquiries_ts ON enquiries(created_at);
 `);
 
 // Lightweight migrations for columns added after launch.
-for (const [t, c, def] of [['tags', 'last_seen_at', 'INTEGER'], ['tags', 'last_seen_device', "TEXT NOT NULL DEFAULT ''"], ['users', 'monthly_report', 'INTEGER NOT NULL DEFAULT 1'], ['users', 'last_report_month', "TEXT NOT NULL DEFAULT ''"]]) {
+for (const [t, c, def] of [['tags', 'last_seen_at', 'INTEGER'], ['tags', 'last_seen_device', "TEXT NOT NULL DEFAULT ''"], ['users', 'monthly_report', 'INTEGER NOT NULL DEFAULT 1'], ['users', 'self_activation', 'INTEGER'], ['users', 'last_report_month', "TEXT NOT NULL DEFAULT ''"]]) {
   if (!db.prepare(`PRAGMA table_info(${t})`).all().some(x => x.name === c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${def}`);
 }
 
