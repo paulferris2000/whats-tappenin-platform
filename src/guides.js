@@ -129,7 +129,7 @@ const GUIDES = [
       ['Tag opens the wrong thing', 'Open the tag in My tags and check its destination, then save again.'],
       ['Nothing happens on tap', 'Check the phone\'s NFC is on (Android) or the screen is unlocked (iPhone), and see "Tapping tips".', ['/app/guides/tapping-tips', 'Tapping tips']],
       ['Review numbers not showing', 'In Reviews, check your listings show a rating. If Google says reconnect, click Reconnect and sign in again.', ['/app/reviews', 'Go to Reviews']],
-      ['Still stuck?', 'Reply to any email from us or use the contact form on our website and we\'ll help.'],
+      ['Still stuck?', 'Email us at info@whatstappenin.com and we\'ll help.'],
     ],
   },
 ];
