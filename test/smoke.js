@@ -353,6 +353,17 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(r2.status === 200 && r2.text_.includes(bt[0].code) && r2.text_.includes('Needs setup'), 'customer sees type and needs-setup section');
     r2 = await cust.req('/app/tags?type=Table%20tag');
     ok(r2.status === 200 && r2.text_.includes(bt[0].code) && !r2.text_.includes(tags[0].code + '<'), 'customer type filter');
+    r2 = await admin.req('/admin/tags');
+    ok(r2.text_.includes('href="/admin/tags/new"'), 'tags screen has a Create tags button');
+    r2 = await admin.req(`/admin/tags/new?customer=${custId}`);
+    ok(r2.status === 200 && new RegExp(`<option value="${custId}" selected`).test(r2.text_), 'create page pre-selects the business');
+    r2 = await admin.post('/admin/tags/generate', { count: '1', product: 'Welcome plaque', assign_to: String(custId), label: 'Front door', target_url: 'https://example.com/r' }, '/admin/tags/new');
+    const one = db.prepare("SELECT * FROM tags WHERE label='Front door'").get();
+    ok(one && one.user_id === custId && one.target_url === 'https://example.com/r' && one.product === 'Welcome plaque' && r2.headers.get('location').startsWith(`/admin/tags/${one.id}`), 'create a single tag straight onto a business, then open it');
+    r2 = await admin.post('/admin/tags/generate', { count: '3', product: 'Table tag', assign_to: String(custId), label: 'Table', batch: 'TABLES' }, '/admin/tags/new');
+    ok(db.prepare("SELECT label FROM tags WHERE batch='TABLES' ORDER BY id").all().map(x => x.label).join() === 'Table 1,Table 2,Table 3', 'several tags get numbered labels');
+    r2 = await admin.post('/admin/tags/generate', { count: '1', target_url: 'javascript:alert(1)' }, '/admin/tags/new');
+    ok(r2.headers.get('location').includes('err='), 'bad web address rejected');
     await admin.post('/admin/customers/new', { name: 'Jo Bloggs', business_name: 'Harbour Hotel', email: 'jo@harbour.test' }, '/admin/customers/new');
     r2 = await admin.req('/admin/tags');
     ok(/<option value="\d+"[^>]*>Harbour Hotel · 0 tags<\/option>/.test(r2.text_), 'new customers with no tags appear in the filter, by business name');
