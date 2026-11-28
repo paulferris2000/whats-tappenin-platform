@@ -380,6 +380,22 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(!r2.headers.get('location').startsWith('https://evil'), 'bulk return address can\'t leave the admin');
   }
 
+  console.log('Guides');
+  {
+    let g = await cust.req('/app/guides');
+    ok(g.status === 200 && g.text_.includes('href="/app/guides"') && g.text_.includes('Connect Google and Tripadvisor'), 'guides index lists guides and is in the menu');
+    const G = require('../src/guides');
+    for (const x of G.GUIDES) { g = await cust.req('/app/guides/' + x.slug); if (g.status !== 200 || !g.text_.includes('<ol class="steps">')) throw new Error('guide failed: ' + x.slug); }
+    ok(true, `all ${G.GUIDES.length} guides render with numbered steps`);
+    const links = G.GUIDES.flatMap(x => x.steps.filter(st => st[2]).map(st => st[2][0]));
+    for (const l of [...new Set(links)]) { g = await cust.req(l); if (g.status !== 200) throw new Error('guide link broken: ' + l + ' ' + g.status); }
+    ok(true, 'every button in the guides opens a working screen');
+    g = await cust.req('/app/guides/nope');
+    ok(g.status === 404, 'unknown guide is a 404');
+    g = await new Client().req('/app/guides');
+    ok(g.status === 302, 'guides need sign-in');
+  }
+
   console.log('Delete customer');
   r = await admin.post(`/admin/customers/${custId}/delete`, { confirm: 'sam@cafe.test' }, `/admin/customers/${custId}`);
   ok(!db.prepare('SELECT 1 FROM users WHERE id=?').get(custId) && db.prepare('SELECT user_id FROM tags WHERE id=?').get(tags[0].id).user_id === null, 'deleting a customer removes data and returns tags to stock');

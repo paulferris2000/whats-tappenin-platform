@@ -93,6 +93,18 @@ a.tile:hover{border-color:#C9C7B8}a.tile.on{border-color:var(--k);box-shadow:ins
 .chip.on{background:var(--k);color:var(--y)}.chipsep{width:1px;height:22px;background:var(--line);margin:0 4px}
 details.box{border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin-bottom:18px;background:var(--card)}
 details.box>summary{cursor:pointer;font-weight:700}
+.guide-hero{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;background:var(--y);border-color:var(--y)}
+.guide-hero .hint{color:#3a3a30}
+.guide-group{margin:22px 0 10px;font-size:16px}
+.guide-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
+a.guide-card{display:flex;flex-direction:column;gap:6px;text-decoration:none;color:inherit;margin:0;transition:border-color .15s,transform .15s}
+a.guide-card:hover{border-color:var(--k);transform:translateY(-2px)}
+.guide-meta{font-size:12px;font-weight:700;color:var(--muted);margin-top:auto}
+ol.steps{list-style:none;counter-reset:s;padding:0;margin:0}
+ol.steps li{counter-increment:s;display:flex;gap:14px;padding:14px 0;border-bottom:1px solid var(--line)}
+ol.steps li:last-child{border-bottom:0}
+ol.steps li::before{content:counter(s);flex:0 0 32px;height:32px;border-radius:50%;background:var(--k);color:var(--y);display:grid;place-items:center;font-weight:800}
+ol.steps p{margin:4px 0 8px;color:var(--muted)}
 .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px}
 .tabs a{padding:8px 14px;border-radius:999px;text-decoration:none;font-weight:600;font-size:14px;background:#EEEDE4}
 .tabs a.on{background:var(--k);color:var(--y)}
@@ -160,7 +172,7 @@ document.querySelectorAll('form input[type=file][name=logo]').forEach(inp=>inp.a
 }
 
 const NAV = {
-  customer: [['/app', 'Dashboard'], ['/app/tags', 'My tags'], ['/app/pages', 'Pages'], ['/app/reviews', 'Reviews'], ['/app/billing', 'Billing'], ['/app/account', 'Account']],
+  customer: [['/app', 'Dashboard'], ['/app/tags', 'My tags'], ['/app/pages', 'Pages'], ['/app/reviews', 'Reviews'], ['/app/billing', 'Billing'], ['/app/account', 'Account'], ['/app/guides', 'Guides']],
   admin: [['/admin', 'Overview'], ['/admin/customers', 'Customers'], ['/admin/tags', 'Tags'], ['/admin/audit', 'Activity log'], ['/app', 'Customer view']],
 };
 

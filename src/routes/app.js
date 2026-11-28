@@ -1,5 +1,6 @@
 const express = require('express');
 const TT = require('../tagtypes');
+const G = require('../guides');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -94,7 +95,22 @@ r.get('/', async (req, res) => {
   res.send(page(req, 'Dashboard', html`
     <div class="top"><div><h1>Hello${u.name ? ', ' + u.name.split(' ')[0] : ''}</h1><p class="sub">Here's how your tags performed over the last 30 days.</p></div>
       <a class="btn ghost" href="/app/claim">Activate a tag</a></div>
-    ${accessBanner(u)}${await dashboardBody(u.id)}`));
+    ${accessBanner(u)}${!db.prepare("SELECT 1 FROM tags WHERE user_id=? AND enabled=1 AND ((mode='page' AND page_id IS NOT NULL) OR (mode='url' AND target_url<>'')) LIMIT 1").get(u.id) ? html`<div class="card guide-hero"><div><h2>Let's get your first tag live</h2><p class="hint">Follow the 5-step setup guide. It takes about five minutes.</p></div><a class="btn" href="/app/guides/getting-started">Open the guide</a></div>` : ''}${await dashboardBody(u.id)}`));
+});
+
+// ---------- guides ----------
+r.get('/guides', (req, res) => {
+  res.send(page(req, 'Guides', html`<div class="top"><div><h1>Guides</h1><p class="sub">Step-by-step help for everything in your portal.</p></div></div>
+    <div class="card guide-hero"><div><h2>New here?</h2><p class="hint">Get your first tag live in about five minutes.</p></div><a class="btn" href="/app/guides/getting-started">Start the setup guide</a></div>
+    ${G.GROUPS.filter(g => g !== 'Start here').map(g => html`<h2 class="guide-group">${g}</h2><div class="guide-grid">${G.GUIDES.filter(x => x.group === g).map(x => html`<a class="card guide-card" href="/app/guides/${x.slug}"><b>${x.title}</b><span class="hint">${x.intro}</span><span class="guide-meta">${x.steps.length} steps · ${x.time}</span></a>`)}</div>`)}`));
+});
+r.get('/guides/:slug', (req, res) => {
+  const g = G.find(req.params.slug); if (!g) return res.status(404).send('Not found');
+  const i = G.GUIDES.indexOf(g), prev = G.GUIDES[i - 1], next = G.GUIDES[i + 1];
+  res.send(page(req, g.title, html`<div class="top"><div><p class="sub"><a href="/app/guides">Guides</a> › ${g.group}</p><h1>${g.title}</h1><p class="sub">${g.intro} · ${g.time}</p></div></div>
+    <div class="card" style="max-width:760px"><ol class="steps">${g.steps.map(([t, d, link]) => html`<li><div><b>${t}</b><p>${d}</p>${link ? html`<a class="btn sm ghost" href="${link[0]}">${link[1]} →</a>` : ''}</div></li>`)}</ol>
+    ${g.tip ? html`<div class="flash warn" style="margin:8px 0 0">Tip: ${g.tip}</div>` : ''}</div>
+    <div class="row" style="max-width:760px;justify-content:space-between;margin-top:6px">${prev ? html`<a class="btn ghost" href="/app/guides/${prev.slug}">← ${prev.title}</a>` : html`<span></span>`}${next ? html`<a class="btn ghost" href="/app/guides/${next.slug}">${next.title} →</a>` : html`<a class="btn ghost" href="/app/guides">All guides</a>`}</div>`));
 });
 
 // ---------- tags ----------

@@ -1,0 +1,137 @@
+// Step-by-step help guides shown in the customer portal at /app/guides.
+// Each step: [title, text, optional [href, button label]].
+const GUIDES = [
+  {
+    slug: 'getting-started', group: 'Start here', title: 'Getting started', time: '5 min',
+    intro: 'The quickest route from a tag in the box to customers tapping it.',
+    steps: [
+      ['Activate your tag', 'Your tag came with a card showing a tag code and an activation code. Enter both to link the tag to your account.', ['/app/claim', 'Activate a tag']],
+      ['Choose what it opens', 'Open the tag in My tags and pick a web address or one of your hosted pages, such as a review page.', ['/app/tags', 'Open My tags']],
+      ['Make it look like you', 'On the same screen, use the Design panel to pick a theme and upload your logo. The colours are matched to your logo automatically.'],
+      ['Connect your reviews', 'Connect Google and add your Tripadvisor listing so your dashboard shows your rating and review growth.', ['/app/reviews', 'Go to Reviews']],
+      ['Test it', 'Tap the tag with your own phone. If it opens the right thing, put it out for customers.'],
+    ],
+  },
+  {
+    slug: 'activate-a-tag', group: 'Tags', title: 'Activate a new tag', time: '1 min',
+    intro: 'Every tag has to be linked to your account before it will work.',
+    steps: [
+      ['Find your codes', 'Look for the small card that came with the product. It has a 7-character tag code (e.g. 7K3QX9B) and an activation code (e.g. HQ4M-8ZTR).'],
+      ['Open Activate a tag', 'Click "Activate a tag" at the top of the Dashboard or My tags.', ['/app/claim', 'Activate a tag']],
+      ['Enter both codes', 'Type the tag code and the activation code, then click Activate. Capitals and spaces don\'t matter.'],
+      ['Set it up', 'You\'ll land on the tag\'s screen. Follow "Change where a tag goes" to choose what it opens.'],
+    ],
+    tip: 'If we set your tags up for you, they\'re already on your account and you can skip this guide.',
+  },
+  {
+    slug: 'change-where-a-tag-goes', group: 'Tags', title: 'Change where a tag goes', time: '2 min',
+    intro: 'You can change a tag\'s destination as often as you like. The chip itself never needs reprogramming.',
+    steps: [
+      ['Open the tag', 'Go to My tags and click Edit next to the tag.', ['/app/tags', 'Open My tags']],
+      ['Give it a name', 'Add a name that\'s just for you, like "Table 4" or "Front desk", so you can tell your tags apart.'],
+      ['Pick a destination', 'Choose "A web address" and paste any link, or choose "One of my pages" to use a page we host for you.'],
+      ['Save', 'Click Save changes. The next tap goes to the new place straight away.'],
+      ['Switch it off if needed', 'Untick "Tag switched on" to pause a tag without losing its settings. Customers will see a polite "not available" page.'],
+    ],
+  },
+  {
+    slug: 'organise-your-tags', group: 'Tags', title: 'Find and organise your tags', time: '1 min',
+    intro: 'Once you have a few tags, the filters on My tags keep things tidy.',
+    steps: [
+      ['Filter by type', 'Use the chips at the top of My tags to show only review stands, table tags, room tags and so on.', ['/app/tags', 'Open My tags']],
+      ['Filter by status', 'Live tags are working. "Needs setup" tags don\'t have a destination yet. "Switched off" tags are paused.'],
+      ['Fix tags that need setup', 'If you see the yellow "need setting up" banner, click "Show them" and give each one a destination.'],
+      ['Check what\'s popular', 'The Taps (30d) column shows how often each tag was tapped in the last 30 days.'],
+    ],
+  },
+  {
+    slug: 'create-a-page', group: 'Pages', title: 'Create a hosted page', time: '5 min',
+    intro: 'Pages are mobile web pages we host for you, so customers see something branded rather than a bare link.',
+    steps: [
+      ['Choose a page type', 'Go to Pages and click Create page. Pick a Review page, Digital business card, Guest guide or Links page.', ['/app/pages/new', 'Create a page']],
+      ['Fill in the details', 'Add your wording, links and contact details. For a review page, paste your Google and/or Tripadvisor review links.'],
+      ['Add your logo', 'Upload your logo in the "Your logo" box. PNG with a transparent background looks best.'],
+      ['Preview it', 'Use the Share link box to open the page and see exactly what customers will see on their phone.'],
+      ['Point a tag at it', 'Open a tag in My tags, choose "One of my pages" and select your new page.', ['/app/tags', 'Open My tags']],
+    ],
+    tip: 'Shortcut: on a tag with no page yet, the Design panel can create a page with your chosen look in one click.',
+  },
+  {
+    slug: 'design-and-branding', group: 'Pages', title: 'Themes, colours and your logo', time: '3 min',
+    intro: 'Make your pages match your brand from the Design panel on any tag screen.',
+    steps: [
+      ['Open a tag', 'Go to My tags and click Edit on a tag that opens one of your pages.', ['/app/tags', 'Open My tags']],
+      ['Upload your logo', 'In the Design panel, upload your logo. Leave "Use my logo\'s colours" ticked and we\'ll pick an accent colour and theme from it.'],
+      ['Try a theme', 'Choose Classic, Midnight, Clean, Warm or Bold. Once a logo is uploaded, you\'ll also see "Suggested from your logo" options.'],
+      ['Fine-tune the colour', 'Change the accent colour if you want a different shade, then save.'],
+      ['Check it', 'Click Preview to see the live page. Changes are live as soon as you save.'],
+    ],
+  },
+  {
+    slug: 'connect-your-reviews', group: 'Reviews', title: 'Connect Google and Tripadvisor', time: '3 min',
+    intro: 'Your rating and review count update automatically. You never need to type them in.',
+    steps: [
+      ['Open Reviews', 'Click Reviews in the menu.', ['/app/reviews', 'Go to Reviews']],
+      ['Connect Google', 'Click Connect Google and sign in with the Google account that manages your Business Profile. Then tick the locations to track.'],
+      ['Add Tripadvisor', 'Open your business on tripadvisor.co.uk, copy the address from your browser and paste it into the Tripadvisor box.'],
+      ['Wait for the first update', 'Google numbers update daily. Tripadvisor numbers are fetched fresh each time you view them.'],
+    ],
+    tip: 'Google only lets us read reviews once you sign in, which is why there\'s no link box for Google. Tripadvisor has no sign-in, so it needs your listing link instead.',
+  },
+  {
+    slug: 'understand-your-dashboard', group: 'Reviews', title: 'Understand your dashboard', time: '2 min',
+    intro: 'What each number on your Dashboard means.',
+    steps: [
+      ['Taps', 'How many times your tags were tapped in the last 30 days.', ['/app', 'Open Dashboard']],
+      ['Review button clicks', 'How many people pressed a review button on your review page.'],
+      ['Tap to review rate', 'The share of taps that led to a review button click. Higher means your page is doing its job.'],
+      ['New reviews', 'How many Google reviews you gained in the last 30 days, from your connected Google account.'],
+      ['Reviews', 'Your current star rating and review count on each connected site.'],
+      ['Taps by tag', 'Which tags get the most use, so you know which spots work best.'],
+      ['Phones used', 'The split of iPhone and Android taps.'],
+    ],
+  },
+  {
+    slug: 'tapping-tips', group: 'Using tags', title: 'Tapping tips for you and your customers', time: '2 min',
+    intro: 'Most modern phones read NFC tags with no app needed.',
+    steps: [
+      ['iPhone', 'iPhone XS and newer read tags automatically. The screen must be on and unlocked. Hold the top edge of the phone near the tag.'],
+      ['Android', 'NFC must be switched on (usually under Settings › Connected devices). Hold the middle of the back of the phone near the tag.'],
+      ['Hold, don\'t swipe', 'Hold the phone still on the tag for a second. A notification or the page will pop up.'],
+      ['Thick cases', 'Very thick or metal cases can block NFC. Try without the case if a tap doesn\'t register.'],
+      ['Placement', 'Avoid sticking tags directly onto metal surfaces. They won\'t read reliably.'],
+    ],
+  },
+  {
+    slug: 'billing', group: 'Account', title: 'Billing and payments', time: '2 min',
+    intro: 'Manage your subscription, card and invoices.',
+    steps: [
+      ['Open Billing', 'Click Billing in the menu to see your plan and status.', ['/app/billing', 'Go to Billing']],
+      ['Update your card or download invoices', 'Click "Manage card, invoices & plan" to open the secure Stripe billing page.'],
+      ['If a payment fails', 'You\'ll see a banner at the top of your portal. Your tags keep working for 7 days while you update your card.'],
+      ['After 7 days unpaid', 'Tags are paused and show a neutral "not available" page. They start working again as soon as payment goes through. Nothing is lost.'],
+    ],
+  },
+  {
+    slug: 'your-account', group: 'Account', title: 'Your details and password', time: '1 min',
+    intro: 'Keep your contact details and sign-in secure.',
+    steps: [
+      ['Open Account', 'Click Account in the menu.', ['/app/account', 'Go to Account']],
+      ['Update your details', 'Change your name, business name, phone or email, then save.'],
+      ['Change your password', 'Enter your current password and a new one of at least 10 characters.'],
+    ],
+  },
+  {
+    slug: 'troubleshooting', group: 'Help', title: 'Something isn\'t working', time: '2 min',
+    intro: 'Quick checks before you get in touch.',
+    steps: [
+      ['Tag opens "not available"', 'The tag may be switched off, or your account may have an unpaid balance. Check My tags and the banner at the top of your portal.', ['/app/tags', 'Open My tags']],
+      ['Tag opens the wrong thing', 'Open the tag in My tags and check its destination, then save again.'],
+      ['Nothing happens on tap', 'Check the phone\'s NFC is on (Android) or the screen is unlocked (iPhone), and see "Tapping tips".', ['/app/guides/tapping-tips', 'Tapping tips']],
+      ['Review numbers not updating', 'In Reviews, check Google still shows "Updating daily". If it says reconnect, click Reconnect and sign in again.', ['/app/reviews', 'Go to Reviews']],
+      ['Still stuck?', 'Reply to any email from us or use the contact form on our website and we\'ll help.'],
+    ],
+  },
+];
+const GROUPS = ['Start here', 'Tags', 'Pages', 'Reviews', 'Using tags', 'Account', 'Help'];
+module.exports = { GUIDES, GROUPS, find: slug => GUIDES.find(g => g.slug === slug) };
