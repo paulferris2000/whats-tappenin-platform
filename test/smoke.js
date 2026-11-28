@@ -223,6 +223,16 @@ globalThis.fetch = async (url, opts = {}) => {
   await admin.post(`/admin/customers/${custId}/pages/${apId}/tags`, { tag: '' }, `/admin/customers/${custId}/pages/${apId}`);
   await cust.post(`/app/tags/${tags[0].id}`, { label: 'Table 4', mode: 'page', page_id: pageId, enabled: '1' }, `/app/tags/${tags[0].id}`);
 
+  console.log('Themes');
+  await cust.post(`/app/pages/${pageId}`, { page_name: 'Reviews', business: 'The Corner Café', google_url: 'https://g.page/r/test/review', theme: 'midnight', accent: '#FF6B4A' }, `/app/pages/${pageId}`);
+  r = await cust.req(`/t/${tags[0].code}`);
+  ok(r.text_.includes('--bg:#0F0F10') && r.text_.includes('--btn:#FF6B4A'), 'chosen theme and accent colour apply to the live page');
+  await cust.post(`/app/pages/${pageId}`, { page_name: 'Reviews', business: 'The Corner Café', google_url: 'https://g.page/r/test/review', theme: '</style><script>', accent: 'red' }, `/app/pages/${pageId}`);
+  r = await cust.req(`/t/${tags[0].code}`);
+  ok(r.text_.includes('--bg:#F7F6EF') && !r.text_.includes('</style><script>'), 'unknown theme or colour falls back safely');
+  r = await cust.req(`/app/pages/${pageId}`);
+  ok((r.text_.match(/name="theme"/g) || []).length === 5, 'editor offers 5 themes');
+
   console.log('Isolation');
   const other = new Client();
   await other.req('/signup', { method: 'POST', form: { name: 'Other', email: 'other@test.co.uk', password: 'another long password', terms: '1' } });

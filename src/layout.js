@@ -57,6 +57,15 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--k);box-s
 .fgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px}
 .full{grid-column:1/-1}
 .check{display:flex;gap:10px;align-items:flex-start;font-weight:500}
+.themes{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.theme{display:flex;flex-direction:column;gap:8px;padding:10px;border:2px solid var(--line);border-radius:14px;cursor:pointer;font-weight:500;margin:0}
+.theme:has(input:checked){border-color:var(--k);box-shadow:0 0 0 3px rgba(247,244,114,.9)}
+.theme input{position:absolute;opacity:0;width:1px;height:1px}
+.theme input:focus-visible+.sw{outline:3px solid var(--coral);outline-offset:2px}
+.theme .sw{display:block;height:74px;border-radius:10px;overflow:hidden;position:relative;border:1px solid rgba(0,0,0,.08)}
+.theme .sw i{display:block;height:30px}
+.theme .sw b{position:absolute;left:12px;right:12px;top:20px;bottom:8px;border-radius:7px;border:1px solid;padding:7px;display:grid;gap:5px}
+.theme .sw u{display:block;height:9px;border-radius:4px;border:1.5px solid transparent}
 .check input{width:18px;height:18px;margin-top:2px;accent-color:#141414}
 .flash{padding:12px 16px;border-radius:12px;margin-bottom:18px;font-weight:600}
 .flash.ok{background:#E3F3E9;color:#14502F}.flash.err{background:#FBE4E1;color:#7A1C12}.flash.warn{background:#FFF1D6;color:#5a3d00}

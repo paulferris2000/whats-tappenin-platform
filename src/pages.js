@@ -23,7 +23,7 @@ function parseForm(template, b) {
     if (u === null) { errors.push(`${label} isn't a valid web address.`); return ''; }
     return u;
   };
-  const d = { accent: hex(b.accent) };
+  const d = { accent: hex(b.accent), theme: themeKey(b.theme) };
   if (template === 'reviews') {
     d.business = clip(b.business, 80);
     d.message = clip(b.message, 300);
@@ -66,7 +66,12 @@ function field(name, label, value, { type = 'text', hint = '', full = false, are
 }
 
 function editorFields(template, d = {}) {
-  const common = html`<div class="f"><label for="f-accent">Accent colour</label><input id="f-accent" type="color" name="accent" value="${hex(d.accent)}" style="width:80px;padding:4px"></div>`;
+  const common = html`<div class="f full"><span class="lbl" style="font-weight:700;font-size:14px;display:block;margin-bottom:8px">Theme</span><div class="themes">
+    ${Object.entries(THEMES).map(([k, t]) => { const v = x => x === 'A' ? hex(d.accent) : x === 'ON' ? onColor(hex(d.accent)) : x; return html`<label class="theme"><input type="radio" name="theme" value="${k}" ${themeKey(d.theme) === k ? 'checked' : ''}>
+      <span class="sw" style="background:${v(t.bg)}"><i style="background:${v(t.hero)}"></i><b style="background:${v(t.card)};border-color:${v(t.cardline)}"><u style="background:${v(t.btn)}"></u><u style="border-color:${v(t.altline)}"></u></b></span>
+      <span><b>${t.name}</b><br><span class="hint">${t.desc}</span></span></label>`; })}
+    </div></div>
+    <div class="f"><label for="f-accent">Accent colour <span class="hint">used by most themes</span></label><input id="f-accent" type="color" name="accent" value="${hex(d.accent)}" style="width:80px;padding:4px"></div>`;
   if (template === 'reviews') return html`<div class="fgrid">
     ${field('business', 'Business name', d.business)}
     ${field('message', 'Message', d.message, { placeholder: 'Thanks for visiting! We\'d love to hear what you thought.' })}
@@ -111,27 +116,42 @@ function editorFields(template, d = {}) {
 // ---------- public rendering ----------
 const PUB_CSS = `
 @font-face{font-family:"Archivo";src:url(/static/archivo-wdth.woff2) format("woff2");font-weight:100 900;font-stretch:62% 125%;font-display:swap}
-*{box-sizing:border-box}body{margin:0;background:#F7F6EF;color:#141414;font:16px/1.55 "Archivo",system-ui,-apple-system,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Archivo",system-ui,-apple-system,sans-serif}
 .wrap{max-width:520px;margin:0 auto;padding:0 18px 40px}
-.hero{background:var(--a);padding:36px 18px 56px;text-align:center}
-.hero img{max-width:120px;max-height:120px;border-radius:24px;background:#fff;object-fit:contain;margin-bottom:14px}
-.hero h1{font-size:28px;line-height:1.15;font-stretch:112%;font-weight:800;margin:0;color:var(--on)}
-.hero p{margin:8px auto 0;max-width:30em;color:var(--on);opacity:.85}
-.card{background:#fff;border-radius:20px;padding:18px;margin-top:-34px;box-shadow:0 18px 40px -26px rgba(0,0,0,.45);position:relative}
+.hero{background:var(--hero);padding:36px 18px 56px;text-align:center}
+.hero img{max-width:120px;max-height:120px;border-radius:24px;background:#fff;object-fit:contain;margin-bottom:14px;padding:6px}
+.hero h1{font-size:28px;line-height:1.15;font-stretch:112%;font-weight:800;margin:0;color:var(--heroink)}
+.hero p{margin:8px auto 0;max-width:30em;color:var(--heroink);opacity:.85}
+.card{background:var(--card);border:1px solid var(--cardline);border-radius:20px;padding:18px;margin-top:-34px;box-shadow:0 18px 40px -26px rgba(0,0,0,.45);position:relative}
 .card+.card{margin-top:14px}
-.b{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:56px;border-radius:16px;background:#141414;color:#fff;font-weight:700;font-size:17px;text-decoration:none;margin-top:10px;border:0;cursor:pointer;font-family:inherit}
-.b:first-child{margin-top:0}.b.alt{background:#fff;color:#141414;border:2px solid #141414}
+.b{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:56px;border-radius:16px;background:var(--btn);color:var(--btnink);font-weight:700;font-size:17px;text-decoration:none;margin-top:10px;border:2px solid var(--btn);cursor:pointer;font-family:inherit}
+.b:first-child{margin-top:0}.b.alt{background:transparent;color:var(--ink);border:2px solid var(--altline)}
 .b svg{width:22px;height:22px}
 .stars{display:flex;justify-content:center;gap:6px;margin:4px 0 14px;color:#F2B705}.stars svg{width:30px;height:30px}
-.row{display:flex;justify-content:space-between;gap:14px;padding:12px 2px;border-bottom:1px solid #eee}.row:last-child{border:0}
-.row span{color:#666}.row b{text-align:right;overflow-wrap:anywhere}
+.row{display:flex;justify-content:space-between;gap:14px;padding:12px 2px;border-bottom:1px solid var(--line)}.row:last-child{border:0}
+.row span{color:var(--muted)}.row b{text-align:right;overflow-wrap:anywhere}.row a{color:var(--ink)}
 h2{font-size:18px;margin:0 0 6px;font-stretch:108%}
-.sec p{white-space:pre-line;margin:0;color:#333}
-.wifi{display:flex;gap:8px;align-items:center}.wifi code{flex:1;font-size:17px;background:#F4F3EA;padding:10px 12px;border-radius:10px;overflow-wrap:anywhere}
-.copyb{border:0;background:#141414;color:#fff;border-radius:10px;padding:10px 14px;font-weight:700;cursor:pointer;font-family:inherit}
-.soc{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:6px}.soc a{padding:8px 14px;border-radius:999px;background:#F4F3EA;text-decoration:none;font-weight:600;font-size:14px}
-.foot{text-align:center;font-size:12.5px;color:#888;margin-top:26px}.foot a{color:#666}
+.sec p{white-space:pre-line;margin:0;color:var(--ink);opacity:.85}
+.wifi{display:flex;gap:8px;align-items:center}.wifi code{flex:1;font-size:17px;background:var(--soft);padding:10px 12px;border-radius:10px;overflow-wrap:anywhere}
+.copyb{border:0;background:var(--btn);color:var(--btnink);border-radius:10px;padding:10px 14px;font-weight:700;cursor:pointer;font-family:inherit}
+.soc{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:6px}.soc a{padding:8px 14px;border-radius:999px;background:var(--soft);color:var(--ink);text-decoration:none;font-weight:600;font-size:14px}
+.foot{text-align:center;font-size:12.5px;color:var(--muted);margin-top:26px}.foot a{color:var(--muted)}
 `;
+
+// Page themes. "A" means the page's accent colour, "ON" the readable text colour on it.
+const THEMES = {
+  classic:  { name: 'Classic',  desc: 'Light page, accent header', bg: '#F7F6EF', card: '#FFFFFF', cardline: '#FFFFFF', ink: '#141414', muted: '#66665C', line: '#ECEBE3', soft: '#F4F3EA', hero: 'A', heroink: 'ON', btn: '#141414', btnink: '#FFFFFF', altline: '#141414' },
+  midnight: { name: 'Midnight', desc: 'Dark and premium',          bg: '#0F0F10', card: '#1C1C1E', cardline: '#2A2A2D', ink: '#F4F3EA', muted: '#A9A89F', line: '#2C2C2F', soft: '#2A2A2D', hero: '#0F0F10', heroink: '#F4F3EA', btn: 'A', btnink: 'ON', altline: '#55554F' },
+  clean:    { name: 'Clean',    desc: 'All white, minimal',        bg: '#FFFFFF', card: '#FFFFFF', cardline: '#E6E6E6', ink: '#141414', muted: '#6B6B6B', line: '#EEEEEE', soft: '#F4F4F4', hero: '#FFFFFF', heroink: '#141414', btn: 'A', btnink: 'ON', altline: '#D4D4D4' },
+  warm:     { name: 'Warm',     desc: 'Cosy, for cafés and stays',  bg: '#F6EFE6', card: '#FFFDF9', cardline: '#EFE4D6', ink: '#2E2219', muted: '#7A6A5C', line: '#EFE4D6', soft: '#F1E7DA', hero: 'A', heroink: 'ON', btn: '#2E2219', btnink: '#FFFDF9', altline: '#2E2219' },
+  bold:     { name: 'Bold',     desc: 'Accent colour everywhere',  bg: 'A', card: '#FFFFFF', cardline: '#FFFFFF', ink: '#141414', muted: '#66665C', line: '#ECEBE3', soft: '#F4F3EA', hero: 'A', heroink: 'ON', btn: '#141414', btnink: '#FFFFFF', altline: '#141414' },
+};
+const themeKey = v => THEMES[v] ? v : 'classic';
+function themeVars(theme, accent) {
+  const t = THEMES[themeKey(theme)], a = hex(accent), on = onColor(a);
+  const val = v => v === 'A' ? a : v === 'ON' ? on : v;
+  return ['bg', 'card', 'cardline', 'ink', 'muted', 'line', 'soft', 'hero', 'heroink', 'btn', 'btnink', 'altline'].map(k => `--${k}:${val(t[k])}`).join(';');
+}
 
 function onColor(hexv) {
   const n = parseInt(hexv.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
@@ -139,11 +159,10 @@ function onColor(hexv) {
 }
 const STAR = raw('<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/></svg>');
 
-function publicShell(title, accent, inner, { desc = '' } = {}) {
-  const a = hex(accent);
+function publicShell(title, accent, inner, { desc = '', theme = 'classic' } = {}) {
   return String(html`<!DOCTYPE html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>${title}</title>${desc ? html`<meta name="description" content="${desc}">` : ''}
-<link rel="icon" href="/static/icon-32.png"><style>${raw(PUB_CSS)}:root{--a:${raw(a)};--on:${raw(onColor(a))}}</style></head>
+<link rel="icon" href="/static/icon-32.png"><style>${raw(PUB_CSS)}:root{${raw(themeVars(theme, accent))}}</style></head>
 <body>${inner}<p class="foot">Powered by <a href="${cfg.BASE_URL}">${cfg.BRAND}</a> · <a href="/privacy">Privacy</a></p>
 <script>document.querySelectorAll('[data-copytext]').forEach(b=>b.addEventListener('click',()=>{navigator.clipboard&&navigator.clipboard.writeText(b.dataset.copytext);b.textContent='Copied!';setTimeout(()=>b.textContent='Copy',1500)}))</script></body></html>`);
 }
@@ -159,7 +178,7 @@ function renderPage(page, { tagCode = '' } = {}) {
     if (d.other_url) btns.push(html`<a class="b alt" href="${go('other')}">Review us on ${d.other_label || 'our other page'}</a>`);
     return publicShell(`Review ${d.business || ''}`, d.accent, html`
       <div class="hero">${logo}<h1>${d.business || 'Thanks for visiting'}</h1><p>${d.message || "We'd love to hear about your visit."}</p></div>
-      <div class="wrap"><div class="card"><div class="stars">${STAR}${STAR}${STAR}${STAR}${STAR}</div>${btns}</div></div>`);
+      <div class="wrap"><div class="card"><div class="stars">${STAR}${STAR}${STAR}${STAR}${STAR}</div>${btns}</div></div>`, { theme: d.theme });
   }
   if (page.template === 'card') {
     const s = d.socials || {};
@@ -171,7 +190,7 @@ function renderPage(page, { tagCode = '' } = {}) {
       <div class="card">${rows.map(([l, v, h]) => html`<div class="row"><span>${l}</span><b>${h ? html`<a href="${h}">${v}</a>` : v}</b></div>`)}
         ${d.bio ? html`<p style="margin:12px 2px 0;color:#444">${d.bio}</p>` : ''}
         ${SOCIALS.some(k => s[k]) ? html`<div class="soc" style="margin-top:14px">${SOCIALS.filter(k => s[k]).map(k => html`<a href="${go('social-' + k)}">${SOCIAL_NAMES[k]}</a>`)}</div>` : ''}
-      </div></div>`);
+      </div></div>`, { theme: d.theme });
   }
   if (page.template === 'guide') {
     return publicShell(d.property || 'Guest guide', d.accent, html`
@@ -185,12 +204,12 @@ function renderPage(page, { tagCode = '' } = {}) {
       ${d.contact_phone || d.contact_email ? html`<div class="card"><h2>Need anything?</h2>
         ${d.contact_phone ? html`<a class="b" href="tel:${d.contact_phone.replace(/[^\d+]/g, '')}">Call your host</a>` : ''}
         ${d.contact_email ? html`<a class="b alt" href="mailto:${d.contact_email}">Email your host</a>` : ''}</div>` : ''}
-      </div>`);
+      </div>`, { theme: d.theme });
   }
   // links
   return publicShell(d.title || 'Links', d.accent, html`
     <div class="hero">${logo}<h1>${d.title}</h1>${d.subtitle ? html`<p>${d.subtitle}</p>` : ''}</div>
-    <div class="wrap"><div class="card">${(d.links || []).map((l, i) => html`<a class="b ${i ? 'alt' : ''}" href="${go('link-' + i)}">${l.label}</a>`)}</div></div>`);
+    <div class="wrap"><div class="card">${(d.links || []).map((l, i) => html`<a class="b ${i ? 'alt' : ''}" href="${go('link-' + i)}">${l.label}</a>`)}</div></div>`, { theme: d.theme });
 }
 
 // Where a /go/ click should land. Returns URL or null.
@@ -227,4 +246,4 @@ function noticePage(title, message, { status = '' } = {}) {
     <div class="wrap"><div class="card" style="text-align:center">${status}</div></div>`);
 }
 
-module.exports = { TEMPLATES, parseForm, editorFields, renderPage, clickTarget, vcard, noticePage, publicShell };
+module.exports = { THEMES, TEMPLATES, parseForm, editorFields, renderPage, clickTarget, vcard, noticePage, publicShell };
