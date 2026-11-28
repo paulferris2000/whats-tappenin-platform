@@ -455,7 +455,19 @@ r.get('/account', (req, res) => {
     <div class="f"><label for="cp">Current password</label><input id="cp" type="password" name="current" autocomplete="current-password" required></div>
     <div class="f"><label for="np">New password <span class="hint">at least 10 characters</span></label><input id="np" type="password" name="password" autocomplete="new-password" required></div>
     <button class="btn">Update password</button></form>
-    <p class="hint" style="margin-top:16px">Want your account and data deleted? Contact us and we'll remove it.</p></div></div>`));
+    <p class="hint" style="margin-top:16px">Want your account and data deleted? Contact us and we'll remove it.</p></div>
+  <div class="card"><h2>Monthly report</h2><p class="hint">On the 1st of each month we email you last month's taps, review clicks, busiest spots and, once Google is connected, your new reviews.</p>
+    <form method="post" action="/app/account/report">${csrfField(req)}<label class="check f"><input type="checkbox" name="monthly_report" value="1" ${u.monthly_report ? 'checked' : ''}><span>Email me a monthly report</span></label>
+    <div class="row"><button class="btn sm">Save</button><a class="btn sm ghost" href="/app/report" target="_blank" rel="noopener">Preview last month's report</a></div></form></div></div>`));
+});
+r.post('/account/report', (req, res) => {
+  db.prepare('UPDATE users SET monthly_report=? WHERE id=?').run(req.body.monthly_report ? 1 : 0, req.user.id);
+  back(res, '/app/account', req.body.monthly_report ? 'Monthly reports switched on.' : 'Monthly reports switched off.');
+});
+r.get('/report', (req, res) => {
+  const R = require('../report');
+  res.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'");
+  res.send(R.build(req.user).html);
 });
 r.post('/account', (req, res) => {
   const email = A.clip(req.body.email, 200).toLowerCase();

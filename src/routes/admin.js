@@ -119,6 +119,18 @@ function assignCodes(userId, text, actorId, picked = []) {
   return { ok, bad };
 }
 
+r.get('/customers/:id/report', (req, res) => {
+  const u = getCustomer(req); if (!u) return res.status(404).send('Not found');
+  res.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'");
+  res.send(require('../report').build(u).html);
+});
+r.post('/customers/:id/report', async (req, res) => {
+  const u = getCustomer(req); if (!u) return res.status(404).send('Not found');
+  if (!require('../mail').enabled()) return back(res, `/admin/customers/${u.id}`, "Email sending isn't switched on yet, so the report can't be emailed. Use Preview to see it.", 'err');
+  const ok = await require('../report').send(u, undefined, req.user.email);
+  back(res, `/admin/customers/${u.id}`, ok ? `Report sent to ${req.user.email}.` : 'Sending failed. Check the email settings.', ok ? 'ok' : 'err');
+});
+
 r.post('/customers/:id/details', (req, res) => {
   const u = getCustomer(req); if (!u) return res.status(404).send('Not found');
   const bn = A.clip(req.body.business_name, 120);
@@ -157,6 +169,9 @@ r.get('/customers/:id', async (req, res) => {
   res.send(adm(req, u.business_name || u.name, html`
   <div class="top"><div><h1>${u.business_name || u.name || u.email}</h1><p class="sub">${u.name} · ${u.email}${u.phone ? ' · ' + u.phone : ''} · joined ${fmtDate(u.created_at)}</p></div>${badge(u)}</div>
   ${!(u.business_name || '').trim() ? html`<div class="flash warn">This customer has no business name yet, so they show as "${u.name || u.email}" in lists. Add one below.</div>` : ''}
+  <div class="row" style="margin-bottom:14px"><a class="btn sm ghost" href="/admin/customers/${u.id}/report" target="_blank" rel="noopener">Preview monthly report</a>
+    <form method="post" action="/admin/customers/${u.id}/report">${csrfField(req)}<button class="btn sm ghost">Email the report to me</button></form>
+    <span class="hint">Monthly report: ${u.monthly_report ? 'on' : 'off'}${u.last_report_month ? ' · last sent for ' + u.last_report_month : ''}</span></div>
   <details class="box" ${!(u.business_name || '').trim() ? 'open' : ''}><summary>Business details</summary>
     <form method="post" action="/admin/customers/${u.id}/details" style="margin-top:12px">${csrfField(req)}<div class="fgrid">
       <div class="f"><label for="dbn">Business name</label><input id="dbn" name="business_name" value="${u.business_name}" maxlength="120" required></div>

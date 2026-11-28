@@ -49,5 +49,6 @@ app.use((err, req, res, next) => { console.error(err); res.status(500).send('Som
 if (require.main === module) {
   app.listen(cfg.PORT, () => console.log(`What's Tappenin'? platform running on ${cfg.BASE_URL}`));
   reviews.startScheduler();
+  require('./report').startScheduler();
 }
 module.exports = app;

@@ -460,6 +460,34 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(x.status !== 200 || !x.text_.includes('Harbour Kitchen'), 'customers cannot see enquiries');
   }
 
+  console.log('Monthly report');
+  {
+    const R = require('../src/report');
+    const now = new Date(); const lm = R.lastMonth(now);
+    const tg = db.prepare('SELECT id FROM tags WHERE user_id=? LIMIT 1').get(custId);
+    for (let i = 0; i < 5; i++) db.prepare('INSERT INTO taps (tag_id,user_id,ts,device) VALUES (?,?,?,?)').run(tg.id, custId, lm.start + 3600e3 * (i + 1), 'ios');
+    const u = db.prepare('SELECT * FROM users WHERE id=?').get(custId);
+    const rep = R.build(u, lm);
+    ok(rep.data.taps >= 5 && rep.subject.includes(lm.label) && rep.html.includes('See your dashboard') && rep.text.includes('Turn them off'), 'report counts last month and has an opt-out');
+    ok(!rep.html.includes('<script'), 'report email has no scripts');
+    let x = await cust.req('/app/report');
+    ok(x.status === 200 && x.text_.includes(lm.label), 'customer can preview their report');
+    await cust.post('/app/account/report', {}, '/app/account');
+    ok(db.prepare('SELECT monthly_report FROM users WHERE id=?').get(custId).monthly_report === 0, 'customer can switch reports off');
+    await cust.post('/app/account/report', { monthly_report: '1' }, '/app/account');
+    x = await admin.req(`/admin/customers/${custId}/report`);
+    ok(x.status === 200 && x.text_.includes(lm.label), 'admin can preview a customer report');
+    ok(await R.sendDue(now) === 0, 'nothing is sent while email is off');
+    db.prepare('UPDATE users SET created_at=? WHERE id=?').run(lm.start - 86400e3, custId);
+    const mail = require('../src/mail'); const sentTo = [];
+    const orig = { enabled: mail.enabled, send: mail.send };
+    mail.enabled = () => true; mail.send = async (to, subj) => { sentTo.push([to, subj]); return true; };
+    const n1 = await R.sendDue(new Date(lm.end + 2 * 86400e3)); const n2 = await R.sendDue(new Date(lm.end + 2 * 86400e3));
+    mail.enabled = orig.enabled; mail.send = orig.send;
+    ok(n1 >= 1 && n2 === 0 && sentTo.some(([to]) => to === 'sam@cafe.test'), 'report sent once per month to active customers');
+    ok(await R.sendDue(new Date(lm.end + 3600e3)) === 0, 'not sent before 9am on the 1st');
+  }
+
   console.log('Guides');
   {
     let g = await cust.req('/app/guides');
