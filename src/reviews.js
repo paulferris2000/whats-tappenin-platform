@@ -160,84 +160,9 @@ async function tripadvisorLive(locationId) {
   if (!res.ok || j.error) throw new Error((j.error && j.error.message) || `Tripadvisor returned ${res.status}`);
   return { rating: j.rating ? Number(j.rating) : null, count: Number(j.num_reviews || 0), url: /^https:\/\//.test(j.web_url || '') ? j.web_url : '', name: j.name || '' };
 }
-// ---------- Google by link (Places API) ----------
-// A customer can paste a Google Maps / review link instead of signing in. Google's terms let us keep
-// only the place ID, so the rating and count are fetched live (memoised in memory for a few minutes).
-// external_id is 'place:<id>', or 'pending:<link>' while no Places key is configured.
-const placesAvailable = () => !!cfg.GOOGLE_PLACES_API_KEY;
-const GOOGLE_HOST = /^(?:[\w-]+\.)*(?:google\.[a-z.]{2,6}|goo\.gl|g\.page|g\.co)$/i;
-const PLACE_ID = /^(?:ChIJ|GhIJ|EhIJ|Ei)[\w-]{10,250}$/;
-function placeIdFrom(u) {
-  for (const k of ['placeid', 'place_id', 'query_place_id']) { const v = u.searchParams.get(k); if (v && PLACE_ID.test(v)) return v; }
-  const m = /place_id:([\w-]{10,250})/.exec(decodeURIComponent(u.href)); return m && PLACE_ID.test(m[1]) ? m[1] : '';
-}
-// Follow short links (maps.app.goo.gl, g.page …) but only ever to Google hosts.
-async function expandGoogleLink(input) {
-  let u; try { u = new URL(String(input).trim()); } catch { return null; }
-  for (let hop = 0; hop < 6; hop++) {
-    if (u.protocol !== 'https:' || !GOOGLE_HOST.test(u.hostname)) return null;
-    if (placeIdFrom(u) || /\/maps\/place\//.test(u.pathname) || (/\/search$/.test(u.pathname) && u.searchParams.get('q'))) return u;
-    const res = await fetch(u.href, { redirect: 'manual', signal: AbortSignal.timeout(6000), headers: { 'user-agent': 'Mozilla/5.0' } }).catch(() => null);
-    const loc = res && res.status >= 300 && res.status < 400 && res.headers.get('location');
-    if (!loc) return u;
-    u = new URL(loc, u);
-  }
-  return u;
-}
-async function placesSearch(text, bias) {
-  const body = { textQuery: text, maxResultCount: 1 };
-  if (bias) body.locationBias = { circle: { center: bias, radius: 2000 } };
-  const res = await fetch('https://places.googleapis.com/v1/places:searchText', { method: 'POST', signal: AbortSignal.timeout(8000),
-    headers: { 'content-type': 'application/json', 'X-Goog-Api-Key': cfg.GOOGLE_PLACES_API_KEY, 'X-Goog-FieldMask': 'places.id' }, body: JSON.stringify(body) });
-  const j = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((j.error && j.error.message) || `Google returned ${res.status}`);
-  return (j.places && j.places[0] && j.places[0].id) || '';
-}
-// Turn a pasted link (or a plain "Business name, Town") into a Google place ID.
-async function resolveGooglePlace(input) {
-  const s = String(input || '').trim().slice(0, 2000);
-  if (PLACE_ID.test(s)) return s;
-  if (/^https?:\/\//i.test(s)) {
-    const u = await expandGoogleLink(s);
-    if (!u) return '';
-    const direct = placeIdFrom(u); if (direct) return direct;
-    const pm = /\/maps\/place\/([^/]+)/.exec(u.pathname);
-    const at = /@(-?\d+\.\d+),(-?\d+\.\d+)/.exec(u.pathname);
-    const text = pm ? decodeURIComponent(pm[1].replace(/\+/g, ' ')) : u.searchParams.get('q');
-    return text ? placesSearch(text, at ? { latitude: Number(at[1]), longitude: Number(at[2]) } : null) : '';
-  }
-  return s.length >= 3 ? placesSearch(s) : '';
-}
-const placeCache = new Map();
-async function googlePlaceLive(placeId) {
-  const hit = placeCache.get(placeId); if (hit && hit.exp > Date.now()) return hit.v;
-  const res = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}`, { signal: AbortSignal.timeout(6000),
-    headers: { 'X-Goog-Api-Key': cfg.GOOGLE_PLACES_API_KEY, 'X-Goog-FieldMask': 'displayName,formattedAddress,rating,userRatingCount,googleMapsUri' } });
-  const j = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((j.error && j.error.message) || `Google returned ${res.status}`);
-  const v = { rating: j.rating ? Number(j.rating) : null, count: Number(j.userRatingCount || 0), name: (j.displayName && j.displayName.text) || '', address: j.formattedAddress || '',
-    url: /^https:\/\//.test(j.googleMapsUri || '') ? j.googleMapsUri : '', reviewUrl: `https://search.google.com/local/writereview?placeid=${encodeURIComponent(placeId)}` };
-  placeCache.set(placeId, { v, exp: Date.now() + 5 * 60e3 });
-  if (placeCache.size > 2000) placeCache.delete(placeCache.keys().next().value);
-  return v;
-}
-const isGoogleLink = s => s.platform === 'google' && /^(place|pending):/.test(s.external_id || '');
-
-// Adds .live / .liveError to Tripadvisor and Google-by-link sources (in parallel, short timeout).
+// Adds .live / .liveError to Tripadvisor sources (in parallel, short timeout).
 async function withLive(sources) {
   await Promise.all(sources.map(async s => {
-    if (isGoogleLink(s)) {
-      if (!placesAvailable()) { s.liveError = 'off'; return; }
-      try {
-        if (s.external_id.startsWith('pending:')) {   // saved before the key existed: resolve it now
-          const id = await resolveGooglePlace(s.external_id.slice(8));
-          if (!id) { s.liveError = "We couldn't find that business on Google. Remove it and paste the link again."; return; }
-          db.prepare('UPDATE review_sources SET external_id=? WHERE id=?').run('place:' + id, s.id); s.external_id = 'place:' + id;
-        }
-        s.live = await googlePlaceLive(s.external_id.slice(6));
-      } catch (e) { s.liveError = e.message; }
-      return;
-    }
     if (s.platform !== 'tripadvisor' || !s.external_id) return;
     if (!taAvailable()) { s.liveError = 'off'; return; }
     try { s.live = await tripadvisorLive(s.external_id); } catch (e) { s.liveError = e.message; }
@@ -245,4 +170,4 @@ async function withLive(sources) {
   return sources;
 }
 
-module.exports = { placesAvailable, resolveGooglePlace, googlePlaceLive, isGoogleLink, GOOGLE_HOST, taAvailable, parseTripadvisorId, withLive, available, startAuth, checkState, finishAuth, connection, listLocations, refresh, refreshDue, disconnect, startScheduler };
+module.exports = { taAvailable, parseTripadvisorId, withLive, available, startAuth, checkState, finishAuth, connection, listLocations, refresh, refreshDue, disconnect, startScheduler };

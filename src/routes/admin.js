@@ -184,7 +184,7 @@ r.get('/customers/:id', async (req, res) => {
     <div class="card"><h2>Access</h2>
       <form method="post" action="/admin/customers/${u.id}/link">${csrfField(req)}<button class="btn sm ghost" name="kind" value="${u.password_hash ? 'reset' : 'invite'}">${u.password_hash ? 'Create password reset link' : 'Create new invite link'}</button></form>
       <p class="hint" style="margin-top:10px">Last sign-in: ${fmtDateTime(u.last_login_at)}</p>
-      <p class="hint">Review listings: ${(() => { const n = db.prepare("SELECT platform, COUNT(*) c FROM review_sources WHERE user_id=? AND (platform='tripadvisor' OR external_id LIKE 'place:%' OR external_id LIKE 'pending:%') GROUP BY platform").all(u.id); return n.length ? n.map(x => `${x.platform === 'google' ? 'Google' : 'Tripadvisor'} ${x.c}`).join(' · ') : 'none added yet'; })()}</p>
+      <p class="hint">Review listings: ${(() => { const n = db.prepare("SELECT platform, COUNT(*) c FROM review_sources WHERE user_id=? AND (platform='tripadvisor' OR external_id LIKE 'accounts/%') GROUP BY platform").all(u.id); return n.length ? n.map(x => `${x.platform === 'google' ? 'Google' : 'Tripadvisor'} ${x.c}`).join(' · ') : 'none added yet'; })()}</p>
       <form method="post" action="/admin/customers/${u.id}/details" style="margin-top:12px">${csrfField(req)}
         <div class="f"><label for="nt">Internal notes</label><textarea id="nt" name="notes" maxlength="4000">${u.notes}</textarea></div><button class="btn sm ghost">Save notes</button></form></div>
   </div>
