@@ -134,7 +134,7 @@ r.get('/tags/:id', (req, res) => {
       <div class="copy"><input id="tl" readonly value="${tagUrl(t.code)}"><button class="btn sm ghost" type="button" data-copy="tl">Copy</button></div>
       <p style="margin-top:14px"><a href="${tagUrl(t.code)}" target="_blank" rel="noopener">Test it →</a> <span class="hint">(test visits count as taps)</span></p></div></div>
     <div>${(() => { const pg = t.mode === 'page' && t.page_id ? db.prepare('SELECT * FROM pages WHERE id=? AND user_id=?').get(t.page_id, req.user.id) : null;
-      return D.designCard(req, { tag: t, page: pg, base: pg ? `/app/pages/${pg.id}` : '', editHref: pg ? `/app/pages/${pg.id}` : '', ret: `/app/tags/${t.id}`, convertAction: `/app/tags/${t.id}/convert` }); })()}</div></div>`));
+      return D.designCard(req, { tag: t, page: pg, base: pg ? `/app/pages/${pg.id}` : '', editHref: pg ? `/app/pages/${pg.id}` : '', ret: `/app/tags/${t.id}`, createAction: `/app/tags/${t.id}/design-page` }); })()}</div></div>`));
 });
 
 r.post('/tags/:id', (req, res) => {
@@ -155,11 +155,11 @@ r.post('/tags/:id', (req, res) => {
   back(res, `/app/tags/${t.id}`, 'Saved. Taps now go to the new destination.');
 });
 
-r.post('/tags/:id/convert', (req, res) => {
+r.post('/tags/:id/design-page', (req, res) => {
   const t = ownTag(req); if (!t) return res.status(404).send('Not found');
-  if (t.mode !== 'url' || !t.target_url) return back(res, `/app/tags/${t.id}`, 'This tag already opens a page.', 'err');
-  D.convertTag(t, req.user, req.user.id);
-  back(res, `/app/tags/${t.id}`, 'Done! Your tag now opens a branded page. Pick a theme and add your logo below.');
+  if (t.mode === 'page' && t.page_id) return back(res, `/app/tags/${t.id}`, 'This tag already has a page.', 'err');
+  const pid = D.createDesignedPage(t, req.user, req.body, req.user.id);
+  back(res, `/app/tags/${t.id}`, 'Page created with your design. Add your logo below, then fill in the wording.');
 });
 r.post('/pages/:id/style', (req, res) => {
   const p = ownPage(req); if (!p) return res.status(404).send('Not found');

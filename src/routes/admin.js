@@ -420,17 +420,17 @@ r.get('/tags/:id', async (req, res) => {
       ${pagesList.length ? html`<div class="f"><label for="pg">…or customer page</label><select id="pg" name="page_id"><option value="">(use web address)</option>${pagesList.map(p => html`<option value="${p.id}" ${t.mode === 'page' && t.page_id === p.id ? 'selected' : ''}>${p.name}</option>`)}</select></div>` : ''}
       <label class="check f"><input type="checkbox" name="enabled" value="1" ${t.enabled ? 'checked' : ''}><span>Switched on</span></label>
       <button class="btn">Save</button></form></div></div>
-  ${owner ? (() => { const pg = t.mode === 'page' && t.page_id ? db.prepare('SELECT * FROM pages WHERE id=? AND user_id=?').get(t.page_id, owner.id) : null;
-    return D.designCard(req, { tag: t, page: pg, base: pg ? `/admin/customers/${owner.id}/pages/${pg.id}` : '', editHref: pg ? `/admin/customers/${owner.id}/pages/${pg.id}` : '', ret: `/admin/tags/${t.id}`, convertAction: `/admin/tags/${t.id}/convert` }); })() : ''}`));
+  ${(() => { const pg = owner && t.mode === 'page' && t.page_id ? db.prepare('SELECT * FROM pages WHERE id=? AND user_id=?').get(t.page_id, owner.id) : null;
+    return D.designCard(req, { tag: t, page: pg, base: pg ? `/admin/customers/${owner.id}/pages/${pg.id}` : '', editHref: pg ? `/admin/customers/${owner.id}/pages/${pg.id}` : '', ret: `/admin/tags/${t.id}`, createAction: owner ? `/admin/tags/${t.id}/design-page` : '' }); })()}`));
 });
 
-r.post('/tags/:id/convert', (req, res) => {
+r.post('/tags/:id/design-page', (req, res) => {
   const t = getTag(req); if (!t) return res.status(404).send('Not found');
   const owner = t.user_id ? db.prepare('SELECT * FROM users WHERE id=?').get(t.user_id) : null;
   if (!owner) return back(res, `/admin/tags/${t.id}`, 'Assign the tag to a customer first.', 'err');
-  if (t.mode !== 'url' || !t.target_url) return back(res, `/admin/tags/${t.id}`, 'This tag already opens a page.', 'err');
-  D.convertTag(t, owner, req.user.id);
-  back(res, `/admin/tags/${t.id}`, 'Tag now opens a branded page. Choose a theme and logo below.');
+  if (t.mode === 'page' && t.page_id) return back(res, `/admin/tags/${t.id}`, 'This tag already has a page.', 'err');
+  D.createDesignedPage(t, owner, req.body, req.user.id);
+  back(res, `/admin/tags/${t.id}`, 'Page created with that design. Add a logo below, then fill in the wording.');
 });
 r.post('/customers/:id/pages/:pid/style', (req, res) => {
   const u = getCustomer(req), p = custPage(req); if (!u || !p) return res.status(404).send('Not found');

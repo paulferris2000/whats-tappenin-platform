@@ -260,11 +260,20 @@ globalThis.fetch = async (url, opts = {}) => {
   // URL tag -> branded page
   db.prepare("UPDATE tags SET user_id=?, mode='url', target_url='https://g.page/r/abc/review', page_id=NULL WHERE id=?").run(custId, tags[1].id);
   r = await cust.req(`/app/tags/${tags[1].id}`);
-  ok(r.text_.includes('Turn into a branded page'), 'web-address tag offers to become a branded page');
-  r = await cust.post(`/app/tags/${tags[1].id}/convert`, {}, `/app/tags/${tags[1].id}`);
+  ok(r.text_.includes('Branded page with a button to my current link') && (r.text_.match(/name="theme"/g) || []).length === 5, 'web-address tag offers a themed branded page');
+  r = await cust.post(`/app/tags/${tags[1].id}/design-page`, { template: 'from_link', theme: 'warm', accent: '#2E7D5B' }, `/app/tags/${tags[1].id}`);
   const t1 = db.prepare('SELECT * FROM tags WHERE id=?').get(tags[1].id);
   const newPg = db.prepare('SELECT * FROM pages WHERE id=?').get(t1.page_id);
-  ok(t1.mode === 'page' && newPg.template === 'reviews' && JSON.parse(newPg.data).google_url === 'https://g.page/r/abc/review', 'converted to a review page with the same Google link');
+  ok(t1.mode === 'page' && newPg.template === 'reviews' && JSON.parse(newPg.data).google_url === 'https://g.page/r/abc/review' && JSON.parse(newPg.data).theme === 'warm', 'converted to a review page with the same Google link and chosen theme');
+  // brand-new tag with no destination
+  db.prepare("UPDATE tags SET user_id=?, mode='url', target_url='', page_id=NULL WHERE id=?").run(custId, tags[2].id);
+  r = await cust.req(`/app/tags/${tags[2].id}`);
+  ok(r.text_.includes('Create page with this design') && (r.text_.match(/name="theme"/g) || []).length === 5, 'new tag shows theme options straight away');
+  r = await cust.post(`/app/tags/${tags[2].id}/design-page`, { template: 'guide', theme: 'midnight', accent: '#FF6B4A' }, `/app/tags/${tags[2].id}`);
+  const t2 = db.prepare('SELECT * FROM tags WHERE id=?').get(tags[2].id), p2 = db.prepare('SELECT * FROM pages WHERE id=?').get(t2.page_id);
+  ok(t2.mode === 'page' && p2.template === 'guide' && JSON.parse(p2.data).theme === 'midnight', 'new tag gets a themed guest guide in one step');
+  r = await cust.req(`/app/tags/${tags[2].id}`);
+  ok(r.text_.includes('Save design') && r.text_.includes('Upload'), 'after creating, theme and logo options stay on the tag');
   r = await admin.req(`/admin/tags/${tags[1].id}`);
   ok(r.text_.includes('Save design'), 'admin tag screen shows the design panel too');
   r = await admin.post(`/admin/customers/${custId}/pages/${newPg.id}/style`, { theme: 'midnight', accent: '#FF6B4A', ret: `/admin/tags/${tags[1].id}` }, `/admin/tags/${tags[1].id}`);
