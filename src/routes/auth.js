@@ -70,19 +70,26 @@ r.post('/signup', (req, res) => {
 });
 
 // Forgot / reset password
-r.get('/forgot', (req, res) => res.send(authPage('Reset password', html`<h1>Reset your password</h1>
-  ${req.query.sent ? ok('If that email has an account, we\'ve sent a reset link. It expires in 2 hours.') : ''}
-  ${mail.enabled() ? html`<form method="post" action="/forgot"><div class="f"><label for="e">Email</label><input id="e" type="email" name="email" required></div><button class="btn">Send reset link</button></form>`
+r.get('/forgot', (req, res) => res.send(authPage('Reset password', req.query.sent
+  ? html`<h1>Check your email</h1>
+    <div class="flash ok" role="status">If that email has an account, we've sent it a link to reset your password.</div>
+    <p>The link works for 2 hours. It can take a minute to arrive, so check your spam or junk folder too.</p>
+    <p class="alt"><a href="/forgot">Try a different email</a> · <a href="/login">Back to sign in</a></p>`
+  : html`<h1>Reset your password</h1>
+  ${mail.enabled() ? html`<p class="sub" style="margin-bottom:18px">Enter the email you sign in with and we'll send you a reset link.</p><form method="post" action="/forgot" data-busy="Sending…"><div class="f"><label for="e">Email</label><input id="e" type="email" name="email" autocomplete="email" required></div><button class="btn">Send reset link</button></form>`
     : html`<p>Please contact us${cfg.SUPPORT_EMAIL ? html` at <b>${cfg.SUPPORT_EMAIL}</b>` : ''} and we'll send you a secure reset link.</p>`}
   <p class="alt"><a href="/login">Back to sign in</a></p>`)));
-r.post('/forgot', async (req, res) => {
-  const email = A.clip(req.body.email, 200).toLowerCase();
-  if (!A.limited('forgot:' + req.ip, 5, 60 * 60e3)) {
+r.post('/forgot', (req, res) => {
+  const email = A.clip(req.body.email, 200).trim().toLowerCase();
+  if (A.limited('forgot:' + req.ip, 10, 60 * 60e3)) console.log('Password reset: too many requests from one address');
+  else {
     const u = db.prepare('SELECT * FROM users WHERE email=?').get(email);
     if (u && u.account_status !== 'cancelled') {
       const t = A.createToken(u.id, 'reset', 2);
-      await mail.send(u.email, `Reset your ${cfg.BRAND} password`, `Hi ${u.name || ''},\n\nUse this link to set a new password (valid for 2 hours):\n${cfg.BASE_URL}/reset/${t}\n\nIf you didn't ask for this, you can ignore this email.`);
-    }
+      // Send in the background so the page responds straight away.
+      mail.send(u.email, `Reset your ${cfg.BRAND} password`, `Hi ${u.name || ''},\n\nUse this link to set a new password (valid for 2 hours):\n${cfg.BASE_URL}/reset/${t}\n\nIf you didn't ask for this, you can ignore this email.`)
+        .then(sent => console.log(`Password reset: email ${sent ? 'sent' : 'NOT sent'} for user ${u.id}`));
+    } else console.log('Password reset: no active account for that email');
   }
   res.redirect('/forgot?sent=1');
 });

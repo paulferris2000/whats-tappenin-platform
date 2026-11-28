@@ -107,6 +107,13 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(ev.status === 403, 'sign-in forms still reject other websites');
   }
   const custId = db.prepare("SELECT id FROM users WHERE email='sam@cafe.test'").get().id;
+  {
+    const f = await new Client().req('/forgot', { method: 'POST', form: { email: ' Sam@Cafe.test ' } });
+    ok(f.status === 302 && f.headers.get('location') === '/forgot?sent=1', 'forgot password responds straight away');
+    const fg = await new Client().req('/forgot?sent=1');
+    ok(fg.text_.includes('Check your email') && !fg.text_.includes('name="email"'), 'forgot password shows a clear "check your email" screen');
+    ok(db.prepare("SELECT COUNT(*) n FROM tokens t JOIN users u ON u.id=t.user_id WHERE u.email='sam@cafe.test' AND t.kind='reset'").get().n === 1, 'reset link created for the account (email matched ignoring case and spaces)');
+  }
   r = await cust.req('/app');
   ok(r.status === 200 && r.text_.includes('No tags yet'), 'brand-new customer with no tags can open their dashboard');
   r = await admin.req(`/admin/customers/${custId}`);
