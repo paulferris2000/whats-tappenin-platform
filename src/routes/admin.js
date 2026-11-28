@@ -11,6 +11,7 @@ const stats = require('../stats');
 const { dashboardBody, tagUrl, upload, imageExt } = require('./app');
 const P = require('../pages');
 const D = require('../design');
+const TT = require('../tagtypes');
 const crypto = require('crypto');
 const billing = require('./billing');
 const mail = require('../mail');
@@ -355,32 +356,98 @@ r.post('/customers/:id/pages/:pid/logo/remove', (req, res) => {
 
 // ---------- tags inventory ----------
 r.get('/tags', (req, res) => {
-  const q = A.clip(req.query.q, 60).toUpperCase(), f = String(req.query.f || ''), batch = A.clip(req.query.batch, 60);
-  const rows = db.prepare(`SELECT t.*, u.email, u.business_name, u.name, (SELECT COUNT(*) FROM taps x WHERE x.tag_id=t.id) taps
-    FROM tags t LEFT JOIN users u ON u.id=t.user_id
-    WHERE (?='' OR t.code LIKE ? OR UPPER(t.label) LIKE ? OR UPPER(u.email) LIKE ? OR UPPER(u.business_name) LIKE ?)
-      AND (?='' OR (?='free' AND t.user_id IS NULL) OR (?='used' AND t.user_id IS NOT NULL) OR (?='off' AND t.enabled=0))
-      AND (?='' OR t.batch=?)
-    ORDER BY t.id DESC LIMIT 500`).all(q, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, f, f, f, f, batch, batch);
-  const batches = db.prepare("SELECT batch, product, COUNT(*) n, SUM(user_id IS NOT NULL) used, MIN(created_at) ts FROM tags WHERE batch<>'' GROUP BY batch ORDER BY ts DESC LIMIT 30").all();
-  const tab = (k, l) => html`<a class="${f === k ? 'on' : ''}" href="/admin/tags?f=${k}">${l}</a>`;
-  res.send(adm(req, 'Tags', html`<div class="top"><div><h1>Tags</h1><p class="sub">Generate links for new NFC products, then write them to chips.</p></div></div>
-  <div class="grid g2">
-    <div class="card"><h2>Generate a batch</h2><form method="post" action="/admin/tags/generate">${csrfField(req)}<div class="fgrid">
-      <div class="f"><label for="c">How many</label><input id="c" type="number" name="count" min="1" max="1000" value="25" required></div>
-      <div class="f"><label for="pr">Product</label><select id="pr" name="product"><option>Review stand</option><option>Table tag</option><option>Business card</option><option>Welcome plaque</option><option>Hotel room tag</option><option>Sticker</option><option>Custom</option></select></div>
-      <div class="f full"><label for="bn">Batch name <span class="hint">optional, e.g. order or supplier reference</span></label><input id="bn" name="batch" maxlength="60"></div>
-    </div><button class="btn">Generate</button></form></div>
-    <div class="card"><h2>Recent batches</h2>${batches.length ? html`<div class="scroll"><table><thead><tr><th>Batch</th><th>Product</th><th class="n">Used</th><th></th></tr></thead><tbody>${batches.map(b => html`<tr><td><a href="/admin/tags?batch=${encodeURIComponent(b.batch)}">${b.batch}</a></td><td>${b.product}</td><td class="n">${b.used}/${b.n}</td>
-      <td class="n"><a class="btn sm ghost" href="/admin/tags/export.csv?batch=${encodeURIComponent(b.batch)}">CSV</a></td></tr>`)}</tbody></table></div>` : html`<p class="hint">No batches yet.</p>`}</div>
+  const view = ['stock', 'live', 'setup', 'frozen', 'off', 'all'].includes(req.query.view) ? req.query.view : 'all';
+  const type = A.clip(req.query.type, 60), q = A.clip(req.query.q, 60).toLowerCase(), batch = A.clip(req.query.batch, 60), cust = Number(req.query.customer) || 0;
+  const since = Date.now() - 30 * DAY;
+  const all = db.prepare(`SELECT t.*, u.email, u.business_name, u.name, p.name page_name,
+      (SELECT COUNT(*) FROM taps x WHERE x.tag_id=t.id AND x.ts>=?) taps30, (SELECT MAX(ts) FROM taps x WHERE x.tag_id=t.id) last_tap
+    FROM tags t LEFT JOIN users u ON u.id=t.user_id LEFT JOIN pages p ON p.id=t.page_id ORDER BY t.id DESC LIMIT 5000`).all(since);
+  const access = new Map();
+  const ownerOk = id => { if (!access.has(id)) access.set(id, A.access(db.prepare('SELECT * FROM users WHERE id=?').get(id)).ok); return access.get(id); };
+  all.forEach(t => { t.status = TT.tagStatus(t, t.user_id ? ownerOk(t.user_id) : true); });
+  const counts = Object.fromEntries(Object.keys(TT.STATUS).map(k => [k, all.filter(t => t.status === k).length]));
+  const inView = all.filter(t => view === 'all' || t.status === view);
+  const typeCounts = {}; inView.forEach(t => { const k = t.product || 'Untyped'; typeCounts[k] = (typeCounts[k] || 0) + 1; });
+  const rows = inView.filter(t => (!type || (t.product || 'Untyped') === type) && (!batch || t.batch === batch) && (!cust || t.user_id === cust) &&
+    (!q || [t.code, t.label, t.product, t.batch, t.email, t.business_name, t.name].some(v => String(v || '').toLowerCase().includes(q))));
+  const customers = db.prepare('SELECT DISTINCT u.id, u.business_name, u.name, u.email FROM tags t JOIN users u ON u.id=t.user_id ORDER BY u.business_name, u.name').all();
+  const stockByType = {}; all.filter(t => t.status === 'stock').forEach(t => { const k = t.product || 'Untyped'; stockByType[k] = (stockByType[k] || 0) + 1; });
+  const qs = o => { const p = new URLSearchParams({ view, type, q: req.query.q || '', batch, customer: cust || '', ...o }); [...p.keys()].forEach(k => { if (!p.get(k)) p.delete(k); }); return '/admin/tags?' + p; };
+  const dest = t => t.mode === 'page' ? (t.page_name ? html`Page: ${t.page_name}` : html`<span class="hint">No page</span>`) : (t.target_url ? html`<span class="hint">${t.target_url.replace(/^https?:\/\//, '').slice(0, 34)}</span>` : html`<span class="hint">Not set</span>`);
+  const shown = rows.slice(0, 500);
+  res.send(adm(req, 'Tags', html`<div class="top"><div><h1>Tags</h1><p class="sub">${num(all.length)} tags · ${num(counts.stock)} in stock</p></div>
+    <div class="row"><a class="btn ghost" href="/admin/tags/export.csv">Export all (CSV)</a></div></div>
+  <div class="grid tiles" style="margin-bottom:16px">
+    <a class="stat tile ${view === 'all' ? 'on' : ''}" href="${qs({ view: 'all', type: '' })}"><div class="l">All tags</div><div class="v">${num(all.length)}</div></a>
+    ${['live', 'setup', 'stock', 'frozen', 'off'].map(k => html`<a class="stat tile ${view === k ? 'on' : ''}" href="${qs({ view: k, type: '' })}" title="${TT.STATUS[k].desc}"><div class="l"><span class="badge ${TT.STATUS[k].cls}">${TT.STATUS[k].label}</span></div><div class="v">${num(counts[k])}</div></a>`)}
   </div>
-  <form class="row" style="margin-bottom:14px" method="get"><input type="search" name="q" value="${req.query.q || ''}" placeholder="Search code, label or customer" style="max-width:360px" aria-label="Search tags"><button class="btn ghost">Search</button></form>
-  <nav class="tabs">${tab('', 'All')}${tab('free', 'Unassigned')}${tab('used', 'Assigned')}${tab('off', 'Switched off')}${batch ? html`<a class="on" href="/admin/tags">Batch: ${batch} ✕</a>` : ''}</nav>
-  <div class="card">${rows.length ? html`<div class="scroll"><table><thead><tr><th>Code</th><th>Product</th><th>Customer</th><th>Label</th><th class="n">Taps</th><th></th></tr></thead><tbody>
-  ${rows.map(t => html`<tr><td class="mono"><b>${t.code}</b>${t.enabled ? '' : html` <span class="badge b-mute">Off</span>`}</td><td>${t.product}</td>
-    <td>${t.user_id ? html`<a href="/admin/customers/${t.user_id}">${t.business_name || t.name || t.email}</a>` : html`<span class="hint">Unassigned</span>`}</td><td>${t.label}</td><td class="n">${num(t.taps)}</td>
-    <td class="n"><a class="btn sm ghost" href="/admin/tags/${t.id}">Manage</a></td></tr>`)}
-  </tbody></table></div>${rows.length === 500 ? html`<p class="hint">Showing the latest 500. Search to narrow down.</p>` : ''}` : html`<div class="empty">No tags found.</div>`}</div>`));
+  ${view === 'stock' && Object.keys(stockByType).length ? html`<div class="card"><h2>Stock by type</h2><div class="stockgrid">${TT.TAG_TYPES.concat(Object.keys(stockByType).filter(k => !TT.TAG_TYPES.includes(k))).filter(k => stockByType[k] !== undefined || TT.TAG_TYPES.includes(k)).map(k => html`<a class="stockitem" href="${qs({ type: k })}"><span>${k}</span><b class="${(stockByType[k] || 0) < TT.LOW_STOCK ? 'down' : ''}">${num(stockByType[k] || 0)}</b>${(stockByType[k] || 0) < TT.LOW_STOCK ? html`<small class="down">Low stock</small>` : ''}</a>`)}</div></div>` : ''}
+  <details class="box" ${all.length ? '' : 'open'}><summary>Generate a new batch of tags</summary><form method="post" action="/admin/tags/generate" style="margin-top:12px">${csrfField(req)}<div class="fgrid">
+    <div class="f"><label for="c">How many</label><input id="c" type="number" name="count" min="1" max="1000" value="25" required></div>
+    <div class="f"><label for="pr">Type</label><select id="pr" name="product">${TT.TAG_TYPES.map(t => html`<option>${t}</option>`)}</select></div>
+    <div class="f full"><label for="bn">Batch name <span class="hint">optional, e.g. order or supplier reference</span></label><input id="bn" name="batch" maxlength="60"></div>
+    </div><button class="btn">Generate</button></form></details>
+  <form class="row filters" method="get" action="/admin/tags" style="margin:14px 0">
+    <input type="hidden" name="view" value="${view}">${type ? html`<input type="hidden" name="type" value="${type}">` : ''}
+    <input type="search" name="q" value="${req.query.q || ''}" placeholder="Search code, label, customer or batch" aria-label="Search tags" style="max-width:320px">
+    <select name="customer" aria-label="Customer" style="max-width:240px"><option value="">All customers</option>${customers.map(c => html`<option value="${c.id}" ${cust === c.id ? 'selected' : ''}>${c.business_name || c.name || c.email}</option>`)}</select>
+    ${batch ? html`<input type="hidden" name="batch" value="${batch}"><a class="badge" href="${qs({ batch: '' })}">Batch: ${batch} ✕</a>` : ''}
+    <button class="btn ghost">Filter</button></form>
+  <nav class="tabs" aria-label="Tag types"><a class="${!type ? 'on' : ''}" href="${qs({ type: '' })}">All types (${num(inView.length)})</a>${Object.entries(typeCounts).sort((a, b) => b[1] - a[1]).map(([k, n]) => html`<a class="${type === k ? 'on' : ''}" href="${qs({ type: k })}">${k} (${num(n)})</a>`)}</nav>
+  <form method="post" action="/admin/tags/bulk" class="card" id="bulk">${csrfField(req)}<input type="hidden" name="ret" value="${qs({})}">
+    ${shown.length ? html`<div class="bulkbar row"><b><span data-selcount>0</span> selected</b>
+      <select name="action" aria-label="Bulk action" style="max-width:220px"><option value="">Choose an action…</option><option value="assign">Assign to customer…</option><option value="type">Change type…</option><option value="on">Switch on</option><option value="off">Switch off</option><option value="unassign">Return to stock</option><option value="export">Export selected (CSV)</option><option value="delete">Delete (unused stock only)</option></select>
+      <input name="email" type="email" placeholder="Customer email" aria-label="Customer email" style="max-width:220px" data-for="assign" hidden>
+      <select name="ptype" aria-label="New type" style="max-width:180px" data-for="type" hidden>${TT.TAG_TYPES.map(t => html`<option>${t}</option>`)}</select>
+      <button class="btn sm">Apply</button></div>
+    <div class="scroll"><table><thead><tr><th style="width:34px"><input type="checkbox" data-selall aria-label="Select all"></th><th>Code</th><th>Type</th><th>Status</th><th>Customer</th><th>Goes to</th><th class="n">Taps (30d)</th><th>Last tap</th><th></th></tr></thead><tbody>
+    ${shown.map(t => html`<tr><td><input type="checkbox" name="ids" value="${t.id}" aria-label="Select ${t.code}"></td>
+      <td><b class="mono">${t.code}</b>${t.label ? html`<br><span class="hint">${t.label}</span>` : ''}</td><td>${t.product || html`<span class="hint">–</span>`}</td>
+      <td><span class="badge ${TT.STATUS[t.status].cls}">${TT.STATUS[t.status].label}</span></td>
+      <td>${t.user_id ? html`<a href="/admin/customers/${t.user_id}">${t.business_name || t.name || t.email}</a>` : html`<span class="hint">–</span>`}</td>
+      <td>${t.user_id ? dest(t) : html`<span class="hint">–</span>`}</td><td class="n">${num(t.taps30)}</td><td>${t.last_tap ? fmtDate(t.last_tap) : '–'}</td>
+      <td class="n"><a class="btn sm ghost" href="/admin/tags/${t.id}">Manage</a></td></tr>`)}
+    </tbody></table></div>${rows.length > 500 ? html`<p class="hint">Showing 500 of ${num(rows.length)}. Use search or filters to narrow down.</p>` : ''}`
+    : html`<div class="empty">No tags here.${view === 'stock' ? ' Generate a batch above.' : ''}</div>`}
+  </form>`));
+});
+
+r.post('/tags/bulk', (req, res) => {
+  const ret = /^\/admin\/tags(\?[\w=&%+.-]*)?$/.test(req.body.ret || '') ? req.body.ret : '/admin/tags';
+  const ids = [].concat(req.body.ids || []).map(Number).filter(Boolean).slice(0, 2000);
+  if (!ids.length) return back(res, ret, 'Tick at least one tag first.', 'err');
+  const tags = ids.map(id => db.prepare('SELECT * FROM tags WHERE id=?').get(id)).filter(Boolean);
+  const act = req.body.action;
+  if (act === 'export') {
+    const cell = v => { let x = String(v ?? ''); if (/^[=+\-@]/.test(x)) x = "'" + x; return /[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; };
+    const out = ['code,nfc_url,activation_code,type,batch,label'].concat(tags.map(t => [t.code, tagUrl(t.code), t.claim_code, t.product, t.batch, t.label].map(cell).join(','))).join('\r\n');
+    res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="tags-selected.csv"' });
+    return res.send('﻿' + out);
+  }
+  if (!['on', 'off', 'type', 'unassign', 'delete', 'assign'].includes(act)) return back(res, ret, 'Choose an action.', 'err');
+  let n = 0, skipped = 0;
+  try {
+    const run = db.transaction(() => {
+      for (const t of tags) {
+        if (act === 'on' || act === 'off') { db.prepare('UPDATE tags SET enabled=? WHERE id=?').run(act === 'on' ? 1 : 0, t.id); n++; }
+        else if (act === 'type') { const pt = TT.TAG_TYPES.includes(req.body.ptype) ? req.body.ptype : null; if (!pt) throw Object.assign(new Error('Choose a type.'), { user: true }); db.prepare('UPDATE tags SET product=? WHERE id=?').run(pt, t.id); n++; }
+        else if (act === 'unassign') { db.prepare("UPDATE tags SET user_id=NULL, label='', mode='url', target_url='', page_id=NULL, enabled=1, assigned_at=NULL WHERE id=?").run(t.id); n++; }
+        else if (act === 'delete') {
+          const used = t.user_id || db.prepare('SELECT 1 FROM taps WHERE tag_id=? LIMIT 1').get(t.id);
+          if (used) skipped++; else { db.prepare('DELETE FROM tags WHERE id=?').run(t.id); n++; }
+        } else if (act === 'assign') {
+          const owner = db.prepare('SELECT * FROM users WHERE email=?').get(A.clip(req.body.email, 200).toLowerCase());
+          if (!owner) throw Object.assign(new Error('No customer with that email.'), { user: true });
+          if (t.user_id && t.user_id !== owner.id) { skipped++; continue; }
+          db.prepare('UPDATE tags SET user_id=?, assigned_at=COALESCE(assigned_at, ?) WHERE id=?').run(owner.id, Date.now(), t.id); n++;
+        }
+      }
+    });
+    run();
+  } catch (e) { if (e.user) return back(res, ret, e.message, 'err'); throw e; }
+  audit(req.user.id, 'tags_bulk_' + act, 'batch', null, `${n} tag(s)${skipped ? `, ${skipped} skipped` : ''}`);
+  const what = { on: 'switched on', off: 'switched off', type: 'updated', unassign: 'returned to stock', delete: 'deleted', assign: 'assigned' }[act];
+  back(res, ret, `${n} tag${n === 1 ? '' : 's'} ${what}.${skipped ? ` ${skipped} skipped (${act === 'delete' ? 'only unused stock can be deleted' : 'they belong to another customer'}).` : ''}`);
 });
 
 r.post('/tags/generate', (req, res) => {
@@ -427,6 +494,7 @@ r.get('/tags/:id', async (req, res) => {
     <form method="post" action="/admin/tags/${t.id}">${csrfField(req)}
       <div class="f"><label for="ow">Assign to customer email <span class="hint">leave blank to unassign</span></label><input id="ow" type="email" name="owner_email" value="${owner ? owner.email : ''}"></div>
       <div class="f"><label for="lb">Label</label><input id="lb" name="label" value="${t.label}" maxlength="80"></div>
+      <div class="f"><label for="ty">Type</label><select id="ty" name="product">${(TT.TAG_TYPES.includes(t.product) ? TT.TAG_TYPES : [t.product || 'Custom', ...TT.TAG_TYPES]).map(x => html`<option ${x === t.product ? 'selected' : ''}>${x}</option>`)}</select></div>
       <div class="f"><label for="tu">Goes to web address</label><input id="tu" name="target_url" value="${t.mode === 'url' ? t.target_url : ''}" placeholder="https://…"></div>
       ${pagesList.length ? html`<div class="f"><label for="pg">…or customer page</label><select id="pg" name="page_id"><option value="">(use web address)</option>${pagesList.map(p => html`<option value="${p.id}" ${t.mode === 'page' && t.page_id === p.id ? 'selected' : ''}>${p.name}</option>`)}</select></div>` : ''}
       <label class="check f"><input type="checkbox" name="enabled" value="1" ${t.enabled ? 'checked' : ''}><span>Switched on</span></label>
@@ -459,6 +527,7 @@ r.post('/tags/:id', (req, res) => {
   if (url === null) return back(res, `/admin/tags/${t.id}`, "That web address doesn't look right.", 'err');
   const page = owner && req.body.page_id ? db.prepare('SELECT id FROM pages WHERE id=? AND user_id=?').get(Number(req.body.page_id), owner.id) : null;
   const ownerChanged = (owner ? owner.id : null) !== t.user_id;
+  if (req.body.product !== undefined) { const pt = A.clip(req.body.product, 60); if (pt) db.prepare('UPDATE tags SET product=? WHERE id=?').run(pt, t.id); }
   db.prepare('UPDATE tags SET user_id=?, label=?, mode=?, target_url=?, page_id=?, enabled=?, assigned_at=? WHERE id=?').run(
     owner ? owner.id : null, A.clip(req.body.label, 80), page ? 'page' : 'url', url || '', page ? page.id : null,
     req.body.enabled ? 1 : 0, ownerChanged ? (owner ? Date.now() : null) : t.assigned_at, t.id);

@@ -41,9 +41,9 @@ globalThis.fetch = async (url, opts = {}) => {
 
   class Client {
     constructor() { this.cookie = ''; }
-    async req(p, { method = 'GET', form, headers = {} } = {}) {
+    async req(p, { method = 'GET', form, body: rawBody, headers = {} } = {}) {
       const h = { ...headers, cookie: this.cookie, 'user-agent': headers['user-agent'] || 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)' };
-      let body; if (form) { body = new URLSearchParams(form).toString(); h['content-type'] = 'application/x-www-form-urlencoded'; }
+      let body; if (rawBody) { body = rawBody.toString(); h['content-type'] = 'application/x-www-form-urlencoded'; } else if (form) { body = new URLSearchParams(form).toString(); h['content-type'] = 'application/x-www-form-urlencoded'; }
       const res = await fetch(base + p, { method, headers: h, body, redirect: 'manual' });
       const sc = res.headers.getSetCookie ? res.headers.getSetCookie() : [];
       for (const c of sc) { const [kv] = c.split(';'); if (kv.startsWith('wt_sid=')) this.cookie = kv.endsWith('=') ? '' : kv; }
@@ -325,6 +325,37 @@ globalThis.fetch = async (url, opts = {}) => {
   const cpid = db.prepare('SELECT public_id FROM pages WHERE id=?').get(cardId).public_id;
   r = await cust.req(`/p/${cpid}/contact.vcf`);
   ok(r.status === 200 && r.text_.includes('FN:Sam Smith') && r.text_.includes('ORG:Corner\\, Café'), 'vCard download works and escapes commas');
+
+  console.log('Tag sections, types & bulk actions');
+  {
+    await admin.post('/admin/tags/generate', { count: '3', product: 'Table tag', batch: 'BULKTEST' }, '/admin/tags');
+    const bt = db.prepare("SELECT * FROM tags WHERE batch='BULKTEST' ORDER BY id").all();
+    ok(bt.length === 3, 'batch of typed tags generated');
+    let r2 = await admin.req('/admin/tags?view=stock&type=Table%20tag');
+    ok(r2.status === 200 && r2.text_.includes(bt[0].code) && r2.text_.includes('Stock by type'), 'stock view filters by type and shows stock summary');
+    r2 = await admin.req('/admin/tags?view=live');
+    ok(r2.status === 200 && !r2.text_.includes(bt[0].code), 'live view hides unassigned stock');
+    const tk2 = await admin.csrf('/admin/tags');
+    const bulk = (action, extra = {}, ids = bt.map(x => x.id)) => admin.req('/admin/tags/bulk', { method: 'POST', body: new URLSearchParams([['_csrf', tk2], ['action', action], ['ret', '/admin/tags?view=stock'], ...Object.entries(extra), ...ids.map(i => ['ids', String(i)])]) });
+    r2 = await bulk('type', { ptype: 'Welcome plaque' });
+    ok(db.prepare("SELECT COUNT(*) c FROM tags WHERE batch='BULKTEST' AND product='Welcome plaque'").get().c === 3, 'bulk change type');
+    r2 = await bulk('type', { ptype: 'Nonsense' });
+    ok(r2.headers.get('location').includes('err='), 'bulk type rejects unknown types');
+    r2 = await bulk('export');
+    ok(r2.status === 200 && r2.text_.includes(bt[1].code), 'bulk export CSV');
+    r2 = await bulk('assign', { email: 'sam@cafe.test' }, [bt[0].id]);
+    ok(db.prepare('SELECT user_id FROM tags WHERE id=?').get(bt[0].id).user_id === custId, 'bulk assign to customer');
+    r2 = await bulk('delete');
+    ok(db.prepare("SELECT COUNT(*) c FROM tags WHERE batch='BULKTEST'").get().c === 1 && r2.headers.get('location').includes('skipped'), 'bulk delete only removes unused stock');
+    r2 = await admin.post(`/admin/tags/${bt[0].id}`, { owner_email: 'sam@cafe.test', label: 'Table 9', product: 'Table tag', target_url: '', enabled: '1' }, `/admin/tags/${bt[0].id}`);
+    ok(db.prepare('SELECT product FROM tags WHERE id=?').get(bt[0].id).product === 'Table tag', 'tag type editable on the tag screen');
+    r2 = await cust.req('/app/tags?view=setup');
+    ok(r2.status === 200 && r2.text_.includes(bt[0].code) && r2.text_.includes('Needs setup'), 'customer sees type and needs-setup section');
+    r2 = await cust.req('/app/tags?type=Table%20tag');
+    ok(r2.status === 200 && r2.text_.includes(bt[0].code) && !r2.text_.includes(tags[0].code + '<'), 'customer type filter');
+    r2 = await admin.req('/admin/tags/bulk', { method: 'POST', body: new URLSearchParams([['_csrf', tk2], ['action', 'on'], ['ret', 'https://evil.test/'], ['ids', String(bt[0].id)]]) });
+    ok(!r2.headers.get('location').startsWith('https://evil'), 'bulk return address can\'t leave the admin');
+  }
 
   console.log('Delete customer');
   r = await admin.post(`/admin/customers/${custId}/delete`, { confirm: 'sam@cafe.test' }, `/admin/customers/${custId}`);

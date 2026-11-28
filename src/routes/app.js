@@ -1,4 +1,5 @@
 const express = require('express');
+const TT = require('../tagtypes');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -98,15 +99,30 @@ r.get('/', async (req, res) => {
 
 // ---------- tags ----------
 r.get('/tags', (req, res) => {
-  const tags = stats.tagTable(req.user.id);
+  const all = stats.tagTable(req.user.id);
+  const okAccess = A.access(req.user).ok;
+  all.forEach(t => { t.status = TT.tagStatus({ ...t, user_id: req.user.id }, okAccess); });
+  const type = String(req.query.type || '').slice(0, 60), view = ['live', 'setup', 'off'].includes(req.query.view) ? req.query.view : '';
+  const typeCounts = {}; all.forEach(t => { const k = t.product || 'Untyped'; typeCounts[k] = (typeCounts[k] || 0) + 1; });
+  const tags = all.filter(t => (!type || (t.product || 'Untyped') === type) && (!view || t.status === view));
+  const qs = (o) => { const p = new URLSearchParams(); const m = { type, view, ...o }; for (const k in m) if (m[k]) p.set(k, m[k]); const s = p.toString(); return '/app/tags' + (s ? '?' + s : ''); };
+  const setupN = all.filter(t => t.status === 'setup').length;
   res.send(page(req, 'My tags', html`<div class="top"><div><h1>My tags</h1><p class="sub">Change where each tag goes at any time. No need to reprogram it.</p></div><a class="btn" href="/app/claim">Activate a tag</a></div>
     ${accessBanner(req.user)}
-    <div class="card">${tags.length ? html`<div class="scroll"><table><thead><tr><th>Tag</th><th>Goes to</th><th>Status</th><th class="n">Taps (30d)</th><th></th></tr></thead><tbody>
-    ${tags.map(t => html`<tr><td><b>${t.label || 'Untitled tag'}</b><br><span class="mono hint">${t.code}${t.product ? ' · ' + t.product : ''}</span></td>
+    ${setupN ? html`<div class="flash warn">${setupN} tag${setupN === 1 ? ' needs' : 's need'} setting up. <a href="${qs({ view: 'setup' })}">Show ${setupN === 1 ? 'it' : 'them'}</a></div>` : ''}
+    ${all.length > 1 ? html`<div class="chips">
+      <a class="chip ${!type ? 'on' : ''}" href="${qs({ type: '' })}">All types <b>${all.length}</b></a>
+      ${Object.keys(typeCounts).sort().map(k => html`<a class="chip ${type === k ? 'on' : ''}" href="${qs({ type: k })}">${k} <b>${typeCounts[k]}</b></a>`)}
+      <span class="chipsep"></span>
+      ${[['', 'Any status'], ['live', 'Live'], ['setup', 'Needs setup'], ['off', 'Switched off']].map(([v, l]) => html`<a class="chip ${view === v ? 'on' : ''}" href="${qs({ view: v })}">${l}</a>`)}
+    </div>` : ''}
+    <div class="card">${tags.length ? html`<div class="scroll"><table><thead><tr><th>Tag</th><th>Type</th><th>Goes to</th><th>Status</th><th class="n">Taps (30d)</th><th></th></tr></thead><tbody>
+    ${tags.map(t => html`<tr><td><b>${t.label || 'Untitled tag'}</b><br><span class="mono hint">${t.code}</span></td>
+      <td>${t.product ? html`<span class="badge b-mute">${t.product}</span>` : html`<span class="hint">–</span>`}</td>
       <td>${t.mode === 'page' ? (t.page_name ? html`Page: ${t.page_name}` : html`<span class="hint">Choose a page</span>`) : (t.target_url || html`<span class="hint">Not set</span>`)}</td>
-      <td>${t.enabled ? html`<span class="badge b-ok">On</span>` : html`<span class="badge b-mute">Off</span>`}</td>
+      <td><span class="badge ${TT.STATUS[t.status].cls}">${TT.STATUS[t.status].label}</span></td>
       <td class="n">${num(t.taps30)}</td><td class="n"><a class="btn sm ghost" href="/app/tags/${t.id}">Edit</a></td></tr>`)}
-    </tbody></table></div>` : html`<div class="empty">You haven't activated any tags yet.<br><br><a class="btn" href="/app/claim">Activate a tag</a></div>`}</div>`));
+    </tbody></table></div>` : all.length ? html`<div class="empty">No tags match. <a href="/app/tags">Show all</a></div>` : html`<div class="empty">You haven't activated any tags yet.<br><br><a class="btn" href="/app/claim">Activate a tag</a></div>`}</div>`));
 });
 
 const ownTag = (req) => db.prepare('SELECT * FROM tags WHERE id=? AND user_id=?').get(Number(req.params.id), req.user.id);
