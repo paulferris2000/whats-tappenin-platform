@@ -270,6 +270,24 @@ globalThis.fetch = async (url, opts = {}) => {
   r = await admin.post(`/admin/customers/${custId}/pages/${newPg.id}/style`, { theme: 'midnight', accent: '#FF6B4A', ret: `/admin/tags/${tags[1].id}` }, `/admin/tags/${tags[1].id}`);
   ok(JSON.parse(db.prepare('SELECT data FROM pages WHERE id=?').get(newPg.id).data).theme === 'midnight', 'admin changes the theme from the tag screen');
 
+  console.log('Logo colour matching');
+  {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    const tok = await cust.csrf(`/app/tags/${tags[0].id}`);
+    const fd = new FormData();
+    fd.append('use_colours', '1'); fd.append('logo_accent', '#2e7d5b'); fd.append('logo_theme', 'bold'); fd.append('logo_light', '');
+    fd.append('logo', new Blob([png], { type: 'image/png' }), 'logo.png');
+    const res = await fetch(base + `/app/pages/${pageId}/logo?_csrf=${encodeURIComponent(tok)}&ret=${encodeURIComponent('/app/tags/' + tags[0].id)}`, { method: 'POST', headers: { cookie: cust.cookie }, body: fd, redirect: 'manual' });
+    const pd = JSON.parse(db.prepare('SELECT data FROM pages WHERE id=?').get(pageId).data);
+    ok(res.status === 302 && res.headers.get('location').startsWith(`/app/tags/${tags[0].id}`) && pd.accent === '#2E7D5B' && pd.theme === 'bold', 'uploading a logo matches the page colours and theme to it');
+    const fd2 = new FormData(); fd2.append('logo_accent', '#000000'); fd2.append('logo_theme', 'clean');
+    fd2.append('logo', new Blob([png], { type: 'image/png' }), 'logo.png');
+    await fetch(base + `/app/pages/${pageId}/logo?_csrf=${encodeURIComponent(tok)}`, { method: 'POST', headers: { cookie: cust.cookie }, body: fd2, redirect: 'manual' });
+    ok(JSON.parse(db.prepare('SELECT data FROM pages WHERE id=?').get(pageId).data).theme === 'bold', 'unticking "match" leaves the design alone');
+    r = await cust.req(`/app/tags/${tags[0].id}`);
+    ok(r.text_.includes('Suggested from your logo'), 'theme picker offers suggestions once a logo exists');
+  }
+
   console.log('Isolation');
   const other = new Client();
   await other.req('/signup', { method: 'POST', form: { name: 'Other', email: 'other@test.co.uk', password: 'another long password', terms: '1' } });

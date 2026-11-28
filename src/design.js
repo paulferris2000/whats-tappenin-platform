@@ -13,10 +13,10 @@ function designCard(req, { tag, page, base, editHref, ret, convertAction }) {
     return html`<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:10px"><h2>Design</h2><a class="btn sm ghost" href="/p/${page.public_id}" target="_blank" rel="noopener">Preview</a></div>
       <p class="hint" style="margin-top:-4px">This tag opens <b>${page.name}</b> (${P.TEMPLATES[page.template].name}). <a href="${editHref}">Edit the page's wording →</a></p>
       <form method="post" action="${base}/style">${csrfField(req)}<input type="hidden" name="ret" value="${ret}">
-        <div class="fgrid">${P.themePicker(d)}</div><button class="btn sm">Save design</button></form>
+        <div class="fgrid">${P.themePicker(d, { logo: page.logo })}</div><button class="btn sm">Save design</button></form>
       <div style="border-top:1px solid var(--line);margin-top:16px;padding-top:14px"><h3 style="margin-bottom:8px">Logo</h3>
         ${page.logo ? html`<img src="/u/${page.logo}" alt="" style="max-width:100px;max-height:100px;border-radius:12px;margin-bottom:10px">` : html`<p class="hint">PNG, JPG or WebP, up to 2 MB. Shown at the top of the page.</p>`}
-        <form method="post" action="${base}/logo?_csrf=${req.session.csrf}&ret=${encodeURIComponent(ret)}" enctype="multipart/form-data" class="row"><input type="file" name="logo" accept="image/png,image/jpeg,image/webp" required><button class="btn sm">Upload</button></form>
+        <form method="post" action="${base}/logo?_csrf=${req.session.csrf}&ret=${encodeURIComponent(ret)}" enctype="multipart/form-data" class="row"><input type="file" name="logo" accept="image/png,image/jpeg,image/webp" required><button class="btn sm">Upload</button>${P.logoMatchFields()}</form>
         ${page.logo ? html`<form method="post" action="${base}/logo/remove" style="margin-top:8px">${csrfField(req)}<input type="hidden" name="ret" value="${ret}"><button class="btn sm ghost">Remove logo</button></form>` : ''}</div></div>`;
   }
   if (tag.mode === 'url' && tag.target_url && convertAction) {
@@ -49,4 +49,16 @@ function convertTag(tag, owner, actorId) {
   return id;
 }
 
-module.exports = { designCard, applyStyle, convertTag, safeRet };
+// Apply the colours the browser picked out of an uploaded logo (if the owner left "match" ticked).
+function matchLogoColours(page, body) {
+  if (!body || body.use_colours !== '1' || !/^#[0-9a-fA-F]{6}$/.test(body.logo_accent || '')) return false;
+  const fresh = db.prepare('SELECT data FROM pages WHERE id=?').get(page.id);
+  const d = JSON.parse((fresh && fresh.data) || '{}');
+  d.accent = body.logo_accent.toUpperCase();
+  d.theme = P.themeKey(body.logo_theme);
+  d.logo_light = body.logo_light === '1';
+  db.prepare('UPDATE pages SET data=?, updated_at=? WHERE id=?').run(JSON.stringify(d), Date.now(), page.id);
+  return true;
+}
+
+module.exports = { designCard, applyStyle, convertTag, safeRet, matchLogoColours };

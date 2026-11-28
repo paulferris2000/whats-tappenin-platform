@@ -270,14 +270,14 @@ function adminPageEditor(req, u, p, data, errors = []) {
     <div class="grid" style="grid-template-columns:minmax(0,2fr) minmax(0,1fr)">
     <div class="card"><form method="post" action="${base}">${csrfField(req)}
       <div class="f"><label for="pn">Page name</label><input id="pn" name="page_name" value="${p.name}" maxlength="80"></div>
-      ${P.editorFields(p.template, data)}<button class="btn" style="margin-top:8px">Save page</button></form></div>
+      ${P.editorFields(p.template, data, { logo: p.logo })}<button class="btn" style="margin-top:8px">Save page</button></form></div>
     <div>
       <div class="card"><h2>Use on their tags</h2>${tags.length ? html`<form method="post" action="${base}/tags">${csrfField(req)}
         ${tags.map(t => html`<label class="check f"><input type="checkbox" name="tag" value="${t.id}" ${t.mode === 'page' && t.page_id === p.id ? 'checked' : ''}><span><b>${t.label || 'Untitled tag'}</b> <span class="mono hint">${t.code}</span></span></label>`)}
         <button class="btn sm">Update tags</button><p class="hint" style="margin-top:8px">Ticked tags open this page when tapped. Unticking a tag leaves it with no destination until you set one.</p></form>`
         : html`<p class="hint">This customer has no tags yet. Assign some from their customer page.</p>`}</div>
       <div class="card"><h2>Your logo</h2><p class="hint" style="margin-top:-6px">Shown at the top of the page.</p>${p.logo ? html`<img src="/u/${p.logo}" alt="" style="max-width:120px;max-height:120px;border-radius:14px;margin-bottom:10px">` : html`<p class="hint">PNG, JPG or WebP, up to 2 MB.</p>`}
-        <form method="post" action="${base}/logo?_csrf=${req.session.csrf}" enctype="multipart/form-data"><input type="file" name="logo" accept="image/png,image/jpeg,image/webp" required style="margin-bottom:10px"><button class="btn sm">Upload</button></form>
+        <form method="post" action="${base}/logo?_csrf=${req.session.csrf}" enctype="multipart/form-data"><input type="file" name="logo" accept="image/png,image/jpeg,image/webp" required style="margin-bottom:10px"><button class="btn sm">Upload</button>${P.logoMatchFields()}</form>
         ${p.logo ? html`<form method="post" action="${base}/logo/remove" style="margin-top:8px">${csrfField(req)}<button class="btn sm ghost">Remove logo</button></form>` : ''}</div>
       <div class="card"><h2>Share link</h2><div class="copy"><input id="pl" readonly value="${cfg.BASE_URL}/p/${p.public_id}"><button class="btn sm ghost" type="button" data-copy="pl">Copy</button></div></div>
       <div class="card"><h2>Delete page</h2><form method="post" action="${base}/delete" data-confirm="Delete this page? Tags using it will show 'Coming soon' until pointed elsewhere.">${csrfField(req)}<button class="btn sm danger">Delete page</button></form></div>
@@ -331,7 +331,8 @@ r.post('/customers/:id/pages/:pid/logo', (req, res) => {
     fs.writeFileSync(path.join(cfg.DATA_DIR, 'uploads', name), req.file.buffer);
     if (p.logo) fs.rm(path.join(cfg.DATA_DIR, 'uploads', p.logo), () => {});
     db.prepare('UPDATE pages SET logo=?, updated_at=? WHERE id=?').run(name, Date.now(), p.id);
-    back(res, to, 'Logo updated.');
+    const matched = D.matchLogoColours(p, req.body);
+    back(res, to, matched ? 'Logo updated, and the page colours now match it.' : 'Logo updated.');
   });
 });
 r.post('/customers/:id/pages/:pid/logo/remove', (req, res) => {

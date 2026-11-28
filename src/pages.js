@@ -23,7 +23,7 @@ function parseForm(template, b) {
     if (u === null) { errors.push(`${label} isn't a valid web address.`); return ''; }
     return u;
   };
-  const d = { accent: hex(b.accent), theme: themeKey(b.theme) };
+  const d = { accent: hex(b.accent), theme: themeKey(b.theme), logo_light: b.logo_light === '1' };
   if (template === 'reviews') {
     d.business = clip(b.business, 80);
     d.message = clip(b.message, 300);
@@ -65,9 +65,10 @@ function field(name, label, value, { type = 'text', hint = '', full = false, are
       : html`<input id="${id}" type="${type}" name="${name}" value="${value || ''}" placeholder="${placeholder}">`}</div>`;
 }
 
-function themePicker(d = {}) {
+function themePicker(d = {}, { logo = '' } = {}) {
   const v = x => x === 'A' ? hex(d.accent) : x === 'ON' ? onColor(hex(d.accent)) : x;
-  return html`<div class="f full"><span class="lbl" style="font-weight:700;font-size:14px;display:block;margin-bottom:8px">Theme</span><div class="themes">
+  return html`<div class="f full">${logo ? html`<div class="suggest" data-logo="/u/${logo}" hidden><b>Suggested from your logo</b><span class="sws"></span><span class="hint rec"></span><button type="button" class="btn sm" data-apply-suggest>Use my logo's colours</button></div>` : ''}
+    <input type="hidden" name="logo_light" value="${d.logo_light ? '1' : ''}"><span class="lbl" style="font-weight:700;font-size:14px;display:block;margin-bottom:8px">Theme</span><div class="themes">
     ${Object.entries(THEMES).map(([k, t]) => html`<label class="theme"><input type="radio" name="theme" value="${k}" ${themeKey(d.theme) === k ? 'checked' : ''}>
       <span class="sw" style="background:${v(t.bg)}"><i style="background:${v(t.hero)}"></i><b style="background:${v(t.card)};border-color:${v(t.cardline)}"><u style="background:${v(t.btn)}"></u><u style="border-color:${v(t.altline)}"></u></b></span>
       <span><b>${t.name}</b><br><span class="hint">${t.desc}</span></span></label>`)}
@@ -75,8 +76,12 @@ function themePicker(d = {}) {
     <div class="f"><label for="f-accent">Accent colour <span class="hint">used by most themes</span></label><input id="f-accent" type="color" name="accent" value="${hex(d.accent)}" style="width:80px;padding:4px"></div>`;
 }
 
-function editorFields(template, d = {}) {
-  const common = themePicker(d);
+// Extra fields for logo upload forms: lets the browser send the logo's colours with the file.
+const logoMatchFields = () => html`<label class="check" style="margin-top:10px"><input type="checkbox" name="use_colours" value="1" checked><span>Match the page to my logo's colours <span class="logo-preview hint"></span></span></label>
+  <input type="hidden" name="logo_accent"><input type="hidden" name="logo_theme"><input type="hidden" name="logo_light">`;
+
+function editorFields(template, d = {}, { logo = '' } = {}) {
+  const common = themePicker(d, { logo });
   if (template === 'reviews') return html`<div class="fgrid">
     ${field('business', 'Business name', d.business)}
     ${field('message', 'Message', d.message, { placeholder: 'Thanks for visiting! We\'d love to hear what you thought.' })}
@@ -125,6 +130,7 @@ const PUB_CSS = `
 .wrap{max-width:520px;margin:0 auto;padding:0 18px 40px}
 .hero{background:var(--hero);padding:36px 18px 56px;text-align:center}
 .hero img{max-width:120px;max-height:120px;border-radius:24px;background:#fff;object-fit:contain;margin-bottom:14px;padding:6px}
+.hero img.on-dark{background:#141414}
 .hero h1{font-size:28px;line-height:1.15;font-stretch:112%;font-weight:800;margin:0;color:var(--heroink)}
 .hero p{margin:8px auto 0;max-width:30em;color:var(--heroink);opacity:.85}
 .card{background:var(--card);border:1px solid var(--cardline);border-radius:20px;padding:18px;margin-top:-34px;box-shadow:0 18px 40px -26px rgba(0,0,0,.45);position:relative}
@@ -174,7 +180,7 @@ function publicShell(title, accent, inner, { desc = '', theme = 'classic' } = {}
 
 function renderPage(page, { tagCode = '' } = {}) {
   const d = JSON.parse(page.data || '{}');
-  const logo = page.logo ? html`<img src="/u/${page.logo}" alt="">` : '';
+  const logo = page.logo ? html`<img src="/u/${page.logo}" alt="" class="${d.logo_light ? 'on-dark' : ''}">` : '';
   const go = target => `/go/${page.public_id}/${target}${tagCode ? '?t=' + encodeURIComponent(tagCode) : ''}`;
   if (page.template === 'reviews') {
     const btns = [];
@@ -251,4 +257,4 @@ function noticePage(title, message, { status = '' } = {}) {
     <div class="wrap"><div class="card" style="text-align:center">${status}</div></div>`);
 }
 
-module.exports = { hex, THEMES, themeKey, themePicker, TEMPLATES, parseForm, editorFields, renderPage, clickTarget, vcard, noticePage, publicShell };
+module.exports = { hex, THEMES, themeKey, themePicker, logoMatchFields, TEMPLATES, parseForm, editorFields, renderPage, clickTarget, vcard, noticePage, publicShell };
