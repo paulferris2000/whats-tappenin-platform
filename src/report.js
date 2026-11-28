@@ -89,7 +89,7 @@ async function sendDue(now = new Date()) {
   if (!mail.enabled()) return 0;
   const hourUK = Number(now.toLocaleString('en-GB', { timeZone: TZ, hour: '2-digit', hour12: false })) % 24;
   const dayUK = Number(now.toLocaleString('en-GB', { timeZone: TZ, day: 'numeric' }));
-  if (dayUK === 1 && hourUK < 9) return 0;
+  if (dayUK > 3 || (dayUK === 1 && hourUK < 9)) return 0; // only in the first days of a month, never as a mid-month backfill
   const period = lastMonth(now);
   const users = db.prepare(`SELECT * FROM users WHERE role='customer' AND monthly_report=1 AND last_report_month<>? AND created_at<?
     AND EXISTS (SELECT 1 FROM tags t WHERE t.user_id=users.id)`).all(period.key, period.end);
