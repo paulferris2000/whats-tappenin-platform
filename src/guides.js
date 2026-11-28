@@ -135,4 +135,10 @@ const GUIDES = [
   },
 ];
 const GROUPS = ['Start here', 'Tags', 'Pages', 'Reviews', 'Using tags', 'Account', 'Help'];
-module.exports = { GUIDES, GROUPS, find: slug => GUIDES.find(g => g.slug === slug) };
+// When customers can't activate tags themselves, tags arrive already linked to their account.
+const MANAGED_FIRST_STEP = ['Your tags are already set up', 'We link your tags to your account before they reach you, so there\'s nothing to activate. Need more tags? Email us at info@whatstappenin.com.', ['/app/tags', 'Open My tags']];
+function list(selfActivation) {
+  if (selfActivation) return GUIDES;
+  return GUIDES.filter(g => g.slug !== 'activate-a-tag').map(g => g.slug === 'getting-started' ? { ...g, steps: [MANAGED_FIRST_STEP, ...g.steps.slice(1)] } : g);
+}
+module.exports = { GUIDES, GROUPS, list, find: (slug, selfActivation = true) => list(selfActivation).find(g => g.slug === slug) };

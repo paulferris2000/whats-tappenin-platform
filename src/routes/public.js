@@ -27,8 +27,8 @@ r.get('/t/:code', (req, res) => {
   const ua0 = req.get('user-agent') || '';
   if (!BOT.test(ua0)) db.prepare('UPDATE tags SET last_seen_at=?, last_seen_device=? WHERE id=?').run(Date.now(), device(ua0), tag.id);
   if (!tag.user_id) {
-    return res.send(noticePage('Ready to set up', `This tag (code ${tag.code}) is brand new and hasn't been activated yet.`,
-      { status: html`<a class="b" href="/app/claim?code=${tag.code}">Activate this tag</a>` }));
+    return res.send(noticePage('Ready to set up', `This tag (code ${tag.code}) is brand new and hasn't been set up yet.`,
+      require('../settings').selfActivation() ? { status: html`<a class="b" href="/app/claim?code=${tag.code}">Activate this tag</a>` } : {}));
   }
   const owner = db.prepare('SELECT * FROM users WHERE id=?').get(tag.user_id);
   if (!tag.enabled || !access(owner).ok) return unavailable(res);

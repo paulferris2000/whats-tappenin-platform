@@ -630,6 +630,22 @@ r.get('/report-sample', (req, res) => {
   res.send(require('../report').sample().html);
 });
 
+// ---------- settings ----------
+r.get('/settings', (req, res) => {
+  const S = require('../settings');
+  res.send(adm(req, 'Settings', html`<div class="top"><div><h1>Settings</h1></div></div>
+  <div class="card" style="max-width:720px"><h2>Tag activation</h2>
+    <form method="post" action="/admin/settings">${csrfField(req)}
+      <label class="check f"><input type="checkbox" name="self_activation" value="1" ${S.selfActivation() ? 'checked' : ''}><span><b>Let customers activate tags themselves</b><br><span class="hint">On: customers can enter a tag code and activation code to link a tag to their account (useful when you post tags out). Off: you assign every tag in admin, and customers don't see any "Activate a tag" buttons.</span></span></label>
+      <button class="btn">Save</button></form></div>`));
+});
+r.post('/settings', (req, res) => {
+  const S = require('../settings');
+  S.set('self_activation', req.body.self_activation ? '1' : '0');
+  audit(req.user.id, 'setting_changed', 'settings', null, `self_activation=${req.body.self_activation ? 1 : 0}`);
+  back(res, '/admin/settings', req.body.self_activation ? 'Customers can now activate tags themselves.' : 'Tag activation is now managed by you only.');
+});
+
 // ---------- website enquiries ----------
 const ENQ_STATUS = { new: ['New', 'b-warn'], contacted: ['Contacted', 'b-mute'], won: ['Became a customer', 'b-ok'], closed: ['Closed', 'b-mute'] };
 r.get('/enquiries', (req, res) => {

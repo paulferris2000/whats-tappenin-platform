@@ -61,6 +61,9 @@ globalThis.fetch = async (url, opts = {}) => {
     async post(p, form, from) { return this.req(p, { method: 'POST', form: { ...form, _csrf: await this.csrf(from) } }); }
   }
 
+  const SET = require('../src/settings');
+  ok(SET.selfActivation() === false, 'customer self-activation is off by default');
+  SET.set('self_activation', '1');
   console.log('Auth & admin');
   const adminId = db.prepare("INSERT INTO users (email, name, role, password_hash, created_at) VALUES ('admin@test.co.uk','Admin','admin',?,?)").run(A.hashPassword('correct horse battery'), Date.now()).lastInsertRowid;
   const admin = new Client();
@@ -554,6 +557,35 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(sent.length === 1 && sent[0][0] === 'info@whatstappenin.com' && sent[0][1].startsWith('[Sample]'), 'sample emailed to info@');
     x = await cust.post('/admin/report-sample', {}, '/app');
     ok(sent.length === 1, 'customers cannot send samples');
+  }
+
+  console.log('Self-activation switch');
+  {
+    let x = await admin.post('/admin/settings', {}, '/admin/settings');
+    ok(!SET.selfActivation(), 'admin can switch self-activation off');
+    x = await cust.req('/app');
+    ok(!x.text_.includes('href="/app/claim"'), 'no Activate buttons on the dashboard when off');
+    x = await cust.req('/app/tags');
+    ok(!x.text_.includes('href="/app/claim"'), 'no Activate buttons on My tags when off');
+    x = await cust.req('/app/claim');
+    ok(x.status === 403 && x.text_.includes('We set up your tags for you'), 'activate page explains tags are set up for them');
+    const st = db.prepare('SELECT * FROM tags WHERE user_id IS NULL LIMIT 1').get() || (await admin.post('/admin/tags/generate', { count: '1' }, '/admin/tags/new'), db.prepare('SELECT * FROM tags WHERE user_id IS NULL LIMIT 1').get());
+    x = await cust.post('/app/claim', { code: st.code, claim_code: st.claim_code }, '/app/claim');
+    ok(!db.prepare('SELECT user_id FROM tags WHERE id=?').get(st.id).user_id, 'customers cannot claim tags when off');
+    x = await new Client().req(`/t/${st.code}`);
+    ok(!x.text_.includes('/app/claim'), 'unset-up tag page has no Activate link when off');
+    x = await cust.req('/app/guides');
+    ok(!x.text_.includes('/app/guides/activate-a-tag'), 'activation guide hidden when off');
+    x = await cust.req('/app/guides/getting-started');
+    ok(x.text_.includes('Your tags are already set up'), 'getting started explains tags arrive set up');
+    x = await cust.req('/app/guides/activate-a-tag');
+    ok(x.status === 404, 'activation guide unavailable when off');
+    await admin.post('/admin/settings', { self_activation: '1' }, '/admin/settings');
+    ok(SET.selfActivation(), 'admin can switch it back on');
+    x = await cust.req('/app/tags');
+    ok(x.text_.includes('href="/app/claim"'), 'Activate buttons return when on');
+    x = await cust.post('/admin/settings', { self_activation: '0' }, '/app');
+    ok(SET.selfActivation(), 'customers cannot change settings');
   }
 
   console.log('Guides');
