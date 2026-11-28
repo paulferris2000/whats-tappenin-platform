@@ -533,7 +533,7 @@ globalThis.fetch = async (url, opts = {}) => {
     x = await cust.req('/app?m=bad&y=nope');
     ok(x.status === 200 && x.text_.includes('Last 30 days'), 'bad input falls back to last 30 days');
     x = await cust.req('/app');
-    ok(x.text_.includes('Jump to a month') && x.text_.includes('<option value="2025-07"'), 'month picker lists months back to the first tap');
+    ok(!x.text_.includes('Jump to a month') && !x.text_.includes('Custom dates') && !x.text_.includes('Last 90 days') && x.text_.includes('Last month'), 'only the quick period buttons are shown');
     x = await admin.req('/admin?m=2025-07');
     ok(x.status === 200 && x.text_.includes('July 2025'), 'admin overview has the period picker');
     x = await admin.req(`/admin/customers/${custId}?y=2025`);

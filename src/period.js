@@ -15,7 +15,7 @@ const addMonths = (y, m, k) => { const t = (y * 12 + (m - 1)) + k; return [Math.
 const monthName = (y, m) => new Date(Date.UTC(y, m - 1, 15)).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const dayLabel = ts => new Date(ts).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: TZ });
 
-const PRESETS = [['7d', 'Last 7 days'], ['30d', 'Last 30 days'], ['90d', 'Last 90 days'], ['this-month', 'This month'], ['last-month', 'Last month'], ['this-year', 'This year'], ['all', 'All time']];
+const PRESETS = [['7d', 'Last 7 days'], ['30d', 'Last 30 days'], ['this-month', 'This month'], ['last-month', 'Last month'], ['this-year', 'This year'], ['all', 'All time']];
 
 // q: req.query. earliest: first data timestamp (for "all time").
 function fromQuery(q = {}, { now = Date.now(), earliest = null } = {}) {
@@ -108,12 +108,7 @@ function bar(period, base, earliest, extra = '') {
   return html`<div class="period card">
     <div class="period-top"><div><span class="hint">Showing</span><h2>${period.label}</h2></div>${!period.isDefault ? html`<a class="btn sm ghost" href="${base}${extra ? sep + extra.replace(/^&/, '') : ''}">Reset</a>` : ''}</div>
     <div class="chips" role="group" aria-label="Quick ranges">${PRESETS.map(([k, l]) => html`<a class="chip ${period.preset === k ? 'on' : ''}" href="${link('p=' + k)}">${l}</a>`)}</div>
-    <div class="period-pick">
-      <form method="get" action="${base}">${extra ? extraFields(extra) : ''}<label class="sr" for="pm">Jump to a month</label><select id="pm" name="m" onchange="this.form.submit()"><option value="">Jump to a month…</option>${months.map(([v, l]) => html`<option value="${v}" ${period.month === v ? 'selected' : ''}>${l}</option>`)}</select><noscript><button class="btn sm">Go</button></noscript></form>
-      <form method="get" action="${base}">${extra ? extraFields(extra) : ''}<label class="sr" for="py">Jump to a year</label><select id="py" name="y" onchange="this.form.submit()"><option value="">Year…</option>${years.map(v => html`<option value="${v}" ${period.year === v ? 'selected' : ''}>${v}</option>`)}</select><noscript><button class="btn sm">Go</button></noscript></form>
-      <details class="period-custom" ${period.key === 'custom' ? 'open' : ''}><summary>Custom dates</summary>
-        <form method="get" action="${base}" class="row">${extra ? extraFields(extra) : ''}<label>From <input type="date" name="from" value="${period.from}" required></label><label>To <input type="date" name="to" value="${period.to}" required></label><button class="btn sm">Show</button></form></details>
-    </div></div>`;
+</div>`;
 }
 function extraFields(extra) {
   const { html } = require('./html');

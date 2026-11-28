@@ -121,7 +121,7 @@ a[x-apple-data-detectors]{color:inherit!important;text-decoration:inherit!import
 .period{padding:16px 18px}
 .period-top{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}
 .period-top h2{margin-top:2px}
-.period .chips{margin-bottom:12px}
+.period .chips{margin-bottom:0}
 .period-pick{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .period-pick form{margin:0}.period-pick select{width:auto;min-width:180px}
 .period-custom summary{cursor:pointer;font-weight:600;font-size:14px;padding:8px 0}
