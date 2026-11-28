@@ -202,7 +202,9 @@ globalThis.fetch = async (url, opts = {}) => {
   ok(/reconnect/i.test(db.prepare('SELECT last_error FROM review_sources WHERE id=?').get(gsrc.id).last_error), 'expired Google access is recorded');
   google.failRefresh = false;
   r = await cust.req('/app/reviews');
-  ok(!r.text_.includes('/app/google/connect') && !/review growth/i.test(r.text_), 'Google growth section removed from Reviews');
+  ok(r.text_.includes('action="/app/reviews/google-link"') && r.text_.includes('/app/google/connect'), 'Reviews page offers the Google link and the optional growth connection');
+  { const cfg = require('../src/config'); const id = cfg.GOOGLE_CLIENT_ID; cfg.GOOGLE_CLIENT_ID = ''; const r2 = await cust.req('/app/reviews'); cfg.GOOGLE_CLIENT_ID = id;
+    ok(!r2.text_.includes('/app/google/connect') && !/coming soon/i.test(r2.text_), 'growth section stays hidden until Google access is set up'); }
   r = await cust.post('/app/google/disconnect', {}, '/app/reviews');
   ok(google.revoked && !db.prepare('SELECT 1 FROM google_accounts WHERE user_id=?').get(custId) && db.prepare('SELECT COUNT(*) n FROM review_snapshots WHERE source_id=?').get(gsrc.id).n >= 3, 'disconnect revokes access and keeps history');
 

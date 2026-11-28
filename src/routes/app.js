@@ -55,6 +55,7 @@ async function dashboardBody(userId) {
   const tags = stats.tagTable(userId);
   const srcs = await reviews.withLive(stats.reviewSources(userId));
   const tc = change(s.taps, s.tapsPrev), rc = change(s.reviewClicks, s.reviewClicksPrev);
+  const gained = srcs.reduce((a, x) => a + (x.platform === 'google' && !reviews.isGoogleLink(x) ? (x.gained || 0) : 0), 0);
   const hasAutoGoogle = srcs.some(x => x.platform === 'google' && !reviews.isGoogleLink(x) && x.latest);
   const totalReviews = srcs.reduce((a, x) => a + (x.live && !(hasAutoGoogle && x.platform === 'google') ? x.live.count : x.platform === 'google' && x.latest ? x.latest.count : 0), 0);
   const hasData = srcs.some(x => x.live || (x.platform === 'google' && x.latest));
@@ -66,7 +67,7 @@ async function dashboardBody(userId) {
   <div class="grid g4" style="margin-bottom:18px">
     <div class="stat"><div class="l">Taps · last 30 days</div><div class="v">${num(s.taps)}</div><div class="d ${tc.cls}">${tc.text}</div></div>
     <div class="stat"><div class="l">Review button clicks · 30 days</div><div class="v">${num(s.reviewClicks)}</div><div class="d ${rc.cls}">${rc.text}</div></div>
-    <div class="stat"><div class="l">Reviews · Google &amp; Tripadvisor</div><div class="v">${hasData ? num(totalReviews) : '–'}</div><div class="d flat">${hasData ? (avgRating ? html`★ ${avgRating.toFixed(1)} average rating` : 'live from Google & Tripadvisor') : html`<a href="/app/reviews">Connect your reviews</a>`}</div></div>
+    <div class="stat"><div class="l">Reviews · Google &amp; Tripadvisor</div><div class="v">${hasData ? num(totalReviews) : '–'}</div><div class="d flat">${hasData ? (hasAutoGoogle ? html`<span class="${gained > 0 ? 'up' : 'flat'}">${gained > 0 ? '+' : ''}${num(gained)} on Google this month</span>` : avgRating ? html`★ ${avgRating.toFixed(1)} average rating` : 'live from Google & Tripadvisor') : html`<a href="/app/reviews">Connect your reviews</a>`}</div></div>
     <div class="stat"><div class="l">Tap to review rate</div><div class="v">${s.taps ? conv + '%' : '–'}</div><div class="d flat">of taps led to a review click</div></div>
   </div>
   <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h2>Daily activity</h2>
@@ -327,11 +328,25 @@ r.post('/pages/:id/logo/remove', (req, res) => {
 });
 
 // ---------- review tracking ----------
+function googleCard(req) {
+  if (!reviews.available()) return '';
+  const g = reviews.connection(req.user.id);
+  if (!g) return html`<div class="card"><h2>Track your Google review growth</h2>
+    <p>Want a chart of new Google reviews over time? Connect the Google account that manages your Google Business Profile. We'll save your review count once a day, so your growth chart and "new reviews" figure update by themselves.</p>
+    <p class="hint">We only read your review count and rating. We never post, reply or change anything on your profile, and you can disconnect at any time.</p>
+    <form method="post" action="/app/google/connect">${csrfField(req)}<button class="btn">Connect Google Business Profile</button></form></div>`;
+  return html`<div class="card"><div class="row" style="justify-content:space-between"><h2>Google Business Profile</h2><span class="badge b-ok">Updating daily</span></div>
+    <p class="hint">Connected ${fmtDate(g.connected_at)}${g.last_synced_at ? html` · last checked ${fmtDateTime(g.last_synced_at)}` : ''}</p>
+    ${g.last_error ? html`<div class="flash err">${g.last_error}</div>` : ''}
+    <div class="row"><a class="btn sm" href="/app/reviews/google">Choose locations</a>
+    <form method="post" action="/app/google/disconnect" data-confirm="Disconnect Google? Your review history is kept, but it will stop updating automatically.">${csrfField(req)}<button class="btn sm ghost">Disconnect</button></form>
+    ${g.last_error ? html`<form method="post" action="/app/google/connect">${csrfField(req)}<button class="btn sm ghost">Reconnect</button></form>` : ''}</div></div>`;
+}
 const isAuto = x => x.platform === 'google' && /^accounts\//.test(x.external_id);
 
 r.get('/reviews', async (req, res) => {
   const srcs = await reviews.withLive(stats.reviewSources(req.user.id));
-  const glink = srcs.filter(x => reviews.isGoogleLink(x)), ta = srcs.filter(x => x.platform === 'tripadvisor');
+  const google = srcs.filter(x => x.platform === 'google' && !reviews.isGoogleLink(x)), glink = srcs.filter(x => reviews.isGoogleLink(x)), ta = srcs.filter(x => x.platform === 'tripadvisor');
   res.send(page(req, 'Reviews', html`<div class="top"><div><h1>Reviews</h1><p class="sub">Paste your Google and Tripadvisor links once. Your ratings and review counts then update by themselves.</p></div></div>
   <div class="card"><h2>Google</h2>
     ${glink.map(x => html`<div style="padding:12px 0;border-bottom:1px solid var(--line)"><div class="row" style="justify-content:space-between">
@@ -343,6 +358,14 @@ r.get('/reviews', async (req, res) => {
       <input id="gl" name="link" placeholder="https://maps.app.goo.gl/…" required maxlength="2000"></div>
       <button class="btn">${glink.length ? 'Add listing' : 'Connect Google'}</button></form>
     <p class="hint" style="margin-top:12px">Your Google rating and review count are fetched live each time you look, just like Tripadvisor.</p></div>
+  ${googleCard(req)}
+  ${google.map(x => html`<div class="card"><div class="row" style="justify-content:space-between"><h2>Google growth${x.label ? ' · ' + x.label : ''}</h2>
+    <div class="row">${isAuto(x) ? html`<span class="badge b-ok">Automatic</span>` : html`<span class="badge b-mute">Not connected</span>`}
+    <form method="post" action="/app/reviews/${x.id}/delete" data-confirm="Stop tracking this listing and delete its history?">${csrfField(req)}<button class="btn sm ghost">Remove</button></form></div></div>
+    <p>${x.latest ? html`<b>${num(x.latest.count)}</b> reviews${x.latest.rating ? html` · rating <b>${Number(x.latest.rating).toFixed(1)}</b>` : ''} · ${x.gained >= 0 ? '+' : ''}${num(x.gained)} since ${fmtDate(x.since)} <span class="hint">(updated ${fmtDateTime(x.latest.ts)})</span>` : html`<span class="hint">Waiting for the first update.</span>`}</p>
+    ${x.last_error ? html`<div class="flash err">Couldn't update automatically: ${x.last_error}</div>` : ''}
+    ${lineChart(x.points)}
+    ${isAuto(x) ? html`<form method="post" action="/app/reviews/${x.id}/refresh" style="margin-top:10px">${csrfField(req)}<button class="btn sm">Check now</button></form>` : ''}</div>`)}
   <div class="card"><h2>Tripadvisor</h2>
     ${ta.map(x => html`<div style="padding:12px 0;border-bottom:1px solid var(--line)"><div class="row" style="justify-content:space-between">
       <span>${x.live ? html`<b>${num(x.live.count)}</b> reviews${x.live.rating ? html` · rating <b>${x.live.rating.toFixed(1)}</b>` : ''}${x.live.name ? html` · ${x.live.name}` : ''}` : html`<span class="hint">${x.liveError === 'off' ? 'Saved. Live stats will appear here once Tripadvisor is switched on.' : "Couldn't reach Tripadvisor just now. Try again later."}</span>`}</span>
