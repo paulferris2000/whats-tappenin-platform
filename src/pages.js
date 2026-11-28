@@ -171,7 +171,7 @@ function onColor(hexv) {
 const STAR = raw('<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/></svg>');
 
 function publicShell(title, accent, inner, { desc = '', theme = 'classic' } = {}) {
-  return String(html`<!DOCTYPE html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  return String(html`<!DOCTYPE html><html lang="en-GB"><head><meta charset="utf-8"><meta name="format-detection" content="telephone=no, email=no, address=no, date=no"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>${title}</title>${desc ? html`<meta name="description" content="${desc}">` : ''}
 <link rel="icon" href="/static/icon-32.png"><style>${raw(PUB_CSS)}:root{${raw(themeVars(theme, accent))}}</style></head>
 <body>${inner}<p class="foot">Powered by <a href="${cfg.BASE_URL}">${cfg.BRAND}</a> · <a href="/privacy">Privacy</a></p>

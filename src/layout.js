@@ -117,6 +117,7 @@ ol.steps p{margin:4px 0 8px;color:var(--muted)}
 .identify-hit{display:flex;justify-content:space-between;align-items:center;gap:12px;border:1px solid var(--line);border-radius:14px;padding:14px 16px;text-decoration:none;color:inherit}
 .identify-hit.new{border-color:var(--k);box-shadow:0 0 0 3px var(--y)}
 .identify-hit .code{font-size:22px;font-weight:800;letter-spacing:.04em}
+a[x-apple-data-detectors]{color:inherit!important;text-decoration:inherit!important;font:inherit!important}
 .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px}
 .tabs a{padding:8px 14px;border-radius:999px;text-decoration:none;font-weight:600;font-size:14px;background:#EEEDE4}
 .tabs a.on{background:var(--k);color:var(--y)}
@@ -196,7 +197,7 @@ function flash(q) {
 
 function doc(title, body, { bodyClass = '' } = {}) {
   return String(html`<!DOCTYPE html>
-<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="format-detection" content="telephone=no, email=no, address=no, date=no"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <title>${title} · ${cfg.BRAND}</title>
 <link rel="icon" href="/static/icon-32.png">
