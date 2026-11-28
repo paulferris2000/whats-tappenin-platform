@@ -199,11 +199,10 @@ globalThis.fetch = async (url, opts = {}) => {
   ok(db.prepare('SELECT count FROM review_snapshots WHERE source_id=? ORDER BY ts DESC LIMIT 1').get(gsrc.id).count === 215, 'daily sync picks up new reviews');
   google.failRefresh = true;
   await cust.post(`/app/reviews/${gsrc.id}/refresh`, {}, '/app/reviews');
-  r = await cust.req('/app/reviews');
-  ok(r.text_.includes('Please reconnect Google'), 'expired Google access asks owner to reconnect');
+  ok(/reconnect/i.test(db.prepare('SELECT last_error FROM review_sources WHERE id=?').get(gsrc.id).last_error), 'expired Google access is recorded');
   google.failRefresh = false;
-  r = await admin.req(`/admin/customers/${custId}`);
-  ok(r.text_.includes('Google reviews: connected'), 'admin sees Google connection status');
+  r = await cust.req('/app/reviews');
+  ok(!r.text_.includes('/app/google/connect') && !/review growth/i.test(r.text_), 'Google growth section removed from Reviews');
   r = await cust.post('/app/google/disconnect', {}, '/app/reviews');
   ok(google.revoked && !db.prepare('SELECT 1 FROM google_accounts WHERE user_id=?').get(custId) && db.prepare('SELECT COUNT(*) n FROM review_snapshots WHERE source_id=?').get(gsrc.id).n >= 3, 'disconnect revokes access and keeps history');
 

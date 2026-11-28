@@ -81,7 +81,7 @@ r.get('/customers', (req, res) => {
   res.send(adm(req, 'Customers', html`<div class="top"><div><h1>Customers</h1><p class="sub">${rows.length} shown</p></div><a class="btn" href="/admin/customers/new">Add customer</a></div>
   <form class="row" style="margin-bottom:14px" method="get"><input type="search" name="q" value="${q}" placeholder="Search name, business or email" style="max-width:360px" aria-label="Search">${f ? html`<input type="hidden" name="f" value="${f}">` : ''}<button class="btn ghost">Search</button></form>
   <nav class="tabs">${tab('', 'All')}${tab('live', 'Live')}${tab('overdue', 'Overdue / unpaid')}${tab('frozen', 'Frozen')}${tab('waiting', 'Awaiting subscription')}${tab('cancelled', 'Cancelled')}</nav>
-  <div class="card">${rows.length ? html`<div class="scroll"><table><thead><tr><th>Customer</th><th>Status</th><th>Plan</th><th class="n">Tags</th><th class="n">Taps (30d)</th><th>Joined</th></tr></thead><tbody>
+  <div class="card">${rows.length ? html`<div class="scroll"><table><thead><tr><th>Customer</th><th>Status</th><th>Plan</th><th class="n">Tags</th><th class="n">Taps (30d)</th><th class="sm-hide">Joined</th></tr></thead><tbody>
   ${rows.map(u => html`<tr><td><a href="/admin/customers/${u.id}"><b>${u.business_name || u.name || '(no name)'}</b></a><br><span class="hint">${u.email}</span></td><td>${badge(u)}</td>
     <td>${u.billing_exempt ? 'Billed manually' : u.plan_name || (u.subscription_status ? billing.SUB_LABEL[u.subscription_status] : '–')}</td><td class="n">${u.tags}</td><td class="n">${num(u.taps30)}</td><td>${fmtDate(u.created_at)}</td></tr>`)}
   </tbody></table></div>` : html`<div class="empty">No customers found.</div>`}</div>`));
@@ -184,7 +184,7 @@ r.get('/customers/:id', async (req, res) => {
     <div class="card"><h2>Access</h2>
       <form method="post" action="/admin/customers/${u.id}/link">${csrfField(req)}<button class="btn sm ghost" name="kind" value="${u.password_hash ? 'reset' : 'invite'}">${u.password_hash ? 'Create password reset link' : 'Create new invite link'}</button></form>
       <p class="hint" style="margin-top:10px">Last sign-in: ${fmtDateTime(u.last_login_at)}</p>
-      <p class="hint">Google reviews: ${(() => { const g = reviews.connection(u.id); return g ? (g.last_error ? 'connected, but needs reconnecting' : `connected, last checked ${fmtDateTime(g.last_synced_at)}`) : 'not connected'; })()}</p>
+      <p class="hint">Review listings: ${(() => { const n = db.prepare("SELECT platform, COUNT(*) c FROM review_sources WHERE user_id=? AND (platform='tripadvisor' OR external_id LIKE 'place:%' OR external_id LIKE 'pending:%') GROUP BY platform").all(u.id); return n.length ? n.map(x => `${x.platform === 'google' ? 'Google' : 'Tripadvisor'} ${x.c}`).join(' · ') : 'none added yet'; })()}</p>
       <form method="post" action="/admin/customers/${u.id}/details" style="margin-top:12px">${csrfField(req)}
         <div class="f"><label for="nt">Internal notes</label><textarea id="nt" name="notes" maxlength="4000">${u.notes}</textarea></div><button class="btn sm ghost">Save notes</button></form></div>
   </div>
@@ -295,7 +295,7 @@ function adminPageEditor(req, u, p, data, errors = []) {
   return adm(req, p.name, html`<div class="top"><div><h1>${p.name}</h1><p class="sub">${P.TEMPLATES[p.template].name} for <a href="/admin/customers/${u.id}">${u.business_name || u.name || u.email}</a></p></div>
     <div class="row"><a class="btn ghost" href="/p/${p.public_id}" target="_blank" rel="noopener">Preview</a><a class="btn ghost" href="/admin/customers/${u.id}">Back to customer</a></div></div>
     ${errors.length ? html`<div class="flash err">${errors.map(e => html`${e}<br>`)}</div>` : ''}
-    <div class="grid" style="grid-template-columns:minmax(0,2fr) minmax(0,1fr)">
+    <div class="grid gmain">
     <div class="card"><form method="post" action="${base}">${csrfField(req)}
       <div class="f"><label for="pn">Page name</label><input id="pn" name="page_name" value="${p.name}" maxlength="80"></div>
       ${P.editorFields(p.template, data, { logo: p.logo })}<button class="btn" style="margin-top:8px">Save page</button></form></div>
@@ -409,12 +409,12 @@ r.get('/tags', (req, res) => {
     <button class="btn ghost">Filter</button></form>
   <nav class="tabs" aria-label="Tag types"><a class="${!type ? 'on' : ''}" href="${qs({ type: '' })}">All types (${num(inView.length)})</a>${Object.entries(typeCounts).sort((a, b) => b[1] - a[1]).map(([k, n]) => html`<a class="${type === k ? 'on' : ''}" href="${qs({ type: k })}">${k} (${num(n)})</a>`)}</nav>
   <form method="post" action="/admin/tags/bulk" class="card" id="bulk">${csrfField(req)}<input type="hidden" name="ret" value="${qs({})}">
-    ${shown.length ? html`<div class="bulkbar row"><b><span data-selcount>0</span> selected</b>
+    ${shown.length ? html`<div class="bulkbar row"><b data-selcount>None selected</b>
       <select name="action" aria-label="Bulk action" style="max-width:220px"><option value="">Choose an action…</option><option value="assign">Assign to customer…</option><option value="type">Change type…</option><option value="on">Switch on</option><option value="off">Switch off</option><option value="unassign">Return to stock</option><option value="export">Export selected (CSV)</option><option value="delete">Delete (unused stock only)</option></select>
       <select name="assign_to" aria-label="Assign to which business" style="max-width:260px" data-for="assign" hidden><option value="">Choose a business…</option>${customers.map(c => html`<option value="${c.id}">${bizLabel(c)}</option>`)}</select>
       <select name="ptype" aria-label="New type" style="max-width:180px" data-for="type" hidden>${TT.TAG_TYPES.map(t => html`<option>${t}</option>`)}</select>
       <button class="btn sm">Apply</button></div>
-    <div class="scroll"><table><thead><tr><th style="width:34px"><input type="checkbox" data-selall aria-label="Select all"></th><th>Code</th><th>Type</th><th>Status</th><th>Customer</th><th>Goes to</th><th class="n">Taps (30d)</th><th>Last tap</th><th></th></tr></thead><tbody>
+    <div class="scroll"><table><thead><tr><th style="width:34px"><input type="checkbox" data-selall aria-label="Select all"></th><th>Code</th><th>Type</th><th>Status</th><th>Customer</th><th>Goes to</th><th class="n sm-hide">Taps (30d)</th><th class="sm-hide">Last tap</th><th></th></tr></thead><tbody>
     ${shown.map(t => html`<tr><td><input type="checkbox" name="ids" value="${t.id}" aria-label="Select ${t.code}"></td>
       <td><b class="mono">${t.code}</b>${t.label ? html`<br><span class="hint">${t.label}</span>` : ''}</td><td>${t.product || html`<span class="hint">–</span>`}</td>
       <td><span class="badge ${TT.STATUS[t.status].cls}">${TT.STATUS[t.status].label}</span></td>
