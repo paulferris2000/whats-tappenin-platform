@@ -38,7 +38,20 @@ function data(user, period) {
     const a = at(start) || db.prepare('SELECT count, rating FROM review_snapshots WHERE source_id=? AND ts>=? ORDER BY ts ASC LIMIT 1').get(s.id, start), b = at(end);
     return a && b ? { label: s.label, gained: b.count - a.count, total: b.count, ratingFrom: a.rating, ratingTo: b.rating } : null;
   }).filter(Boolean);
-  return { taps, tapsPrev, clicks, reviewClicks, rate: taps ? Math.round(reviewClicks / taps * 100) : 0, best, quiet, google };
+  const P = require('./period');
+  const weeks = [];
+  { let { y, m, d } = P.ukParts(start + 12 * 36e5);
+    for (let i = 0; i < 6; i++) {
+      const a = P.ukMidnight(y, m, d); if (a >= end) break;
+      const nx = new Date(Date.UTC(y, m - 1, d + 7)); const b = Math.min(end, P.ukMidnight(nx.getUTCFullYear(), nx.getUTCMonth() + 1, nx.getUTCDate()));
+      const lastDay = new Date(b - 12 * 36e5).toLocaleDateString('en-GB', { day: 'numeric', timeZone: 'Europe/London' });
+      const mon = new Date(a + 12 * 36e5).toLocaleDateString('en-GB', { month: 'short', timeZone: 'Europe/London' });
+      weeks.push({ label: `${d}–${lastDay} ${mon}`,
+        taps: one('SELECT COUNT(*) c FROM taps WHERE user_id=? AND ts>=? AND ts<?', user.id, a, b).c,
+        clicks: one(`SELECT COUNT(*) c FROM clicks WHERE user_id=? AND ts>=? AND ts<? AND target IN ('google','tripadvisor','other')`, user.id, a, b).c });
+      y = nx.getUTCFullYear(); m = nx.getUTCMonth() + 1; d = nx.getUTCDate();
+    } }
+  return { weeks, taps, tapsPrev, clicks, reviewClicks, rate: taps ? Math.round(reviewClicks / taps * 100) : 0, best, quiet, google };
 }
 
 function build(user, period = lastMonth()) {
@@ -57,12 +70,19 @@ function build(user, period = lastMonth()) {
     `Review button clicks: ${n(d.reviewClicks)}${d.clicks.length ? ' (' + d.clicks.map(c => `${P[c.target]} ${n(c.c)}`).join(', ') + ')' : ''}`,
     `Tap to review rate: ${d.taps ? d.rate + '%' : '–'}`,
     ...d.google.map(x => `Google${x.label ? ' (' + x.label + ')' : ''}: +${x.gained} reviews, ${n(x.total)} in total, rating ${x.ratingFrom ?? '–'} → ${x.ratingTo ?? '–'}`),
+    'Week by week:', ...d.weeks.map(w => `  ${w.label}: ${n(w.taps)} taps, ${n(w.clicks)} review clicks`), '',
     d.best.length ? `Busiest spot: ${spot(d.best[0])} (${n(d.best[0].c)} taps)` : null,
     d.quiet.length ? `No taps this month: ${d.quiet.map(spot).join(', ')}. Worth moving these somewhere more visible?` : null,
     '', `See your full dashboard: ${cfg.BASE_URL}/app`,
     `Don't want these emails? Turn them off in your account: ${cfg.BASE_URL}/app/account`,
   ].filter(x => x !== null);
   const stat = (label, value, sub) => `<td style="padding:14px 16px;background:#ffffff;border:1px solid #E4E2D3;border-radius:14px;vertical-align:top;width:50%"><div style="font-size:13px;color:#5d5d55;font-weight:600">${esc(label)}</div><div style="font-size:${/^[-+\d.,%–\s]+$/.test(String(value)) ? 30 : 20}px;font-weight:800;margin-top:4px;color:#141414">${esc(value)}</div>${sub ? `<div style="font-size:13px;color:#5d5d55;margin-top:2px">${esc(sub)}</div>` : ''}</td>`;
+  const wmax = Math.max(1, ...d.weeks.map(w => w.taps));
+  const bar = (v, color, h) => { const pct = Math.max(v ? 2 : 0, Math.round(v / wmax * 100)); return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${pct ? `<td width="${pct}%" style="background:${color};height:${h}px;border-radius:4px;font-size:0;line-height:0">&nbsp;</td>` : ''}<td style="font-size:0;line-height:0">&nbsp;</td></tr></table>`; };
+  const weekly = d.weeks.length ? `<tr><td style="padding:8px 8px 0"><div style="background:#fff;border:1px solid #E4E2D3;border-radius:14px;padding:14px 16px">
+<div style="font-weight:800;margin-bottom:4px">Week by week</div>
+<div style="font-size:12px;color:#5d5d55;margin-bottom:10px"><span style="display:inline-block;width:10px;height:10px;background:#F2D93B;border-radius:2px"></span> Taps &nbsp; <span style="display:inline-block;width:10px;height:10px;background:#141414;border-radius:2px"></span> Review clicks</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${d.weeks.map(w => `<tr><td style="font-size:13px;color:#5d5d55;padding:6px 10px 6px 0;white-space:nowrap;width:78px;vertical-align:middle">${esc(w.label)}</td><td style="padding:6px 0;vertical-align:middle">${bar(w.taps, '#F2D93B', 14)}<div style="height:3px;font-size:0;line-height:0">&nbsp;</div>${bar(w.clicks, '#141414', 6)}</td><td style="font-size:13px;font-weight:700;padding:6px 0 6px 10px;text-align:right;white-space:nowrap;width:64px;vertical-align:middle">${n(w.taps)}<br><span style="font-weight:400;color:#5d5d55;font-size:12px">${n(w.clicks)} clicks</span></td></tr>`).join('')}</table></div></td></tr>` : '';
   const html = `<!DOCTYPE html><html><body style="margin:0;background:#F7F6EF;font-family:Arial,Helvetica,sans-serif;color:#141414">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F7F6EF"><tr><td align="center" style="padding:24px 12px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px">
@@ -71,6 +91,7 @@ function build(user, period = lastMonth()) {
 <tr><td style="padding:16px 0 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="8"><tr>
 ${stat('Taps', n(d.taps), changeTxt)}${stat('Review button clicks', n(d.reviewClicks), d.clicks.map(c => `${P[c.target]} ${n(c.c)}`).join(' · '))}</tr><tr>
 ${stat('Tap to review rate', d.taps ? d.rate + '%' : '–', 'of taps led to a review click')}${d.google.length ? stat('New Google reviews', '+' + n(g.gained), d.google.map(x => `rating ${x.ratingFrom ?? '–'} → ${x.ratingTo ?? '–'}`).join(' · ')) : stat('Busiest spot', d.best.length ? spot(d.best[0]) : '–', d.best.length ? n(d.best[0].c) + ' taps' : 'no taps yet')}</tr></table></td></tr>
+${weekly}
 ${d.best.length > 1 || d.google.length ? `<tr><td style="padding:8px 8px 0"><div style="background:#fff;border:1px solid #E4E2D3;border-radius:14px;padding:14px 16px"><div style="font-weight:800;margin-bottom:6px">Top spots</div>${d.best.map((t, i) => `<div style="font-size:14px;padding:4px 0">${i + 1}. ${esc(spot(t))} <span style="color:#5d5d55">– ${n(t.c)} taps</span></div>`).join('') || '<div style="font-size:14px;color:#5d5d55">No taps yet.</div>'}</div></td></tr>` : ''}
 ${d.quiet.length ? `<tr><td style="padding:8px 8px 0"><div style="background:#FFF1D6;border-radius:14px;padding:14px 16px;font-size:14px"><b>Tip:</b> ${esc(d.quiet.map(spot).join(', '))} had no taps this month. Try moving ${d.quiet.length === 1 ? 'it' : 'them'} somewhere customers pause, like the till or the table.</div></td></tr>` : ''}
 <tr><td align="center" style="padding:22px 8px 8px"><a href="${esc(cfg.BASE_URL)}/app" style="display:inline-block;background:#141414;color:#F7F472;text-decoration:none;font-weight:700;padding:14px 26px;border-radius:999px">See your dashboard</a></td></tr>
