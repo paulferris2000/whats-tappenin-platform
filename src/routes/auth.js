@@ -47,7 +47,7 @@ function signupForm({ error = '', b = {} } = {}) {
   return authPage('Create account', html`<h1>Create your account</h1><p class="sub" style="margin-bottom:18px">Set up and manage your What's Tappenin'? tags.</p>${err(error)}
     <form method="post" action="/signup">
       <div class="f"><label for="n">Your name</label><input id="n" name="name" value="${b.name || ''}" autocomplete="name" required></div>
-      <div class="f"><label for="bn">Business name <span class="hint">(optional)</span></label><input id="bn" name="business_name" value="${b.business_name || ''}" autocomplete="organization"></div>
+      <div class="f"><label for="bn">Business name</label><input id="bn" name="business_name" required value="${b.business_name || ''}" autocomplete="organization"></div>
       <div class="f"><label for="e">Email</label><input id="e" type="email" name="email" value="${b.email || ''}" autocomplete="email" required></div>
       <div class="f"><label for="p">Password <span class="hint">at least 10 characters</span></label><input id="p" type="password" name="password" autocomplete="new-password" required></div>
       <label class="check f"><input type="checkbox" name="terms" value="1" required><span>I agree to the customer terms and have read the privacy policy.</span></label>
@@ -59,7 +59,7 @@ r.post('/signup', (req, res) => {
   if (!cfg.ALLOW_SIGNUP) return res.redirect('/login');
   const b = req.body, email = A.clip(b.email, 200).toLowerCase();
   if (A.limited('signup:' + req.ip, 10, 60 * 60e3)) return res.status(429).send(signupForm({ error: 'Too many sign-ups from here. Try again later.', b }));
-  const problem = !A.clip(b.name) ? 'Please add your name.' : !A.validEmail(email) ? 'Please enter a valid email.' : A.passwordProblem(b.password) || (!b.terms ? 'Please accept the terms.' : '');
+  const problem = !A.clip(b.name) ? 'Please add your name.' : !A.clip(b.business_name) ? 'Please add your business name.' : !A.validEmail(email) ? 'Please enter a valid email.' : A.passwordProblem(b.password) || (!b.terms ? 'Please accept the terms.' : '');
   if (problem) return res.status(400).send(signupForm({ error: problem, b }));
   if (db.prepare('SELECT 1 FROM users WHERE email=?').get(email)) return res.status(400).send(signupForm({ error: 'An account with that email already exists. Try signing in.', b }));
   const info = db.prepare('INSERT INTO users (email, password_hash, name, business_name, created_at) VALUES (?,?,?,?,?)')

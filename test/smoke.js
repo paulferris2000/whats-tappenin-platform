@@ -311,7 +311,7 @@ globalThis.fetch = async (url, opts = {}) => {
 
   console.log('Isolation');
   const other = new Client();
-  await other.req('/signup', { method: 'POST', form: { name: 'Other', email: 'other@test.co.uk', password: 'another long password', terms: '1' } });
+  await other.req('/signup', { method: 'POST', form: { name: 'Other', business_name: 'Other Ltd', email: 'other@test.co.uk', password: 'another long password', terms: '1' } });
   r = await other.req(`/app/tags/${tags[0].id}`);
   ok(r.status === 404, "another customer can't open someone else's tag");
   r = await other.post('/app/claim', { code: tags[0].code, claim: tags[0].claim_code }, '/app/claim');
@@ -353,6 +353,18 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(r2.status === 200 && r2.text_.includes(bt[0].code) && r2.text_.includes('Needs setup'), 'customer sees type and needs-setup section');
     r2 = await cust.req('/app/tags?type=Table%20tag');
     ok(r2.status === 200 && r2.text_.includes(bt[0].code) && !r2.text_.includes(tags[0].code + '<'), 'customer type filter');
+    await admin.post('/admin/customers/new', { name: 'Jo Bloggs', business_name: 'Harbour Hotel', email: 'jo@harbour.test' }, '/admin/customers/new');
+    r2 = await admin.req('/admin/tags');
+    ok(/<option value="\d+"[^>]*>Harbour Hotel · 0 tags<\/option>/.test(r2.text_), 'new customers with no tags appear in the filter, by business name');
+    const joId = db.prepare("SELECT id FROM users WHERE email='jo@harbour.test'").get().id;
+    await admin.post('/admin/tags/generate', { count: '1', product: 'Hotel room tag', batch: 'SPARE' }, '/admin/tags');
+    const spare = db.prepare("SELECT id FROM tags WHERE user_id IS NULL LIMIT 1").get().id;
+    await bulk('assign', { assign_to: String(joId) }, [spare]);
+    ok(db.prepare('SELECT user_id FROM tags WHERE id=?').get(spare).user_id === joId, 'bulk assign by choosing the business');
+    r2 = await admin.post('/admin/customers/new', { name: 'No Biz', email: 'nobiz@test.co' }, '/admin/customers/new');
+    ok(r2.headers.get('location').includes('err=') && !db.prepare("SELECT 1 FROM users WHERE email='nobiz@test.co'").get(), 'business name required for new customers');
+    await admin.post(`/admin/customers/${joId}/details`, { business_name: 'Harbour Hotel Bangor', name: 'Jo Bloggs', phone: '' }, `/admin/customers/${joId}`);
+    ok(db.prepare('SELECT business_name FROM users WHERE id=?').get(joId).business_name === 'Harbour Hotel Bangor', 'admin can edit a business name');
     r2 = await admin.req('/admin/tags/bulk', { method: 'POST', body: new URLSearchParams([['_csrf', tk2], ['action', 'on'], ['ret', 'https://evil.test/'], ['ids', String(bt[0].id)]]) });
     ok(!r2.headers.get('location').startsWith('https://evil'), 'bulk return address can\'t leave the admin');
   }

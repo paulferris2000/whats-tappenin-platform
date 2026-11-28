@@ -90,7 +90,7 @@ r.get('/customers', (req, res) => {
 r.get('/customers/new', (req, res) => res.send(adm(req, 'Add customer', html`<div class="top"><h1>Add a customer</h1></div>
   <div class="card" style="max-width:640px"><form method="post" action="/admin/customers/new">${csrfField(req)}<div class="fgrid">
     <div class="f"><label for="n">Name</label><input id="n" name="name" required></div>
-    <div class="f"><label for="b">Business name</label><input id="b" name="business_name"></div>
+    <div class="f"><label for="b">Business name</label><input id="b" name="business_name" required maxlength="120"></div>
     <div class="f"><label for="e">Email</label><input id="e" type="email" name="email" required></div>
     <div class="f"><label for="p">Phone <span class="hint">optional</span></label><input id="p" type="tel" name="phone"></div>
     <div class="f full"><span class="lbl" style="font-weight:700;font-size:14px;display:block;margin-bottom:6px">Assign tags <span class="hint">optional: search and tick, or type codes below</span></span>${tagPicker()}
@@ -119,9 +119,18 @@ function assignCodes(userId, text, actorId, picked = []) {
   return { ok, bad };
 }
 
+r.post('/customers/:id/details', (req, res) => {
+  const u = getCustomer(req); if (!u) return res.status(404).send('Not found');
+  const bn = A.clip(req.body.business_name, 120);
+  if (!bn) return back(res, `/admin/customers/${u.id}`, 'Business name is required.', 'err');
+  db.prepare('UPDATE users SET business_name=?, name=?, phone=? WHERE id=?').run(bn, A.clip(req.body.name, 120) || u.name, A.clip(req.body.phone, 40), u.id);
+  audit(req.user.id, 'customer_details', 'user', u.id, bn);
+  back(res, `/admin/customers/${u.id}`, 'Business details saved.');
+});
+
 r.post('/customers/new', async (req, res) => {
   const b = req.body, email = A.clip(b.email, 200).toLowerCase();
-  if (!A.validEmail(email) || !A.clip(b.name)) return back(res, '/admin/customers/new', 'Name and a valid email are required.', 'err');
+  if (!A.validEmail(email) || !A.clip(b.name) || !A.clip(b.business_name)) return back(res, '/admin/customers/new', 'Business name, contact name and a valid email are required.', 'err');
   if (db.prepare('SELECT 1 FROM users WHERE email=?').get(email)) return back(res, '/admin/customers/new', 'A user with that email already exists.', 'err');
   const info = db.prepare('INSERT INTO users (email, name, business_name, phone, billing_exempt, created_at) VALUES (?,?,?,?,?,?)')
     .run(email, A.clip(b.name, 120), A.clip(b.business_name, 120), A.clip(b.phone, 40), b.billing_exempt ? 1 : 0, Date.now());
@@ -147,6 +156,13 @@ r.get('/customers/:id', async (req, res) => {
   const a = A.access(u);
   res.send(adm(req, u.business_name || u.name, html`
   <div class="top"><div><h1>${u.business_name || u.name || u.email}</h1><p class="sub">${u.name} · ${u.email}${u.phone ? ' · ' + u.phone : ''} · joined ${fmtDate(u.created_at)}</p></div>${badge(u)}</div>
+  ${!(u.business_name || '').trim() ? html`<div class="flash warn">This customer has no business name yet, so they show as "${u.name || u.email}" in lists. Add one below.</div>` : ''}
+  <details class="box" ${!(u.business_name || '').trim() ? 'open' : ''}><summary>Business details</summary>
+    <form method="post" action="/admin/customers/${u.id}/details" style="margin-top:12px">${csrfField(req)}<div class="fgrid">
+      <div class="f"><label for="dbn">Business name</label><input id="dbn" name="business_name" value="${u.business_name}" maxlength="120" required></div>
+      <div class="f"><label for="dcn">Contact name</label><input id="dcn" name="name" value="${u.name}" maxlength="120"></div>
+      <div class="f"><label for="dph">Phone</label><input id="dph" name="phone" value="${u.phone}" maxlength="40"></div></div>
+      <button class="btn sm">Save details</button></form></details>
   <div class="grid g3">
     <div class="card"><h2>Account status</h2>
       <p>Admin setting: <b>${u.account_status}</b>${u.status_reason ? html`<br><span class="hint">Reason: ${u.status_reason}</span>` : ''}</p>
@@ -370,7 +386,9 @@ r.get('/tags', (req, res) => {
   const typeCounts = {}; inView.forEach(t => { const k = t.product || 'Untyped'; typeCounts[k] = (typeCounts[k] || 0) + 1; });
   const rows = inView.filter(t => (!type || (t.product || 'Untyped') === type) && (!batch || t.batch === batch) && (!cust || t.user_id === cust) &&
     (!q || [t.code, t.label, t.product, t.batch, t.email, t.business_name, t.name].some(v => String(v || '').toLowerCase().includes(q))));
-  const customers = db.prepare('SELECT DISTINCT u.id, u.business_name, u.name, u.email FROM tags t JOIN users u ON u.id=t.user_id ORDER BY u.business_name, u.name').all();
+  const customers = db.prepare(`SELECT u.id, u.business_name, u.name, u.email, (SELECT COUNT(*) FROM tags t WHERE t.user_id=u.id) n FROM users u WHERE u.role='customer'
+    ORDER BY CASE WHEN TRIM(u.business_name)='' OR u.business_name IS NULL THEN 1 ELSE 0 END, LOWER(COALESCE(NULLIF(TRIM(u.business_name),''), u.name, u.email))`).all();
+  const bizLabel = c => (c.business_name || '').trim() || `${c.name || c.email} (no business name)`;
   const stockByType = {}; all.filter(t => t.status === 'stock').forEach(t => { const k = t.product || 'Untyped'; stockByType[k] = (stockByType[k] || 0) + 1; });
   const qs = o => { const p = new URLSearchParams({ view, type, q: req.query.q || '', batch, customer: cust || '', ...o }); [...p.keys()].forEach(k => { if (!p.get(k)) p.delete(k); }); return '/admin/tags?' + p; };
   const dest = t => t.mode === 'page' ? (t.page_name ? html`Page: ${t.page_name}` : html`<span class="hint">No page</span>`) : (t.target_url ? html`<span class="hint">${t.target_url.replace(/^https?:\/\//, '').slice(0, 34)}</span>` : html`<span class="hint">Not set</span>`);
@@ -390,14 +408,14 @@ r.get('/tags', (req, res) => {
   <form class="row filters" method="get" action="/admin/tags" style="margin:14px 0">
     <input type="hidden" name="view" value="${view}">${type ? html`<input type="hidden" name="type" value="${type}">` : ''}
     <input type="search" name="q" value="${req.query.q || ''}" placeholder="Search code, label, customer or batch" aria-label="Search tags" style="max-width:320px">
-    <select name="customer" aria-label="Customer" style="max-width:240px"><option value="">All customers</option>${customers.map(c => html`<option value="${c.id}" ${cust === c.id ? 'selected' : ''}>${c.business_name || c.name || c.email}</option>`)}</select>
+    <select name="customer" aria-label="Customer" style="max-width:240px"><option value="">All customers</option>${customers.map(c => html`<option value="${c.id}" ${cust === c.id ? 'selected' : ''}>${bizLabel(c)} · ${c.n} tag${c.n === 1 ? '' : 's'}</option>`)}</select>
     ${batch ? html`<input type="hidden" name="batch" value="${batch}"><a class="badge" href="${qs({ batch: '' })}">Batch: ${batch} ✕</a>` : ''}
     <button class="btn ghost">Filter</button></form>
   <nav class="tabs" aria-label="Tag types"><a class="${!type ? 'on' : ''}" href="${qs({ type: '' })}">All types (${num(inView.length)})</a>${Object.entries(typeCounts).sort((a, b) => b[1] - a[1]).map(([k, n]) => html`<a class="${type === k ? 'on' : ''}" href="${qs({ type: k })}">${k} (${num(n)})</a>`)}</nav>
   <form method="post" action="/admin/tags/bulk" class="card" id="bulk">${csrfField(req)}<input type="hidden" name="ret" value="${qs({})}">
     ${shown.length ? html`<div class="bulkbar row"><b><span data-selcount>0</span> selected</b>
       <select name="action" aria-label="Bulk action" style="max-width:220px"><option value="">Choose an action…</option><option value="assign">Assign to customer…</option><option value="type">Change type…</option><option value="on">Switch on</option><option value="off">Switch off</option><option value="unassign">Return to stock</option><option value="export">Export selected (CSV)</option><option value="delete">Delete (unused stock only)</option></select>
-      <input name="email" type="email" placeholder="Customer email" aria-label="Customer email" style="max-width:220px" data-for="assign" hidden>
+      <select name="assign_to" aria-label="Assign to which business" style="max-width:260px" data-for="assign" hidden><option value="">Choose a business…</option>${customers.map(c => html`<option value="${c.id}">${bizLabel(c)}</option>`)}</select>
       <select name="ptype" aria-label="New type" style="max-width:180px" data-for="type" hidden>${TT.TAG_TYPES.map(t => html`<option>${t}</option>`)}</select>
       <button class="btn sm">Apply</button></div>
     <div class="scroll"><table><thead><tr><th style="width:34px"><input type="checkbox" data-selall aria-label="Select all"></th><th>Code</th><th>Type</th><th>Status</th><th>Customer</th><th>Goes to</th><th class="n">Taps (30d)</th><th>Last tap</th><th></th></tr></thead><tbody>
@@ -436,8 +454,9 @@ r.post('/tags/bulk', (req, res) => {
           const used = t.user_id || db.prepare('SELECT 1 FROM taps WHERE tag_id=? LIMIT 1').get(t.id);
           if (used) skipped++; else { db.prepare('DELETE FROM tags WHERE id=?').run(t.id); n++; }
         } else if (act === 'assign') {
-          const owner = db.prepare('SELECT * FROM users WHERE email=?').get(A.clip(req.body.email, 200).toLowerCase());
-          if (!owner) throw Object.assign(new Error('No customer with that email.'), { user: true });
+          const owner = req.body.assign_to ? db.prepare("SELECT * FROM users WHERE id=? AND role='customer'").get(Number(req.body.assign_to))
+            : db.prepare("SELECT * FROM users WHERE email=? AND role='customer'").get(A.clip(req.body.email, 200).toLowerCase());
+          if (!owner) throw Object.assign(new Error('Choose a business to assign the tags to.'), { user: true });
           if (t.user_id && t.user_id !== owner.id) { skipped++; continue; }
           db.prepare('UPDATE tags SET user_id=?, assigned_at=COALESCE(assigned_at, ?) WHERE id=?').run(owner.id, Date.now(), t.id); n++;
         }
