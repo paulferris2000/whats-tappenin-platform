@@ -38,7 +38,7 @@ const GUIDES = [
     slug: 'organise-your-tags', group: 'Tags', title: 'Find and organise your tags', time: '1 min',
     intro: 'Once you have a few tags, the filters on My tags keep things tidy.',
     steps: [
-      ['Filter by type', 'Use the chips at the top of My tags to show only review stands, table tags, room tags and so on.', ['/app/tags', 'Open My tags']],
+      ['Filter by type', 'Use the chips at the top of My tags to show only table tags, wall tags, cards, room tags and so on.', ['/app/tags', 'Open My tags']],
       ['Filter by status', 'Live tags are working. "Needs setup" tags don\'t have a destination yet. "Switched off" tags are paused.'],
       ['Fix tags that need setup', 'If you see the yellow "need setting up" banner, click "Show them" and give each one a destination.'],
       ['Check what\'s popular', 'The Taps (30d) column shows how often each tag was tapped in the last 30 days.'],

@@ -1,5 +1,8 @@
 // Tag (product) types used across the admin and customer portals.
-const TAG_TYPES = ['Review stand', 'Table tag', 'Counter stand', 'Receipt card', 'Welcome plaque', 'Hotel room tag', 'Sticker', 'Business card', 'Custom'];
+// Only what we can source right now: stick-on tags (tables, walls, counters) and cards.
+const TAG_TYPES = ['Table tag', 'Wall tag', 'Counter tag', 'Card', 'Hotel room tag', 'Sticker', 'Business card', 'Custom'];
+// Old names, renamed on start-up (see db.js).
+const RENAMED = { 'Review stand': 'Table tag', 'Counter stand': 'Counter tag', 'Welcome plaque': 'Wall tag', 'Receipt card': 'Card' };
 const LOW_STOCK = 5;
 
 // Status of a tag, given its owner's access result.
@@ -17,4 +20,4 @@ const STATUS = {
   frozen: { label: 'Frozen', cls: 'b-bad', desc: "Owner unpaid or frozen, so the tag shows 'unavailable'" },
   off: { label: 'Switched off', cls: 'b-mute', desc: 'Turned off by you or the customer' },
 };
-module.exports = { TAG_TYPES, LOW_STOCK, tagStatus, STATUS };
+module.exports = { RENAMED, TAG_TYPES, LOW_STOCK, tagStatus, STATUS };

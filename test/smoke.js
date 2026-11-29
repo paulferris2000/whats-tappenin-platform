@@ -71,9 +71,9 @@ globalThis.fetch = async (url, opts = {}) => {
   ok(r.status === 401, 'wrong password rejected');
   r = await admin.req('/login', { method: 'POST', form: { email: 'admin@test.co.uk', password: 'correct horse battery' } });
   ok(r.status === 302 && r.headers.get('location') === '/admin', 'admin signs in to admin portal');
-  r = await admin.req('/admin/tags/generate', { method: 'POST', form: { count: 3, product: 'Review stand', batch: 'TEST1' } });
+  r = await admin.req('/admin/tags/generate', { method: 'POST', form: { count: 3, product: 'Table tag', batch: 'TEST1' } });
   ok(r.status === 403, 'POST without CSRF token is refused');
-  r = await admin.post('/admin/tags/generate', { count: 3, product: 'Review stand', batch: 'TEST1' }, '/admin/tags');
+  r = await admin.post('/admin/tags/generate', { count: 3, product: 'Table tag', batch: 'TEST1' }, '/admin/tags');
   ok(r.status === 302, 'tag batch generated');
   const tags = db.prepare("SELECT * FROM tags WHERE batch='TEST1'").all();
   ok(tags.length === 3 && /^[0-9A-Z]{7}$/.test(tags[0].code), '3 tags with 7-character codes');
@@ -392,8 +392,8 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(r2.status === 200 && !r2.text_.includes(bt[0].code), 'live view hides unassigned stock');
     const tk2 = await admin.csrf('/admin/tags');
     const bulk = (action, extra = {}, ids = bt.map(x => x.id)) => admin.req('/admin/tags/bulk', { method: 'POST', body: new URLSearchParams([['_csrf', tk2], ['action', action], ['ret', '/admin/tags?view=stock'], ...Object.entries(extra), ...ids.map(i => ['ids', String(i)])]) });
-    r2 = await bulk('type', { ptype: 'Welcome plaque' });
-    ok(db.prepare("SELECT COUNT(*) c FROM tags WHERE batch='BULKTEST' AND product='Welcome plaque'").get().c === 3, 'bulk change type');
+    r2 = await bulk('type', { ptype: 'Wall tag' });
+    ok(db.prepare("SELECT COUNT(*) c FROM tags WHERE batch='BULKTEST' AND product='Wall tag'").get().c === 3, 'bulk change type');
     r2 = await bulk('type', { ptype: 'Nonsense' });
     ok(r2.headers.get('location').includes('err='), 'bulk type rejects unknown types');
     r2 = await bulk('export');
@@ -402,19 +402,19 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(db.prepare('SELECT user_id FROM tags WHERE id=?').get(bt[0].id).user_id === custId, 'bulk assign to customer');
     r2 = await bulk('delete');
     ok(db.prepare("SELECT COUNT(*) c FROM tags WHERE batch='BULKTEST'").get().c === 1 && r2.headers.get('location').includes('skipped'), 'bulk delete only removes unused stock');
-    r2 = await admin.post(`/admin/tags/${bt[0].id}`, { owner_email: 'sam@cafe.test', label: 'Table 9', product: 'Table tag', target_url: '', enabled: '1' }, `/admin/tags/${bt[0].id}`);
-    ok(db.prepare('SELECT product FROM tags WHERE id=?').get(bt[0].id).product === 'Table tag', 'tag type editable on the tag screen');
+    r2 = await admin.post(`/admin/tags/${bt[0].id}`, { owner_email: 'sam@cafe.test', label: 'Table 9', product: 'Wall tag', target_url: '', enabled: '1' }, `/admin/tags/${bt[0].id}`);
+    ok(db.prepare('SELECT product FROM tags WHERE id=?').get(bt[0].id).product === 'Wall tag', 'tag type editable on the tag screen');
     r2 = await cust.req('/app/tags?view=setup');
     ok(r2.status === 200 && r2.text_.includes(bt[0].code) && r2.text_.includes('Needs setup'), 'customer sees type and needs-setup section');
-    r2 = await cust.req('/app/tags?type=Table%20tag');
+    r2 = await cust.req('/app/tags?type=Wall%20tag');
     ok(r2.status === 200 && r2.text_.includes(bt[0].code) && !r2.text_.includes(tags[0].code + '<'), 'customer type filter');
     r2 = await admin.req('/admin/tags');
     ok(r2.text_.includes('href="/admin/tags/new"'), 'tags screen has a Create tags button');
     r2 = await admin.req(`/admin/tags/new?customer=${custId}`);
     ok(r2.status === 200 && new RegExp(`<option value="${custId}" selected`).test(r2.text_), 'create page pre-selects the business');
-    r2 = await admin.post('/admin/tags/generate', { count: '1', product: 'Welcome plaque', assign_to: String(custId), label: 'Front door', target_url: 'https://example.com/r' }, '/admin/tags/new');
+    r2 = await admin.post('/admin/tags/generate', { count: '1', product: 'Wall tag', assign_to: String(custId), label: 'Front door', target_url: 'https://example.com/r' }, '/admin/tags/new');
     const one = db.prepare("SELECT * FROM tags WHERE label='Front door'").get();
-    ok(one && one.user_id === custId && one.target_url === 'https://example.com/r' && one.product === 'Welcome plaque' && r2.headers.get('location').startsWith(`/admin/tags/${one.id}`), 'create a single tag straight onto a business, then open it');
+    ok(one && one.user_id === custId && one.target_url === 'https://example.com/r' && one.product === 'Wall tag' && r2.headers.get('location').startsWith(`/admin/tags/${one.id}`), 'create a single tag straight onto a business, then open it');
     r2 = await admin.post('/admin/tags/generate', { count: '3', product: 'Table tag', assign_to: String(custId), label: 'Table', batch: 'TABLES' }, '/admin/tags/new');
     ok(db.prepare("SELECT label FROM tags WHERE batch='TABLES' ORDER BY id").all().map(x => x.label).join() === 'Table 1,Table 2,Table 3', 'several tags get numbered labels');
     r2 = await admin.post('/admin/tags/generate', { count: '1', target_url: 'javascript:alert(1)' }, '/admin/tags/new');
@@ -438,7 +438,7 @@ globalThis.fetch = async (url, opts = {}) => {
   console.log('Logo first, identify, delete');
   {
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
-    await admin.post('/admin/tags/generate', { count: '1', product: 'Review stand', assign_to: String(custId), label: 'Logo first' }, '/admin/tags/new');
+    await admin.post('/admin/tags/generate', { count: '1', product: 'Table tag', assign_to: String(custId), label: 'Logo first' }, '/admin/tags/new');
     const lt = db.prepare("SELECT * FROM tags WHERE label='Logo first'").get();
     let x = await cust.req(`/app/tags/${lt.id}`);
     ok(x.text_.includes('enctype="multipart/form-data" data-logo-first') && x.text_.indexOf('1. Your logo') < x.text_.indexOf('3. Theme'), 'new tag design panel asks for the logo before the theme');
@@ -658,6 +658,11 @@ globalThis.fetch = async (url, opts = {}) => {
   r = await admin.post(`/admin/customers/${custId}/delete`, { confirm: 'sam@cafe.test' }, `/admin/customers/${custId}`);
   ok(!db.prepare('SELECT 1 FROM users WHERE id=?').get(custId) && db.prepare('SELECT user_id FROM tags WHERE id=?').get(tags[0].id).user_id === null, 'deleting a customer removes data and returns tags to stock');
 
+  {
+    db.prepare("UPDATE tags SET product='Review stand' WHERE id=?").run(tags[1].id);
+    for (const [from, to] of Object.entries(require('../src/tagtypes').RENAMED)) db.prepare('UPDATE tags SET product=? WHERE product=?').run(to, from);
+    ok(db.prepare('SELECT product FROM tags WHERE id=?').get(tags[1].id).product === 'Table tag' && !require('../src/tagtypes').TAG_TYPES.some(t => /stand|plaque/i.test(t)), 'stands are gone and old stand tags become table tags');
+  }
   console.log(`\nAll ${passed} checks passed.`);
   server.close(); fs.rmSync(dir, { recursive: true, force: true });
 })().catch(e => { console.error('\n✗ FAILED:', e.message); process.exit(1); });

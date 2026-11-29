@@ -160,4 +160,7 @@ function audit(actorId, action, targetType = '', targetId = null, detail = '') {
     .run(actorId ?? null, action, targetType, targetId, String(detail).slice(0, 1000), Date.now());
 }
 
+// Tag types we no longer sell are renamed to their nearest current type.
+for (const [from, to] of Object.entries(require('./tagtypes').RENAMED)) db.prepare('UPDATE tags SET product=? WHERE product=?').run(to, from);
+
 module.exports = { db, audit };

@@ -537,7 +537,7 @@ r.get('/tags/new', (req, res) => {
 
 r.post('/tags/generate', (req, res) => {
   const n = Math.min(1000, Math.max(1, parseInt(req.body.count, 10) || 0));
-  const product = A.clip(req.body.product, 60) || 'Custom';
+  const product = TT.RENAMED[req.body.product] || A.clip(req.body.product, 60) || 'Custom';
   const batch = A.clip(req.body.batch, 60) || `${new Date().toISOString().slice(0, 10)}-${A.randomCode(4)}`;
   const owner = req.body.assign_to ? db.prepare("SELECT * FROM users WHERE id=? AND role='customer'").get(Number(req.body.assign_to)) : null;
   if (req.body.assign_to && !owner) return back(res, '/admin/tags/new', 'That business no longer exists.', 'err');
