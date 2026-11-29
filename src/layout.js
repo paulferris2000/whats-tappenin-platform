@@ -30,7 +30,7 @@ h1{font-size:clamp(24px,3vw,32px)}h2{font-size:19px}h3{font-size:16px}
 .cog.on summary{color:var(--y)}
 .cog svg{width:20px;height:20px;flex:none}
 .cog-menu{position:absolute;left:0;right:0;bottom:calc(100% + 6px);background:#1C1C1C;border:1px solid #333;border-radius:12px;padding:6px;display:flex;flex-direction:column;gap:2px;box-shadow:0 12px 30px rgba(0,0,0,.45);z-index:40}
-.main{padding:28px clamp(16px,3vw,40px) 60px;max-width:1240px;width:100%}
+.main{padding:28px clamp(16px,3vw,40px) 60px;width:100%}
 .top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:14px;margin-bottom:22px}
 .sub{color:var(--muted);margin-top:4px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;margin-bottom:18px}
