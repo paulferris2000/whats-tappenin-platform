@@ -240,7 +240,7 @@ globalThis.fetch = async (url, opts = {}) => {
     r = await cust.req('/app/reviews');
     ok(r.status === 302 && r.headers.get('location') === '/app', 'Reviews page is hidden when no review keys are set');
     r = await cust.req('/app');
-    ok(r.status === 200 && !r.text_.includes('href="/app/reviews"') && r.text_.includes('Review clicks by site'), 'dashboard drops Reviews from the menu and shows review clicks by site instead');
+    ok(r.status === 200 && !r.text_.includes('href="/app/reviews"') && !r.text_.includes('Review clicks by site'), 'dashboard drops Reviews from the menu and hides review clicks by site');
     r = await cust.req('/app/guides');
     ok(!r.text_.includes('Connect Google and Tripadvisor'), 'review guide hidden when reviews are off');
     r = await cust.req('/app/guides/getting-started');

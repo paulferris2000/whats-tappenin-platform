@@ -78,14 +78,11 @@ async function dashboardBody(userId, period = Pd.fromQuery({})) {
     <span class="row hint"><span style="display:inline-block;width:12px;height:12px;background:#F2D93B;border-radius:3px"></span>Taps <span style="display:inline-block;width:12px;height:12px;background:#141414;border-radius:3px;margin-left:8px"></span>Review clicks</span></div>
     ${barChart(s.tapSeries, { second: s.clickSeries, name: 'Taps', name2: 'Review clicks' })}
   </div>
-  <div class="grid g2">
+  <div class="grid ${reviewsOn ? 'g2' : ''}">
     ${reviewsOn ? html`<div class="card"><h2>Reviews</h2>
       ${srcs.length ? srcs.map(x => reviewSummary(x)) : html`<p class="hint">Your Google and Tripadvisor ratings appear here automatically. <a href="/app/reviews">Connect them</a>.</p>`}
       ${s.byPlatform.length ? html`<p class="hint">Review clicks (${pl}): ${s.byPlatform.map(b => `${PLATFORM[b.target] || b.target} ${num(b.n)}`).join(' · ')}</p>` : ''}
-    </div>` : html`<div class="card"><h2>Review clicks by site</h2>
-      ${s.byPlatform.length ? s.byPlatform.map(b => html`<div class="row" style="justify-content:space-between;margin-bottom:10px"><span>${PLATFORM[b.target] || b.target}</span><b>${num(b.n)}</b></div>`) : html`<p class="hint">When customers press "Review us on Google" or "Review us on Tripadvisor" on your review page, it's counted here.</p>`}
-      <p class="hint">${pl}</p>
-    </div>`}
+    </div>` : ''}
     <div class="card"><h2>Phones used</h2>
       ${s.devices.length ? s.devices.map(d => html`<div style="margin-bottom:10px"><div class="row" style="justify-content:space-between"><span>${DEVICE[d.device] || d.device}</span><b>${num(d.n)}</b></div>
         <div style="height:10px;background:#EEEDE4;border-radius:6px;overflow:hidden"><div style="height:100%;width:${Math.round(d.n / devTotal * 100)}%;background:#141414"></div></div></div>`) : html`<p class="hint">No taps in this period.</p>`}
