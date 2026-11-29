@@ -22,6 +22,8 @@ h1{font-size:clamp(24px,3vw,32px)}h2{font-size:19px}h3{font-size:16px}
 .gmain{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
 .side form button{width:100%;text-align:left;background:none;border:0;color:#A9A89C;font:inherit;padding:10px 12px;cursor:pointer;border-radius:10px}
 .side form button:hover{background:#222;color:#fff}
+.move-form{display:flex;gap:6px;align-items:center;flex-wrap:nowrap}
+.move-form select{width:auto;min-width:170px;min-height:34px;padding:4px 8px;font-size:13px}
 .side-foot{display:flex;flex-direction:column;gap:4px}
 .cog{position:relative}
 .cog summary{list-style:none;display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;cursor:pointer;font-weight:600;color:#D7D6CB}
@@ -198,6 +200,8 @@ details.box summary{cursor:pointer;font-weight:700}
   table:has(thead) td:first-child{grid-column:1/-1;font-size:15.5px}
   table:has(thead) td[data-label]:not(:first-child)::before{content:attr(data-label);display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin-bottom:1px}
   .sm-hide{display:none!important}
+  table:has(thead) td.mv{grid-column:1/-1}table:has(thead) td.mv:empty{display:none}
+  .move-form select{flex:1 1 auto;min-width:0;min-height:40px;font-size:16px}
   table:has(thead) td:last-child:has(.btn){position:absolute;right:0;top:10px}
   table:has(thead) tr:has(td:last-child .btn)>td:first-child,table:has(thead) tr:has(td:last-child .btn)>td:has(>input[type=checkbox])+td{padding-right:96px}
   table:has(thead) tr:has(>td>input[type=checkbox]){padding-left:36px}
@@ -262,7 +266,7 @@ document.querySelectorAll('form:not([data-logo-first]) input[type=file][name=log
 const NAV = {
   customer: [['/app', 'Dashboard'], ['/app/tags', 'My tags'], ['/app/pages', 'Pages'], ['/app/reviews', 'Reviews']],
   settings: [['/app/account', 'Account'], ['/app/billing', 'Billing'], ['/app/guides', 'Guides']],
-  admin: [['/admin', 'Overview'], ['/admin/customers', 'Customers'], ['/admin/tags', 'Tags'], ['/admin/enquiries', 'Enquiries'], ['/admin/settings', 'Settings'], ['/admin/audit', 'Activity log'], ['/app', 'Customer view']],
+  admin: [['/admin', 'Overview'], ['/admin/customers', 'Customers'], ['/admin/pages', 'Pages'], ['/admin/tags', 'Tags'], ['/admin/enquiries', 'Enquiries'], ['/admin/settings', 'Settings'], ['/admin/audit', 'Activity log'], ['/app', 'Preview customer portal']],
 };
 
 function page(req, title, body, { area = 'customer' } = {}) {

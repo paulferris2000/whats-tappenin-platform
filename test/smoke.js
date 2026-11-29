@@ -198,6 +198,23 @@ globalThis.fetch = async (url, opts = {}) => {
   }
   r = await cust.req('/admin');
   ok(r.status === 404, 'customers cannot open the admin portal');
+  r = await cust.req('/admin/pages');
+  ok(r.status === 404, 'customers cannot open the admin pages list');
+  r = await admin.req('/admin');
+  ok(r.text_.includes('href="/admin/pages"') && r.text_.includes('Preview customer portal'), 'admin menu has Pages and the renamed customer preview link');
+  r = await admin.req('/admin/pages');
+  ok(r.status === 200 && r.text_.includes(`/admin/customers/${custId}/pages/${pageId}`), 'admin pages list shows customer pages with an edit link');
+  r = await admin.post('/app/pages/new', { template: 'card', name: 'Admin-made card' }, '/app/pages/new');
+  const strayId = Number(r.headers.get('location').split('/').pop());
+  r = await admin.req('/admin/pages?f=admin');
+  ok(r.text_.includes('Admin-made card') && r.text_.includes('Admin:'), 'pages made under an admin login are flagged as not with a customer');
+  r = await admin.post(`/admin/pages/${strayId}/move`, { user_id: String(custId) }, '/admin/pages');
+  ok(r.status === 302 && db.prepare('SELECT user_id FROM pages WHERE id=?').get(strayId).user_id === custId, 'admin can move a page to a customer');
+  r = await cust.req('/app/pages');
+  ok(r.text_.includes('Admin-made card'), 'moved page shows in the customer portal');
+  r = await admin.post(`/admin/pages/${strayId}/move`, { user_id: String(db.prepare("SELECT id FROM users WHERE role='admin'").get().id) }, '/admin/pages');
+  ok(db.prepare('SELECT user_id FROM pages WHERE id=?').get(strayId).user_id === custId, 'pages can only be moved to customers');
+  db.prepare('DELETE FROM pages WHERE id=?').run(strayId);
 
   console.log('Google Business Profile connection');
   r = await cust.post('/app/google/connect', {}, '/app/reviews');

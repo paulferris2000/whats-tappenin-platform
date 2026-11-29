@@ -408,6 +408,45 @@ r.post('/customers/:id/pages/:pid/logo/remove', (req, res) => {
 });
 
 // ---------- tags inventory ----------
+// ---------- all pages, across every customer ----------
+r.get('/pages', (req, res) => {
+  const q = A.clip(req.query.q, 100), f = String(req.query.f || '');
+  const all = db.prepare(`SELECT p.*, u.id owner_id, u.role owner_role, u.business_name, u.name owner_name, u.email owner_email,
+      (SELECT COUNT(*) FROM tags t WHERE t.page_id=p.id AND t.mode='page') tags
+    FROM pages p JOIN users u ON u.id=p.user_id ORDER BY p.updated_at DESC`).all();
+  const ql = q.toLowerCase();
+  const rows = all.filter(p => (!f || (f === 'admin' ? p.owner_role === 'admin' : p.owner_role !== 'admin'))
+    && (!ql || [p.name, p.business_name, p.owner_name, p.owner_email].some(x => String(x || '').toLowerCase().includes(ql))));
+  const nAdmin = all.filter(p => p.owner_role === 'admin').length;
+  const customers = db.prepare("SELECT id, business_name, name, email FROM users WHERE role='customer' ORDER BY COALESCE(NULLIF(business_name,''), name, email)").all();
+  const who = p => p.business_name || p.owner_name || p.owner_email;
+  const link = (k, l, n) => html`<a class="chip ${f === k ? 'on' : ''}" href="/admin/pages${k ? '?f=' + k : ''}">${l} <b>${n}</b></a>`;
+  res.send(adm(req, 'Pages', html`<div class="top"><div><h1>Pages</h1><p class="sub">Every hosted page, for every customer. To make a page for a customer, open them under Customers and choose Create page.</p></div></div>
+  <div class="chips">${link('', 'All', all.length)}${link('customers', 'Customer pages', all.length - nAdmin)}${link('admin', 'Not with a customer', nAdmin)}</div>
+  ${nAdmin && f !== 'admin' ? html`<div class="flash warn">${nAdmin} page${nAdmin === 1 ? ' was' : 's were'} made from the customer portal under an admin login, so no customer owns ${nAdmin === 1 ? 'it' : 'them'}. <a href="/admin/pages?f=admin">Move ${nAdmin === 1 ? 'it' : 'them'} to a customer</a>.</div>` : ''}
+  <form class="row" method="get" action="/admin/pages" style="margin-bottom:14px">${f ? html`<input type="hidden" name="f" value="${f}">` : ''}<input type="search" name="q" value="${q}" placeholder="Search page or customer" aria-label="Search pages" style="max-width:340px"><button class="btn sm ghost">Search</button></form>
+  <div class="card">${rows.length ? html`<div class="scroll"><table><thead><tr><th>Page</th><th>Type</th><th>Belongs to</th><th class="n">Tags</th><th class="sm-hide">Updated</th><th></th><th></th></tr></thead><tbody>
+    ${rows.map(p => html`<tr><td><b>${p.name}</b></td><td>${P.TEMPLATES[p.template] ? P.TEMPLATES[p.template].name : p.template}</td>
+      <td>${p.owner_role === 'admin' ? html`<span class="badge b-warn">Admin: ${p.owner_name || p.owner_email}</span>` : html`<a href="/admin/customers/${p.owner_id}">${who(p)}</a>`}</td>
+      <td class="n">${num(p.tags)}</td><td>${fmtDate(p.updated_at)}</td>
+      <td class="mv">${customers.length && p.owner_role === 'admin' ? html`<form method="post" action="/admin/pages/${p.id}/move" class="move-form" data-confirm="Move this page to the chosen customer? Tags that aren't theirs will stop opening it.">${csrfField(req)}<select name="user_id" aria-label="Move ${p.name} to customer" required><option value="">Move to customer…</option>${customers.map(c => html`<option value="${c.id}">${c.business_name || c.name || c.email}</option>`)}</select><button class="btn sm ghost">Move</button></form>` : ''}</td>
+      <td class="n"><div class="row" style="justify-content:flex-end;flex-wrap:nowrap"><a class="btn sm ghost" href="/p/${p.public_id}" target="_blank" rel="noopener">View</a> <a class="btn sm" href="/admin/customers/${p.owner_id}/pages/${p.id}">Edit</a></div></td></tr>`)}
+  </tbody></table></div>` : html`<div class="empty">${q || f ? 'No pages match.' : 'No pages yet.'}</div>`}</div>`));
+});
+r.post('/pages/:pid/move', (req, res) => {
+  const p = db.prepare('SELECT * FROM pages WHERE id=?').get(Number(req.params.pid));
+  const to = db.prepare("SELECT * FROM users WHERE id=? AND role='customer'").get(Number(req.body.user_id));
+  if (!p) return res.status(404).send('Not found');
+  if (!to) return back(res, '/admin/pages', 'Choose a customer to move the page to.', 'err');
+  let freed = 0;
+  db.transaction(() => {
+    db.prepare('UPDATE pages SET user_id=?, updated_at=? WHERE id=?').run(to.id, Date.now(), p.id);
+    freed = db.prepare('UPDATE tags SET page_id=NULL WHERE page_id=? AND (user_id IS NULL OR user_id<>?)').run(p.id, to.id).changes;
+  })();
+  audit(req.user.id, 'page_moved_by_admin', 'user', to.id, `${p.name} (from user ${p.user_id})${freed ? `, ${freed} old tag(s) unlinked` : ''}`);
+  back(res, '/admin/pages', `"${p.name}" now belongs to ${to.business_name || to.name || to.email}.${freed ? ` ${freed} tag${freed === 1 ? '' : 's'} that aren't theirs no longer open it.` : ''}`);
+});
+
 r.get('/tags', (req, res) => {
   const view = ['stock', 'live', 'setup', 'frozen', 'off', 'all'].includes(req.query.view) ? req.query.view : 'all';
   const type = A.clip(req.query.type, 60), q = A.clip(req.query.q, 60).toLowerCase(), batch = A.clip(req.query.batch, 60), cust = Number(req.query.customer) || 0;
