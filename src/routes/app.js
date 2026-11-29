@@ -24,7 +24,6 @@ r.use(A.requireLogin);
 const back = (res, to, msg, kind = 'ok') => res.redirect(`${to}${to.includes('?') ? '&' : '?'}${kind}=${encodeURIComponent(msg)}`);
 const tagUrl = code => `${cfg.TAP_BASE_URL}/t/${code}`;
 const PLATFORM = { google: 'Google', tripadvisor: 'Tripadvisor', other: 'Other' };
-const DEVICE = { ios: 'iPhone', android: 'Android', other: 'Other' };
 
 function accessBanner(u) {
   const a = A.access(u);
@@ -66,7 +65,6 @@ async function dashboardBody(userId, period = Pd.fromQuery({})) {
   const rated = srcs.filter(x => x.live && x.live.rating && x.live.count);
   const avgRating = rated.length ? rated.reduce((a, x) => a + x.live.rating * x.live.count, 0) / rated.reduce((a, x) => a + x.live.count, 0) : 0;
   const conv = s.taps ? Math.round((s.reviewClicks / s.taps) * 100) : 0;
-  const devTotal = s.devices.reduce((a, d) => a + d.n, 0) || 1;
   return html`
   <div class="grid ${reviewsOn ? 'g4' : 'g3'}" style="margin-bottom:18px">
     <div class="stat"><div class="l">Taps · ${pl}</div><div class="v">${num(s.taps)}</div><div class="d ${tc.cls}">${tc.text}</div></div>
@@ -78,17 +76,10 @@ async function dashboardBody(userId, period = Pd.fromQuery({})) {
     <span class="row hint"><span style="display:inline-block;width:12px;height:12px;background:#F2D93B;border-radius:3px"></span>Taps <span style="display:inline-block;width:12px;height:12px;background:#141414;border-radius:3px;margin-left:8px"></span>Review clicks</span></div>
     ${barChart(s.tapSeries, { second: s.clickSeries, name: 'Taps', name2: 'Review clicks' })}
   </div>
-  <div class="grid ${reviewsOn ? 'g2' : ''}">
-    ${reviewsOn ? html`<div class="card"><h2>Reviews</h2>
-      ${srcs.length ? srcs.map(x => reviewSummary(x)) : html`<p class="hint">Your Google and Tripadvisor ratings appear here automatically. <a href="/app/reviews">Connect them</a>.</p>`}
-      ${s.byPlatform.length ? html`<p class="hint">Review clicks (${pl}): ${s.byPlatform.map(b => `${PLATFORM[b.target] || b.target} ${num(b.n)}`).join(' · ')}</p>` : ''}
-    </div>` : ''}
-    <div class="card"><h2>Phones used</h2>
-      ${s.devices.length ? s.devices.map(d => html`<div style="margin-bottom:10px"><div class="row" style="justify-content:space-between"><span>${DEVICE[d.device] || d.device}</span><b>${num(d.n)}</b></div>
-        <div style="height:10px;background:#EEEDE4;border-radius:6px;overflow:hidden"><div style="height:100%;width:${Math.round(d.n / devTotal * 100)}%;background:#141414"></div></div></div>`) : html`<p class="hint">No taps in this period.</p>`}
-      <p class="hint" style="margin-top:12px">All-time taps: <b>${num(s.allTimeTaps)}</b></p>
-    </div>
-  </div>
+  ${reviewsOn ? html`<div class="card"><h2>Reviews</h2>
+    ${srcs.length ? srcs.map(x => reviewSummary(x)) : html`<p class="hint">Your Google and Tripadvisor ratings appear here automatically. <a href="/app/reviews">Connect them</a>.</p>`}
+    ${s.byPlatform.length ? html`<p class="hint">Review clicks (${pl}): ${s.byPlatform.map(b => `${PLATFORM[b.target] || b.target} ${num(b.n)}`).join(' · ')}</p>` : ''}
+  </div>` : ''}
   <div class="card"><h2>Taps by tag</h2>
     ${tags.length ? html`<div class="scroll"><table><thead><tr><th>Tag</th><th>Goes to</th><th class="n">Taps</th><th class="n">Review clicks</th><th class="n sm-hide">All time</th><th class="sm-hide">Last tap</th></tr></thead><tbody>
       ${tags.map(t => html`<tr><td><b>${t.label || 'Untitled tag'}</b><br><span class="mono hint">${t.code}</span></td>

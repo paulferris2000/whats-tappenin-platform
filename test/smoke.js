@@ -241,6 +241,11 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(r.status === 302 && r.headers.get('location') === '/app', 'Reviews page is hidden when no review keys are set');
     r = await cust.req('/app');
     ok(r.status === 200 && !r.text_.includes('href="/app/reviews"') && !r.text_.includes('Review clicks by site'), 'dashboard drops Reviews from the menu and hides review clicks by site');
+    ok(!r.text_.includes('Phones used'), 'dashboard hides phones used');
+    {
+      const navs = (r.text_.match(/<div class="navs">([\s\S]*?)<\/div>/) || [])[1] || '', cog = (r.text_.match(/<details class="cog[\s\S]*?<\/details>/) || [])[0] || '';
+      ok(['/app/billing', '/app/account', '/app/guides'].every(h => !navs.includes(`href="${h}"`) && cog.includes(`href="${h}"`)), 'Billing, Account and Guides sit under the settings cog, not the main menu');
+    }
     r = await cust.req('/app/guides');
     ok(!r.text_.includes('Connect Google and Tripadvisor'), 'review guide hidden when reviews are off');
     r = await cust.req('/app/guides/getting-started');

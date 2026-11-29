@@ -89,7 +89,6 @@ const GUIDES = [
       ['Reviews', 'Your total Google and Tripadvisor reviews, with your average star rating.'],
       ['Reviews card', 'Your current star rating and review count on each connected site.'],
       ['Taps by tag', 'Which tags get the most use, so you know which spots work best.'],
-      ['Phones used', 'The split of iPhone and Android taps.'],
     ],
   },
   {
@@ -107,7 +106,7 @@ const GUIDES = [
     slug: 'billing', group: 'Account', title: 'Billing and payments', time: '2 min',
     intro: 'Manage your subscription, card and invoices.',
     steps: [
-      ['Open Billing', 'Click Billing in the menu to see your plan and status.', ['/app/billing', 'Go to Billing']],
+      ['Open Billing', 'Click the Settings cog in the menu, then Billing, to see your plan and status.', ['/app/billing', 'Go to Billing']],
       ['Update your card or download invoices', 'Click "Manage card, invoices & plan" to open the secure Stripe billing page.'],
       ['If a payment fails', 'You\'ll see a banner at the top of your portal. Your tags keep working for 7 days while you update your card.'],
       ['After 7 days unpaid', 'Tags are paused and show a neutral "not available" page. They start working again as soon as payment goes through. Nothing is lost.'],
@@ -117,7 +116,7 @@ const GUIDES = [
     slug: 'your-account', group: 'Account', title: 'Your details and password', time: '1 min',
     intro: 'Keep your contact details and sign-in secure.',
     steps: [
-      ['Open Account', 'Click Account in the menu.', ['/app/account', 'Go to Account']],
+      ['Open Account', 'Click the Settings cog in the menu, then Account.', ['/app/account', 'Go to Account']],
       ['Update your details', 'Change your name, business name, phone or email, then save.'],
       ['Change your password', 'Enter your current password and a new one of at least 10 characters.'],
     ],
