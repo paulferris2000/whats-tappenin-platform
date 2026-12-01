@@ -676,6 +676,36 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(g.status === 302, 'guides need sign-in');
   }
 
+  console.log('Quick setup');
+  {
+    await admin.post('/admin/tags/generate', { count: 2, product: 'Table tag', batch: 'QS1' }, '/admin/tags');
+    const qs = db.prepare("SELECT * FROM tags WHERE batch='QS1' ORDER BY id").all();
+    let q = await admin.post('/admin/customers/new', { name: 'Bad', business_name: 'Bad Link Ltd', email: 'bad@qs.test', google_url: 'javascript:alert(1)', tag_codes: qs.map(t => t.code) }, '/admin/customers/new');
+    ok(!db.prepare("SELECT 1 FROM users WHERE email='bad@qs.test'").get() && !db.prepare('SELECT user_id FROM tags WHERE id=?').get(qs[0].id).user_id, 'a bad review link stops quick setup before anything is created');
+    q = await admin.post('/admin/customers/new', { name: 'Jo', business_name: 'Banbridge Bakes', email: 'jo@qs.test', google_url: 'https://g.page/r/qs/review', billing_exempt: '1', tag_codes: qs.map(t => t.code) }, '/admin/customers/new');
+    const qu = db.prepare("SELECT * FROM users WHERE email='jo@qs.test'").get();
+    const qp = db.prepare('SELECT * FROM pages WHERE user_id=?').all(qu.id);
+    ok(qp.length === 1 && qp[0].template === 'reviews' && JSON.parse(qp[0].data).google_url === 'https://g.page/r/qs/review', 'quick setup creates the review page');
+    ok(db.prepare("SELECT COUNT(*) n FROM tags WHERE user_id=? AND mode='page' AND page_id=?").get(qu.id, qp[0].id).n === 2, 'quick setup points the new tags at it');
+    ok(qs.every(t => q.text_.includes(`/t/${t.code}`)) && q.text_.includes('Write these links onto the chips'), 'result shows the chip links to write');
+    let cp = await admin.req(`/admin/customers/${qu.id}`);
+    ok(cp.text_.includes('Setup checklist') && cp.text_.includes('Never tapped:') && cp.text_.includes('2 to do'), 'checklist flags untested tags and the pending invite');
+    for (const t of qs) await new Client().req(`/t/${t.code}`);
+    cp = await admin.req(`/admin/customers/${qu.id}`);
+    ok(!cp.text_.includes('Never tapped:') && cp.text_.includes('1 to do'), 'tapping each tag ticks it off the checklist');
+    ok(cp.text_.indexOf('Their tags') < cp.text_.indexOf('Their dashboard'), 'tags and pages come before the dashboard');
+  }
+  {
+    const pid = db.prepare("SELECT id FROM pages WHERE user_id=? AND template='reviews'").get(custId).id;
+    let q = await cust.req(`/app/pages/${pid}`);
+    ok(q.text_.includes('Use on my tags') && q.text_.includes("don't write it onto a tag"), 'customer page editor has tag ticks and a share-link warning');
+    await cust.post(`/app/pages/${pid}/tags`, { tag: String(tags[1].id) }, `/app/pages/${pid}`);
+    ok(db.prepare('SELECT page_id FROM tags WHERE id=?').get(tags[1].id).page_id === pid, 'customer can point tags at a page from the page');
+    const other = db.prepare("SELECT id FROM tags WHERE batch='QS1'").get().id;
+    await cust.post(`/app/pages/${pid}/tags`, { tag: [String(tags[1].id), String(other)] }, `/app/pages/${pid}`);
+    ok(db.prepare('SELECT page_id FROM tags WHERE id=?').get(other).page_id !== pid, "customer can't point someone else's tag at their page");
+  }
+
   console.log('Delete customer');
   r = await admin.post(`/admin/customers/${custId}/delete`, { confirm: 'sam@cafe.test' }, `/admin/customers/${custId}`);
   ok(!db.prepare('SELECT 1 FROM users WHERE id=?').get(custId) && db.prepare('SELECT user_id FROM tags WHERE id=?').get(tags[0].id).user_id === null, 'deleting a customer removes data and returns tags to stock');

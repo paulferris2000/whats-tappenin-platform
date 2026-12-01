@@ -101,8 +101,11 @@ r.get('/customers/new', (req, res) => res.send(adm(req, 'Add customer', html`<di
     <div class="f"><label for="p">Phone <span class="hint">optional</span></label><input id="p" type="tel" name="phone"></div>
     <div class="f full"><span class="lbl" style="font-weight:700;font-size:14px;display:block;margin-bottom:6px">Assign tags <span class="hint">optional: search and tick, or type codes below</span></span>${tagPicker()}
       <input id="tg" name="tags" placeholder="…or type codes, e.g. 7K3QX9B, 9PQ2M4D" style="margin-top:8px" aria-label="Tag codes"></div>
-    <label class="check f full"><input type="checkbox" name="billing_exempt" value="1"><span>Billed manually / free (tags work without a Stripe subscription)</span></label>
-  </div><button class="btn">Create and get invite link</button></form></div>`)));
+    <div class="f full"><span class="lbl" style="font-weight:700;font-size:14px;display:block;margin-bottom:2px">Review page <span class="hint">optional: add a link and we'll build their review page and point the tags above at it</span></span></div>
+    <div class="f full"><label for="gu">Google review link</label><input id="gu" name="google_url" placeholder="https://g.page/r/…/review"></div>
+    <div class="f full"><label for="tu">Tripadvisor review link <span class="hint">optional</span></label><input id="tu" name="tripadvisor_url" placeholder="https://www.tripadvisor.co.uk/UserReviewEdit-…"></div>
+    <label class="check f full"><input type="checkbox" name="billing_exempt" value="1"><span>Free pilot / billed manually (tags work without a Stripe subscription)</span></label>
+  </div><button class="btn">Create customer</button></form></div>`)));
 
 // Searchable list of unassigned tags (ticked ones are submitted as tag_codes).
 function tagPicker() {
@@ -158,22 +161,57 @@ r.post('/customers/new', async (req, res) => {
   const b = req.body, email = A.clip(b.email, 200).toLowerCase();
   if (!A.validEmail(email) || !A.clip(b.name) || !A.clip(b.business_name)) return back(res, '/admin/customers/new', 'Business name, contact name and a valid email are required.', 'err');
   if (db.prepare('SELECT 1 FROM users WHERE email=?').get(email)) return back(res, '/admin/customers/new', 'A user with that email already exists.', 'err');
+  const wantsPage = String(b.google_url || '').trim() || String(b.tripadvisor_url || '').trim();
+  const rp = wantsPage ? P.parseForm('reviews', { business: A.clip(b.business_name, 80), google_url: b.google_url, tripadvisor_url: b.tripadvisor_url }) : null;
+  if (rp && rp.errors.length) return back(res, '/admin/customers/new', rp.errors.join(' '), 'err');
   const info = db.prepare('INSERT INTO users (email, name, business_name, phone, billing_exempt, created_at) VALUES (?,?,?,?,?,?)')
     .run(email, A.clip(b.name, 120), A.clip(b.business_name, 120), A.clip(b.phone, 40), b.billing_exempt ? 1 : 0, Date.now());
   const id = info.lastInsertRowid;
   audit(req.user.id, 'customer_created', 'user', id, email);
   const { ok, bad } = assignCodes(id, b.tags, req.user.id, b.tag_codes);
+  let pageId = null;
+  if (rp) {
+    pageId = db.prepare('INSERT INTO pages (public_id, user_id, template, name, data, created_at, updated_at) VALUES (?,?,?,?,?,?,?)')
+      .run(A.randomCode(10).toLowerCase(), id, 'reviews', 'Review page', JSON.stringify(rp.data), Date.now(), Date.now()).lastInsertRowid;
+    db.prepare("UPDATE tags SET mode='page', page_id=? WHERE user_id=?").run(pageId, id);
+    audit(req.user.id, 'page_created_by_admin', 'user', id, 'reviews: Review page (quick setup)');
+  }
+  const myTags = db.prepare('SELECT id, code, label FROM tags WHERE user_id=? ORDER BY id').all(id);
   const t = A.createToken(id, 'invite', 24 * 7);
   const link = `${cfg.BASE_URL}/invite/${t}`;
   const sent = await mail.send(email, `Your ${cfg.BRAND} account`, `Hi ${A.clip(b.name)},\n\nYour ${cfg.BRAND} account is ready. Set your password here (link valid for 7 days):\n${link}\n\nThen you can manage your tags at ${cfg.BASE_URL}/app`);
   res.send(adm(req, 'Customer created', html`<div class="top"><h1>Customer created</h1></div><div class="card" style="max-width:720px">
     <p>${sent ? html`We've emailed an invite to <b>${email}</b>.` : html`Email isn't set up, so send this invite link to <b>${email}</b> yourself. It works once and expires in 7 days.`}</p>
     <div class="copy"><input id="il" readonly value="${link}"><button class="btn sm ghost" type="button" data-copy="il">Copy</button></div>
-    ${ok || bad.length ? html`<p style="margin-top:12px">${ok} tag(s) assigned.${bad.length ? html` <span class="down">Not assigned (not found or owned by someone else): ${bad.join(', ')}</span>` : ''}</p>` : ''}
-    <p style="margin-top:16px"><a class="btn" href="/admin/customers/${id}">Open customer</a></p></div>`));
+    ${bad.length ? html`<p class="down" style="margin-top:12px">Not assigned (not found or owned by someone else): ${bad.join(', ')}</p>` : ''}
+    ${pageId ? html`<p style="margin-top:12px">Review page created${myTags.length ? html` and ${myTags.length} tag${myTags.length === 1 ? '' : 's'} pointed at it` : ''}. <a href="/admin/customers/${id}/pages/${pageId}">Add their logo or change the design</a></p>` : ''}
+    </div>
+    ${myTags.length ? html`<div class="card" style="max-width:720px"><h2>Write these links onto the chips</h2>
+      <p class="hint">Use these exact links, not the page's share link, or taps won't be counted. Tap each chip once afterwards to check it.</p>
+      ${myTags.map(x => html`<div class="f"><label for="cl${x.id}">${x.label || 'Tag'} <span class="mono hint">${x.code}</span></label><div class="copy"><input id="cl${x.id}" readonly value="${tagUrl(x.code)}"><button class="btn sm ghost" type="button" data-copy="cl${x.id}">Copy</button></div></div>`)}</div>` : ''}
+    <p style="margin-top:16px"><a class="btn" href="/admin/customers/${id}">Open customer</a></p>`));
 });
 
 const getCustomer = req => db.prepare('SELECT * FROM users WHERE id=?').get(Number(req.params.id));
+
+// What's left to do before a customer's tags are fully working.
+function setupChecklist(u) {
+  const tags = db.prepare('SELECT code, mode, page_id, target_url, last_seen_at FROM tags WHERE user_id=?').all(u.id);
+  const noDest = tags.filter(t => t.mode === 'page' ? !t.page_id : !t.target_url);
+  const untested = tags.filter(t => !t.last_seen_at);
+  const list = xs => xs.slice(0, 6).map(t => t.code).join(', ') + (xs.length > 6 ? ` and ${xs.length - 6} more` : '');
+  const steps = [
+    [!!(u.business_name || '').trim(), 'Business name added', 'Add it under Business details below.'],
+    [tags.length > 0, 'Tags assigned', 'Tick tags under Assign tags.'],
+    [tags.length > 0 && !noDest.length, 'Every tag has somewhere to go', noDest.length ? `No destination yet: ${list(noDest)}. Open a page and tick its tags, or manage the tag.` : 'Create a page and tick their tags on it.'],
+    [tags.length > 0 && !untested.length, 'Every tag tested on a phone', untested.length ? `Never tapped: ${list(untested)}. Tap each chip once; if it opens a /p/ address, rewrite it with the tag's own link.` : 'Tap each chip once after writing it.'],
+    [A.access(u).ok, 'Tags are live', 'Their tags show "temporarily unavailable" until they subscribe. For a free pilot, use "Mark as billed manually" under Billing below.'],
+    [!!u.password_hash, 'Customer has set their password', 'Send them the invite link (Access, below).'],
+  ];
+  const left = steps.filter(x => !x[0]).length;
+  return html`<details class="card" ${left ? 'open' : ''}><summary><b>Setup checklist</b> <span class="badge ${left ? 'b-warn' : 'b-ok'}">${left ? `${left} to do` : 'All done'}</span></summary>
+    <ul style="list-style:none;padding:0;margin:12px 0 0">${steps.map(([done, label, help]) => html`<li style="padding:6px 0"><span class="badge ${done ? 'b-ok' : 'b-mute'}">${done ? '✓' : '○'}</span> <b>${label}</b>${done ? '' : html`<br><span class="hint">${help}</span>`}</li>`)}</ul></details>`;
+}
 
 r.get('/customers/:id', async (req, res) => {
   const u = getCustomer(req); if (!u) return res.status(404).send('Not found');
@@ -183,6 +221,21 @@ r.get('/customers/:id', async (req, res) => {
   res.send(adm(req, u.business_name || u.name, html`
   <div class="top"><div><h1>${u.business_name || u.name || u.email}</h1><p class="sub">${u.name} · ${u.email}${u.phone ? ' · ' + u.phone : ''} · joined ${fmtDate(u.created_at)}</p></div>${badge(u)}</div>
   ${!(u.business_name || '').trim() ? html`<div class="flash warn">This customer has no business name yet, so they show as "${u.name || u.email}" in lists. Add one below.</div>` : ''}
+  ${a.ok ? '' : html`<div class="flash warn">This customer's tags currently show the "temporarily unavailable" page.</div>`}
+  ${setupChecklist(u)}
+  <div class="grid g2">
+    <div class="card"><h2>Their tags</h2>${(() => { const tl = db.prepare('SELECT t.*, p.name page_name FROM tags t LEFT JOIN pages p ON p.id=t.page_id WHERE t.user_id=? ORDER BY t.id').all(u.id);
+      return tl.length ? html`<table><tbody>${tl.map(t => html`<tr><td><b>${t.label || 'Untitled tag'}</b><br><span class="mono hint">${t.code}</span></td>
+        <td>${t.mode === 'page' ? (t.page_name ? html`Page: ${t.page_name}` : html`<span class="hint">No page</span>`) : (t.target_url ? html`<span class="hint">${t.target_url.replace(/^https?:\/\//, '').slice(0, 36)}</span>` : html`<span class="hint">Not set</span>`)}</td>
+        <td class="n"><a class="btn sm ghost" href="/admin/tags/${t.id}">Manage</a></td></tr>`)}</tbody></table>` : html`<p class="hint">No tags assigned yet.</p>`; })()}</div>
+    <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:12px"><h2>Assign tags</h2><a class="btn sm" href="/admin/tags/new?customer=${u.id}">+ New tag for them</a></div><form method="post" action="/admin/customers/${u.id}/assign">${csrfField(req)}
+      ${tagPicker()}
+      <div class="f" style="margin-top:10px"><label for="tg">…or type tag codes <span class="hint">separated by spaces or commas</span></label><input id="tg" name="tags" placeholder="7K3QX9B 9PQ2M4D"></div><button class="btn sm">Assign selected</button></form></div>
+    <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:12px"><h2>Their pages</h2><a class="btn sm" href="/admin/customers/${u.id}/pages/new">Create page</a></div>
+      ${pagesList.length ? html`<table><tbody>${pagesList.map(p => html`<tr><td><b>${p.name}</b><br><span class="hint">${P.TEMPLATES[p.template].name} · updated ${fmtDate(p.updated_at)}</span></td>
+        <td class="n"><a class="btn sm ghost" href="/p/${p.public_id}" target="_blank" rel="noopener">View</a> <a class="btn sm" href="/admin/customers/${u.id}/pages/${p.id}">Edit</a></td></tr>`)}</tbody></table>`
+        : html`<p class="hint">No pages yet. Create a contact card, review page, guest guide or links page for them.</p>`}</div>
+  </div>
   <div class="card"><form method="post" action="/admin/customers/${u.id}/activation" class="row" style="justify-content:space-between;gap:12px">${csrfField(req)}
     <div><h2>Tag activation</h2><p class="hint" style="margin:4px 0 0">Can this customer link new tags to their account themselves, using the codes on the card?</p></div>
     <div class="row"><select name="self_activation" aria-label="Tag activation for this customer">
@@ -224,23 +277,9 @@ r.get('/customers/:id', async (req, res) => {
       <form method="post" action="/admin/customers/${u.id}/details" style="margin-top:12px">${csrfField(req)}
         <div class="f"><label for="nt">Internal notes</label><textarea id="nt" name="notes" maxlength="4000">${u.notes}</textarea></div><button class="btn sm ghost">Save notes</button></form></div>
   </div>
-  ${a.ok ? '' : html`<div class="flash warn">This customer's tags currently show the "temporarily unavailable" page.</div>`}
   <h2 style="margin:10px 0 14px">Their dashboard</h2>
   ${(() => { const first = stats.firstTap(u.id); req._period = Pd.fromQuery(req.query, { earliest: first }); return Pd.bar(req._period, `/admin/customers/${u.id}`, first); })()}
   ${await dashboardBody(u.id, req._period)}
-  <div class="grid g2">
-    <div class="card"><h2>Their tags</h2>${(() => { const tl = db.prepare('SELECT t.*, p.name page_name FROM tags t LEFT JOIN pages p ON p.id=t.page_id WHERE t.user_id=? ORDER BY t.id').all(u.id);
-      return tl.length ? html`<table><tbody>${tl.map(t => html`<tr><td><b>${t.label || 'Untitled tag'}</b><br><span class="mono hint">${t.code}</span></td>
-        <td>${t.mode === 'page' ? (t.page_name ? html`Page: ${t.page_name}` : html`<span class="hint">No page</span>`) : (t.target_url ? html`<span class="hint">${t.target_url.replace(/^https?:\/\//, '').slice(0, 36)}</span>` : html`<span class="hint">Not set</span>`)}</td>
-        <td class="n"><a class="btn sm ghost" href="/admin/tags/${t.id}">Manage</a></td></tr>`)}</tbody></table>` : html`<p class="hint">No tags assigned yet.</p>`; })()}</div>
-    <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:12px"><h2>Assign tags</h2><a class="btn sm" href="/admin/tags/new?customer=${u.id}">+ New tag for them</a></div><form method="post" action="/admin/customers/${u.id}/assign">${csrfField(req)}
-      ${tagPicker()}
-      <div class="f" style="margin-top:10px"><label for="tg">…or type tag codes <span class="hint">separated by spaces or commas</span></label><input id="tg" name="tags" placeholder="7K3QX9B 9PQ2M4D"></div><button class="btn sm">Assign selected</button></form></div>
-    <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:12px"><h2>Their pages</h2><a class="btn sm" href="/admin/customers/${u.id}/pages/new">Create page</a></div>
-      ${pagesList.length ? html`<table><tbody>${pagesList.map(p => html`<tr><td><b>${p.name}</b><br><span class="hint">${P.TEMPLATES[p.template].name} · updated ${fmtDate(p.updated_at)}</span></td>
-        <td class="n"><a class="btn sm ghost" href="/p/${p.public_id}" target="_blank" rel="noopener">View</a> <a class="btn sm" href="/admin/customers/${u.id}/pages/${p.id}">Edit</a></td></tr>`)}</tbody></table>`
-        : html`<p class="hint">No pages yet. Create a contact card, review page, guest guide or links page for them.</p>`}</div>
-  </div>
   <div class="card"><h2>Recent activity</h2>${log.length ? html`<div class="scroll"><table><tbody>${log.map(l => html`<tr><td>${fmtDateTime(l.ts)}</td><td><b>${l.action.replace(/_/g, ' ')}</b></td><td class="hint">${l.detail}</td></tr>`)}</tbody></table></div>` : html`<p class="hint">Nothing yet.</p>`}</div>
   <div class="card"><h2>Delete customer</h2><p class="hint">Permanently deletes this account, pages, uploaded logos and analytics, for example after a data deletion request. Tags go back into stock. This can't be undone.</p>
     <form method="post" action="/admin/customers/${u.id}/delete" class="row">${csrfField(req)}<input name="confirm" placeholder="Type the customer's email to confirm" style="max-width:340px" aria-label="Confirm email"><button class="btn sm danger">Delete permanently</button></form></div>`));
@@ -344,7 +383,8 @@ function adminPageEditor(req, u, p, data, errors = []) {
       <div class="card"><h2>Your logo</h2><p class="hint" style="margin-top:-6px">Shown at the top of the page.</p>${p.logo ? html`<img src="/u/${p.logo}" alt="" style="max-width:120px;max-height:120px;border-radius:14px;margin-bottom:10px">` : html`<p class="hint">PNG, JPG or WebP, up to 2 MB.</p>`}
         <form method="post" action="${base}/logo?_csrf=${req.session.csrf}" enctype="multipart/form-data"><input type="file" name="logo" accept="image/png,image/jpeg,image/webp" required style="margin-bottom:10px"><button class="btn sm">Upload</button>${P.logoMatchFields()}</form>
         ${p.logo ? html`<form method="post" action="${base}/logo/remove" style="margin-top:8px">${csrfField(req)}<button class="btn sm ghost">Remove logo</button></form>` : ''}</div>
-      <div class="card"><h2>Share link</h2><div class="copy"><input id="pl" readonly value="${cfg.BASE_URL}/p/${p.public_id}"><button class="btn sm ghost" type="button" data-copy="pl">Copy</button></div></div>
+      <div class="card"><h2>Share link</h2><div class="copy"><input id="pl" readonly value="${cfg.BASE_URL}/p/${p.public_id}"><button class="btn sm ghost" type="button" data-copy="pl">Copy</button></div>
+        <p class="hint" style="margin-top:8px"><b>For sharing and previews only. Don't write this onto a tag:</b> visits to it aren't counted as taps. Tags use their own link, shown on each tag's page.</p></div>
       <div class="card"><h2>Delete page</h2><form method="post" action="${base}/delete" data-confirm="Delete this page? Tags using it will show 'Coming soon' until pointed elsewhere.">${csrfField(req)}<button class="btn sm danger">Delete page</button></form></div>
     </div></div>`);
 }

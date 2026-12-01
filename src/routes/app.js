@@ -268,8 +268,13 @@ function pageEditor(req, p, data, errors = []) {
     <div><div class="card"><h2>Your logo</h2><p class="hint" style="margin-top:-6px">Shown at the top of the page.</p>${p.logo ? html`<img src="/u/${p.logo}" alt="" style="max-width:120px;max-height:120px;border-radius:14px;margin-bottom:10px">` : html`<p class="hint">PNG, JPG or WebP, up to 2 MB.</p>`}
       <form method="post" action="/app/pages/${p.id}/logo?_csrf=${req.session.csrf}" enctype="multipart/form-data"><input type="file" name="logo" accept="image/png,image/jpeg,image/webp" required style="margin-bottom:10px"><button class="btn sm">Upload</button>${P.logoMatchFields()}</form>
       ${p.logo ? html`<form method="post" action="/app/pages/${p.id}/logo/remove" style="margin-top:8px">${csrfField(req)}<button class="btn sm ghost">Remove logo</button></form>` : ''}</div>
+      ${(() => { const tags = db.prepare('SELECT * FROM tags WHERE user_id=? ORDER BY id').all(req.user.id);
+        return html`<div class="card"><h2>Use on my tags</h2>${tags.length ? html`<form method="post" action="/app/pages/${p.id}/tags">${csrfField(req)}
+          ${tags.map(t => html`<label class="check f"><input type="checkbox" name="tag" value="${t.id}" ${t.mode === 'page' && t.page_id === p.id ? 'checked' : ''}><span><b>${t.label || 'Untitled tag'}</b> <span class="mono hint">${t.code}</span></span></label>`)}
+          <button class="btn sm">Update tags</button><p class="hint" style="margin-top:8px">Ticked tags open this page when tapped.</p></form>`
+          : html`<p class="hint">You don't have any tags yet.</p>`}</div>`; })()}
       <div class="card"><h2>Share link</h2><div class="copy"><input id="pl" readonly value="${cfg.BASE_URL}/p/${p.public_id}"><button class="btn sm ghost" type="button" data-copy="pl">Copy</button></div>
-      <p class="hint" style="margin-top:8px">To use this page on a tag, open the tag and choose "One of my pages".</p></div>
+      <p class="hint" style="margin-top:8px">For sharing on social media or by message. Visits to this link aren't counted as taps, so don't write it onto a tag.</p></div>
       <div class="card"><h2>Delete page</h2><form method="post" action="/app/pages/${p.id}/delete" data-confirm="Delete this page? Tags using it will show 'Coming soon' until you point them elsewhere.">${csrfField(req)}<button class="btn sm danger">Delete page</button></form></div>
     </div></div>`);
 }
@@ -286,6 +291,19 @@ r.post('/pages/:id', (req, res) => {
   db.prepare('UPDATE pages SET name=?, data=?, updated_at=? WHERE id=?').run(name, JSON.stringify(data), Date.now(), p.id);
   audit(req.user.id, 'page_updated', 'page', p.id);
   back(res, `/app/pages/${p.id}`, 'Page saved. Changes are live.');
+});
+r.post('/pages/:id/tags', (req, res) => {
+  const p = ownPage(req); if (!p) return res.status(404).send('Not found');
+  const chosen = new Set([].concat(req.body.tag || []).map(Number));
+  let n = 0;
+  db.transaction(() => {
+    for (const t of db.prepare('SELECT * FROM tags WHERE user_id=?').all(req.user.id)) {
+      if (chosen.has(t.id)) { db.prepare("UPDATE tags SET mode='page', page_id=? WHERE id=?").run(p.id, t.id); n++; }
+      else if (t.mode === 'page' && t.page_id === p.id) db.prepare('UPDATE tags SET page_id=NULL WHERE id=?').run(t.id);
+    }
+  })();
+  audit(req.user.id, 'tags_pointed', 'page', p.id, `${n} tag(s)`);
+  back(res, `/app/pages/${p.id}`, `${n} tag${n === 1 ? '' : 's'} now open this page.`);
 });
 r.post('/pages/:id/delete', (req, res) => {
   const p = ownPage(req); if (!p) return res.status(404).send('Not found');
