@@ -706,6 +706,20 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(db.prepare('SELECT page_id FROM tags WHERE id=?').get(other).page_id !== pid, "customer can't point someone else's tag at their page");
   }
 
+  console.log('Social links');
+  {
+    const pid = db.prepare("SELECT id, public_id FROM pages WHERE user_id=? AND template='reviews'").get(custId);
+    let q = await cust.post(`/app/pages/${pid.id}`, { page_name: 'Reviews', business: 'The Corner Café', google_url: 'https://g.page/r/test/review', 'socials[instagram]': '@corner.cafe', 'socials[whatsapp]': '07700 900123', 'socials[x]': 'javascript:alert(1)' }, `/app/pages/${pid.id}`);
+    ok(q.status === 400 && q.text_.includes('a valid link or username'), 'a bad social link is rejected');
+    await cust.post(`/app/pages/${pid.id}`, { page_name: 'Reviews', business: 'The Corner Café', google_url: 'https://g.page/r/test/review', 'socials[instagram]': '@corner.cafe', 'socials[whatsapp]': '07700 900123' }, `/app/pages/${pid.id}`);
+    const pub = await new Client().req(`/p/${pid.public_id}`);
+    ok(pub.text_.includes('aria-label="Instagram"') && pub.text_.includes('aria-label="WhatsApp"') && !pub.text_.includes('aria-label="Facebook"'), 'only the added social logos show on the page');
+    const go = await new Client().req(`/go/${pid.public_id}/social-whatsapp`, { redirect: 'manual' });
+    ok(go.status === 302 && go.headers.get('location') === 'https://wa.me/447700900123', 'social logo clicks are tracked and go to the right place');
+    q = await cust.req(`/app/pages/${pid.id}`);
+    ok(q.text_.includes('Social links') && q.text_.includes('2 added'), 'editor shows the social links section');
+  }
+
   console.log('Delete customer');
   r = await admin.post(`/admin/customers/${custId}/delete`, { confirm: 'sam@cafe.test' }, `/admin/customers/${custId}`);
   ok(!db.prepare('SELECT 1 FROM users WHERE id=?').get(custId) && db.prepare('SELECT user_id FROM tags WHERE id=?').get(tags[0].id).user_id === null, 'deleting a customer removes data and returns tags to stock');

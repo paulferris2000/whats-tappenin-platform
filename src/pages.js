@@ -9,8 +9,20 @@ const TEMPLATES = {
   guide: { name: 'Guest guide', desc: 'Wi-Fi, check-in, house rules and info for Airbnb or hotel guests.' },
   links: { name: 'Links page', desc: 'A list of buttons linking anywhere you like.' },
 };
-const SOCIALS = ['instagram', 'facebook', 'tiktok', 'linkedin', 'x', 'youtube'];
-const SOCIAL_NAMES = { instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok', linkedin: 'LinkedIn', x: 'X', youtube: 'YouTube' };
+const ICONS = require('./socialicons');
+const SOCIALS = ['instagram', 'facebook', 'tiktok', 'linkedin', 'x', 'youtube', 'whatsapp', 'threads', 'pinterest', 'snapchat'];
+const SOCIAL_NAMES = Object.fromEntries(SOCIALS.map(k => [k, ICONS[k].name]));
+// Where an @username goes for platforms that use one.
+const HANDLE_URL = { instagram: 'https://www.instagram.com/', tiktok: 'https://www.tiktok.com/@', x: 'https://x.com/', youtube: 'https://www.youtube.com/@', threads: 'https://www.threads.net/@', pinterest: 'https://www.pinterest.com/', snapchat: 'https://www.snapchat.com/add/', facebook: 'https://www.facebook.com/' };
+// Accepts a full link, an @username, or (WhatsApp) a phone number.
+function socialUrl(k, v) {
+  const t = clip(v, 300).trim();
+  if (!t) return '';
+  if (k === 'whatsapp' && /^\+?[\d\s()-]{7,}$/.test(t)) { let n = t.replace(/\D/g, ''); if (n.startsWith('0')) n = '44' + n.slice(1); return 'https://wa.me/' + n; }
+  const h = /^@?([\w.\-]{1,60})$/.exec(t);
+  if (HANDLE_URL[k] && h && (t.startsWith('@') || !t.includes('.'))) return HANDLE_URL[k] + h[1];
+  return cleanUrl(t);
+}
 
 const hex = v => /^#[0-9a-fA-F]{6}$/.test(v || '') ? v : '#F7F472';
 const asList = v => Array.isArray(v) ? v : v && typeof v === 'object' ? Object.values(v) : [];
@@ -24,6 +36,12 @@ function parseForm(template, b) {
     return u;
   };
   const d = { accent: hex(b.accent), theme: themeKey(b.theme), logo_light: b.logo_light === '1' };
+  d.socials = {};
+  for (const k of SOCIALS) {
+    const u = socialUrl(k, (b.socials || {})[k]);
+    if (u === null) errors.push(`${SOCIAL_NAMES[k]} isn't a valid link or username.`);
+    d.socials[k] = u || '';
+  }
   if (template === 'reviews') {
     d.business = clip(b.business, 80);
     d.message = clip(b.message, 300);
@@ -38,8 +56,6 @@ function parseForm(template, b) {
     d.email = clip(b.email, 200);
     if (d.email && !validEmail(d.email)) errors.push("That email address doesn't look right.");
     d.website = url(b.website, 'Website');
-    d.socials = {};
-    for (const s of SOCIALS) d.socials[s] = url((b.socials || {})[s], SOCIAL_NAMES[s]);
     if (!d.name) errors.push('Add a name.');
   } else if (template === 'guide') {
     for (const k of ['property', 'wifi_name', 'wifi_password', 'checkin', 'checkout', 'contact_phone']) d[k] = clip(b[k], 120);
@@ -80,8 +96,15 @@ function themePicker(d = {}, { logo = '' } = {}) {
 const logoMatchFields = () => html`<label class="check" style="margin-top:10px"><input type="checkbox" name="use_colours" value="1" checked><span>Match the page to my logo's colours <span class="logo-preview hint"></span></span></label>
   <input type="hidden" name="logo_accent"><input type="hidden" name="logo_theme"><input type="hidden" name="logo_light">`;
 
+function socialFields(d = {}) {
+  const s = d.socials || {}, n = SOCIALS.filter(k => s[k]).length;
+  return html`<details class="box f full" ${n ? 'open' : ''}><summary><b>Social links</b> <span class="hint">${n ? `${n} added` : 'optional'}: their logos show on the page</span></summary>
+    <p class="hint" style="margin:10px 0">Paste a link or an @username. For WhatsApp you can type a phone number. Leave blank to hide.</p>
+    <div class="fgrid">${SOCIALS.map(k => field(`socials[${k}]`, SOCIAL_NAMES[k], s[k], { placeholder: k === 'whatsapp' ? '07… or https://wa.me/…' : k === 'linkedin' ? 'https://www.linkedin.com/company/…' : HANDLE_URL[k] ? '@username or link' : 'https://…' }))}</div></details>`;
+}
+
 function editorFields(template, d = {}, { logo = '' } = {}) {
-  const common = themePicker(d, { logo });
+  const common = html`${socialFields(d)}${themePicker(d, { logo })}`;
   if (template === 'reviews') return html`<div class="fgrid">
     ${field('business', 'Business name', d.business)}
     ${field('message', 'Message', d.message, { placeholder: 'Thanks for visiting! We\'d love to hear what you thought.' })}
@@ -92,14 +115,12 @@ function editorFields(template, d = {}, { logo = '' } = {}) {
     ${common}</div>
     <p class="hint">Google and Tripadvisor don't allow offering rewards for reviews or only asking happy customers, so this page invites everyone equally.</p>`;
   if (template === 'card') {
-    const s = d.socials || {};
     return html`<div class="fgrid">
     ${field('name', 'Full name', d.name)}${field('title', 'Job title', d.title)}
     ${field('company', 'Company', d.company)}${field('phone', 'Phone', d.phone, { type: 'tel' })}
     ${field('email', 'Email', d.email, { type: 'email' })}${field('website', 'Website', d.website)}
     ${field('address', 'Address', d.address, { full: true, hint: 'optional' })}
     ${field('bio', 'Short bio', d.bio, { full: true, area: true, hint: 'optional' })}
-    ${SOCIALS.map(k => field(`socials[${k}]`, SOCIAL_NAMES[k], s[k], { hint: 'profile link' }))}
     ${common}</div>`;
   }
   if (template === 'guide') {
@@ -145,7 +166,8 @@ h2{font-size:18px;margin:0 0 6px;font-stretch:108%}
 .sec p{white-space:pre-line;margin:0;color:var(--ink);opacity:.85}
 .wifi{display:flex;gap:8px;align-items:center}.wifi code{flex:1;font-size:17px;background:var(--soft);padding:10px 12px;border-radius:10px;overflow-wrap:anywhere}
 .copyb{border:0;background:var(--btn);color:var(--btnink);border-radius:10px;padding:10px 14px;font-weight:700;cursor:pointer;font-family:inherit}
-.soc{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:6px}.soc a{padding:8px 14px;border-radius:999px;background:var(--soft);color:var(--ink);text-decoration:none;font-weight:600;font-size:14px}
+.soc{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:6px}.soc a{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;text-decoration:none;transition:transform .15s}.soc a:active{transform:scale(.92)}.soc svg{width:24px;height:24px}
+.follow h2{text-align:center;font-size:15px;margin:0 0 12px}
 .foot{text-align:center;font-size:12.5px;color:var(--muted);margin-top:26px}.foot a{color:var(--muted)}
 `;
 
@@ -178,6 +200,13 @@ function publicShell(title, accent, inner, { desc = '', theme = 'classic' } = {}
 <script>document.querySelectorAll('[data-copytext]').forEach(b=>b.addEventListener('click',()=>{navigator.clipboard&&navigator.clipboard.writeText(b.dataset.copytext);b.textContent='Copied!';setTimeout(()=>b.textContent='Copy',1500)}))</script></body></html>`);
 }
 
+function socialRow(d, go, { card = true } = {}) {
+  const s = d.socials || {}, ks = SOCIALS.filter(k => s[k]);
+  if (!ks.length) return '';
+  const row = html`<div class="soc">${ks.map(k => html`<a href="${go('social-' + k)}" aria-label="${SOCIAL_NAMES[k]}" title="${SOCIAL_NAMES[k]}" style="background:${ICONS[k].hex};color:${onColor(ICONS[k].hex)}"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="${ICONS[k].path}"/></svg></a>`)}</div>`;
+  return card ? html`<div class="card follow"><h2>Follow us</h2>${row}</div>` : row;
+}
+
 function renderPage(page, { tagCode = '' } = {}) {
   const d = JSON.parse(page.data || '{}');
   const logo = page.logo ? html`<img src="/u/${page.logo}" alt="" class="${d.logo_light ? 'on-dark' : ''}">` : '';
@@ -189,10 +218,9 @@ function renderPage(page, { tagCode = '' } = {}) {
     if (d.other_url) btns.push(html`<a class="b alt" href="${go('other')}">Review us on ${d.other_label || 'our other page'}</a>`);
     return publicShell(`Review ${d.business || ''}`, d.accent, html`
       <div class="hero">${logo}<h1>${d.business || 'Thanks for visiting'}</h1><p>${d.message || "We'd love to hear about your visit."}</p></div>
-      <div class="wrap"><div class="card"><div class="stars">${STAR}${STAR}${STAR}${STAR}${STAR}</div>${btns}</div></div>`, { theme: d.theme });
+      <div class="wrap"><div class="card"><div class="stars">${STAR}${STAR}${STAR}${STAR}${STAR}</div>${btns}</div>${socialRow(d, go)}</div>`, { theme: d.theme });
   }
   if (page.template === 'card') {
-    const s = d.socials || {};
     const rows = [['Phone', d.phone, d.phone && 'tel:' + d.phone.replace(/[^\d+]/g, '')], ['Email', d.email, d.email && 'mailto:' + d.email], ['Website', d.website && d.website.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''), d.website && go('website')], ['Address', d.address, '']].filter(r => r[1]);
     return publicShell(d.name || 'Contact', d.accent, html`
       <div class="hero">${logo}<h1>${d.name}</h1><p>${[d.title, d.company].filter(Boolean).join(' · ')}</p></div>
@@ -200,7 +228,7 @@ function renderPage(page, { tagCode = '' } = {}) {
         ${d.phone ? html`<a class="b alt" href="tel:${d.phone.replace(/[^\d+]/g, '')}">Call</a>` : ''}</div>
       <div class="card">${rows.map(([l, v, h]) => html`<div class="row"><span>${l}</span><b>${h ? html`<a href="${h}">${v}</a>` : v}</b></div>`)}
         ${d.bio ? html`<p style="margin:12px 2px 0;color:#444">${d.bio}</p>` : ''}
-        ${SOCIALS.some(k => s[k]) ? html`<div class="soc" style="margin-top:14px">${SOCIALS.filter(k => s[k]).map(k => html`<a href="${go('social-' + k)}">${SOCIAL_NAMES[k]}</a>`)}</div>` : ''}
+        ${SOCIALS.some(k => (d.socials || {})[k]) ? html`<div style="margin-top:16px">${socialRow(d, go, { card: false })}</div>` : ''}
       </div></div>`, { theme: d.theme });
   }
   if (page.template === 'guide') {
@@ -215,21 +243,23 @@ function renderPage(page, { tagCode = '' } = {}) {
       ${d.contact_phone || d.contact_email ? html`<div class="card"><h2>Need anything?</h2>
         ${d.contact_phone ? html`<a class="b" href="tel:${d.contact_phone.replace(/[^\d+]/g, '')}">Call your host</a>` : ''}
         ${d.contact_email ? html`<a class="b alt" href="mailto:${d.contact_email}">Email your host</a>` : ''}</div>` : ''}
-      </div>`, { theme: d.theme });
+      ${socialRow(d, go)}</div>`, { theme: d.theme });
   }
   // links
   return publicShell(d.title || 'Links', d.accent, html`
     <div class="hero">${logo}<h1>${d.title}</h1>${d.subtitle ? html`<p>${d.subtitle}</p>` : ''}</div>
-    <div class="wrap"><div class="card">${(d.links || []).map((l, i) => html`<a class="b ${i ? 'alt' : ''}" href="${go('link-' + i)}">${l.label}</a>`)}</div></div>`, { theme: d.theme });
+    <div class="wrap"><div class="card">${(d.links || []).map((l, i) => html`<a class="b ${i ? 'alt' : ''}" href="${go('link-' + i)}">${l.label}</a>`)}</div>${socialRow(d, go)}</div>`, { theme: d.theme });
 }
 
 // Where a /go/ click should land. Returns URL or null.
 function clickTarget(page, target) {
   const d = JSON.parse(page.data || '{}');
+  const sm = /^social-(\w+)$/.exec(target);
+  if (sm) return SOCIALS.includes(sm[1]) && d.socials ? d.socials[sm[1]] || null : null;
   if (page.template === 'reviews') return ({ google: d.google_url, tripadvisor: d.tripadvisor_url, other: d.other_url })[target] || null;
   if (page.template === 'card') {
     if (target === 'website') return d.website || null;
-    const m = /^social-(\w+)$/.exec(target); return m && d.socials ? d.socials[m[1]] || null : null;
+    return null;
   }
   if (page.template === 'links') { const m = /^link-(\d+)$/.exec(target); return m && d.links && d.links[+m[1]] ? d.links[+m[1]].url : null; }
   return null;
