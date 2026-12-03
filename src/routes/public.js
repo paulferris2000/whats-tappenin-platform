@@ -34,7 +34,9 @@ r.get('/t/:code', (req, res) => {
   if (!tag.enabled || !access(owner).ok) return unavailable(res);
 
   const ua = req.get('user-agent') || '';
-  if (!BOT.test(ua)) db.prepare('INSERT INTO taps (tag_id, user_id, ts, device) VALUES (?,?,?,?)').run(tag.id, tag.user_id, Date.now(), device(ua));
+  // The owner's and our own visits (signed in on this phone) don't count as taps.
+  const own = req.user && (req.user.role === 'admin' || req.user.id === tag.user_id);
+  if (!BOT.test(ua) && !own) db.prepare('INSERT INTO taps (tag_id, user_id, ts, device) VALUES (?,?,?,?)').run(tag.id, tag.user_id, Date.now(), device(ua));
 
   if (tag.mode === 'page' && tag.page_id) {
     const p = db.prepare('SELECT * FROM pages WHERE id=? AND user_id=?').get(tag.page_id, tag.user_id);
@@ -75,7 +77,8 @@ r.get('/go/:pid/:target', (req, res) => {
   const url = clickTarget(p, target);
   if (!url) return res.redirect(302, '/p/' + p.public_id);
   const ua = req.get('user-agent') || '';
-  if (!BOT.test(ua)) {
+  const own = req.user && (req.user.role === 'admin' || req.user.id === p.user_id);
+  if (!BOT.test(ua) && !own) {
     const tag = req.query.t ? db.prepare('SELECT id FROM tags WHERE code=? AND user_id=?').get(String(req.query.t).toUpperCase(), p.user_id) : null;
     db.prepare('INSERT INTO clicks (page_id, user_id, tag_id, target, ts) VALUES (?,?,?,?,?)').run(p.id, p.user_id, tag ? tag.id : null, target, Date.now());
   }

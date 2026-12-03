@@ -157,6 +157,20 @@ details.box summary{cursor:pointer;font-weight:700}
 .auth p.alt{text-align:center;margin-top:16px;color:var(--muted);font-size:14px}
 :focus-visible{outline:3px solid var(--coral);outline-offset:2px}
 .menu-btn{display:none}
+/* portal UX */
+.statgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-bottom:18px}
+.only-sm{display:none}
+.tagrow{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);text-decoration:none;color:inherit}
+.tagrow:last-child{border-bottom:0}.tagrow b{display:block}.tagrow .nums{text-align:right;white-space:nowrap;font-size:14px}.tagrow .nums b{font-size:17px;display:inline}
+.welcome{background:var(--k);color:#fff;border-color:var(--k)}.welcome h2{color:var(--y);font-size:22px}.welcome p{color:#D7D6CB;margin:6px 0 14px}
+.welcome ol{margin:14px 0 0;padding-left:20px;color:#D7D6CB}.welcome ol li{margin:4px 0}.welcome .btn{background:var(--y);color:var(--k)}
+.welcome .btn.ghost{background:none;color:#fff;border-color:#fff}
+.tagstats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}
+details.box>summary{cursor:pointer}
+input[type=file]{font:inherit;font-size:14px;max-width:100%}
+input[type=file]::file-selector-button{font:inherit;font-weight:700;font-size:14px;padding:9px 16px;margin-right:10px;border-radius:999px;border:2px solid var(--k);background:#fff;color:var(--k);cursor:pointer}
+input[type=color]{width:64px!important;height:44px;padding:3px!important;border-radius:10px;cursor:pointer}
+.savebar{display:flex;gap:10px;align-items:center;margin-top:8px}
 @media(max-width:900px){
   .shell{grid-template-columns:1fr;grid-template-rows:auto 1fr}
   .side{position:sticky;top:0;z-index:30;height:auto;display:grid;grid-template-columns:1fr auto;align-items:center;padding:10px 0 0;gap:0;box-shadow:0 2px 10px rgba(0,0,0,.18)}
@@ -186,6 +200,12 @@ details.box summary{cursor:pointer;font-weight:700}
   .top .row{width:100%}.top .row .btn,.top>.btn{flex:1 1 auto}
   .btn{min-height:44px}
   .chips,.tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -14px 14px;padding:0 14px}
+  .period .chips{flex-wrap:wrap;overflow:visible;margin:0;padding:0}
+  .statgrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:12px}.statgrid>.stat:last-child:nth-child(odd){grid-column:1/-1}
+  .only-sm{display:block}.only-lg{display:none!important}
+  .tagstats{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .savebar{position:sticky;bottom:0;z-index:5;background:var(--card);margin:8px -16px -16px;padding:12px 16px;border-top:1px solid var(--line);border-radius:0 0 14px 14px}
+  .savebar .btn{flex:1 1 auto}
   .chips::-webkit-scrollbar,.tabs::-webkit-scrollbar{display:none}
   .chip,.tabs a{flex:0 0 auto;white-space:nowrap}
   input,select,textarea{font-size:16px}
@@ -264,8 +284,8 @@ document.querySelectorAll('form:not([data-logo-first]) input[type=file][name=log
 }
 
 const NAV = {
-  customer: [['/app', 'Dashboard'], ['/app/tags', 'My tags'], ['/app/pages', 'Pages'], ['/app/reviews', 'Reviews']],
-  settings: [['/app/account', 'Account'], ['/app/billing', 'Billing'], ['/app/guides', 'Guides']],
+  customer: [['/app', 'Dashboard'], ['/app/tags', 'My tags'], ['/app/pages', 'Pages'], ['/app/reviews', 'Reviews'], ['/app/guides', 'Help']],
+  settings: [['/app/account', 'Account'], ['/app/billing', 'Billing']],
   admin: [['/admin', 'Overview'], ['/admin/customers', 'Customers'], ['/admin/pages', 'Pages'], ['/admin/tags', 'Tags'], ['/admin/enquiries', 'Enquiries'], ['/admin/settings', 'Settings'], ['/admin/audit', 'Activity log'], ['/app', 'Preview customer portal']],
 };
 

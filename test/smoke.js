@@ -151,16 +151,19 @@ globalThis.fetch = async (url, opts = {}) => {
   ok(r.status === 200 && db.prepare('SELECT subscription_status s, plan_name p FROM users WHERE id=?').get(custId).s === 'active', 'signed webhook activates subscription');
   r = await hook('customer.subscription.updated', sub('active', future), 'evt_same');
   ok((await r.json()).duplicate === true, 'duplicate webhook ignored');
-  r = await cust.req(`/t/${tags[0].code}`);
+  const visitor = new Client();
+  r = await visitor.req(`/t/${tags[0].code}`);
   ok(r.status === 200 && r.text_.includes('Review us on Google') && r.text_.includes('The &lt;Corner&gt; Café'), 'paid → tap opens review page (content escaped)');
-  r = await cust.req(`/t/${tags[0].code}`, { headers: { 'user-agent': 'Mozilla/5.0 (Linux; Android 14)' } });
-  await cust.req(`/t/${tags[0].code}`, { headers: { 'user-agent': 'facebookexternalhit/1.1' } });
+  r = await visitor.req(`/t/${tags[0].code}`, { headers: { 'user-agent': 'Mozilla/5.0 (Linux; Android 14)' } });
+  await visitor.req(`/t/${tags[0].code}`, { headers: { 'user-agent': 'facebookexternalhit/1.1' } });
   ok(db.prepare('SELECT COUNT(*) n FROM taps WHERE tag_id=?').get(tags[0].id).n === 2, 'taps logged, link-preview bots ignored');
+  r = await cust.req(`/t/${tags[0].code}`); await admin.req(`/t/${tags[0].code}`);
+  ok(r.status === 200 && db.prepare('SELECT COUNT(*) n FROM taps WHERE tag_id=?').get(tags[0].id).n === 2, "the owner's and admin's own visits aren't counted");
   const pid = db.prepare('SELECT public_id FROM pages WHERE id=?').get(pageId).public_id;
-  r = await cust.req(`/go/${pid}/google?t=${tags[0].code}`);
+  r = await visitor.req(`/go/${pid}/google?t=${tags[0].code}`);
   ok(r.status === 302 && r.headers.get('location') === 'https://g.page/r/test/review', 'review button redirects to Google');
   ok(db.prepare("SELECT COUNT(*) n FROM clicks WHERE target='google' AND tag_id=?").get(tags[0].id).n === 1, 'review click tracked against the tag');
-  r = await cust.req(`/go/${pid}/evil`);
+  r = await visitor.req(`/go/${pid}/evil`);
   ok(r.headers.get('location') === `/p/${pid}`, 'unknown click target cannot redirect elsewhere');
 
   await hook('customer.subscription.updated', sub('past_due', Math.floor(Date.now() / 1000) - 2 * 86400));
@@ -261,7 +264,8 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(!r.text_.includes('Phones used'), 'dashboard hides phones used');
     {
       const navs = (r.text_.match(/<div class="navs">([\s\S]*?)<\/div>/) || [])[1] || '', cog = (r.text_.match(/<details class="cog[\s\S]*?<\/details>/) || [])[0] || '';
-      ok(['/app/billing', '/app/account', '/app/guides'].every(h => !navs.includes(`href="${h}"`) && cog.includes(`href="${h}"`)), 'Billing, Account and Guides sit under the settings cog, not the main menu');
+      ok(['/app/billing', '/app/account'].every(h => !navs.includes(`href="${h}"`) && cog.includes(`href="${h}"`)), 'Billing and Account sit under the settings cog, not the main menu');
+      ok(navs.includes('href="/app/guides"') && navs.includes('>Help<'), 'Help is in the main menu');
     }
     r = await cust.req('/app/guides');
     ok(!r.text_.includes('Connect Google and Tripadvisor'), 'review guide hidden when reviews are off');
@@ -329,7 +333,7 @@ globalThis.fetch = async (url, opts = {}) => {
 
   console.log('Design from the tag screen');
   r = await cust.req(`/app/tags/${tags[0].id}`);
-  ok(r.text_.includes('Save design') && (r.text_.match(/name="theme"/g) || []).length === 5, 'customer tag screen shows theme picker for the page it opens');
+  ok(!r.text_.includes('name="theme"') && r.text_.includes(`href="/app/pages/${pageId}"`) && r.text_.includes('Taps · last 30 days'), 'tag screen leads with its numbers and sends design changes to the page editor');
   r = await cust.post(`/app/pages/${pageId}/style`, { theme: 'warm', accent: '#2E7D5B', ret: `/app/tags/${tags[0].id}` }, `/app/tags/${tags[0].id}`);
   ok(r.headers.get('location').startsWith(`/app/tags/${tags[0].id}`) && JSON.parse(db.prepare('SELECT data FROM pages WHERE id=?').get(pageId).data).theme === 'warm', 'theme changed from the tag screen and returns there');
   r = await cust.post(`/app/pages/${pageId}/style`, { theme: 'clean', ret: 'https://evil.example/' }, `/app/tags/${tags[0].id}`);
@@ -350,7 +354,7 @@ globalThis.fetch = async (url, opts = {}) => {
   const t2 = db.prepare('SELECT * FROM tags WHERE id=?').get(tags[2].id), p2 = db.prepare('SELECT * FROM pages WHERE id=?').get(t2.page_id);
   ok(t2.mode === 'page' && p2.template === 'guide' && JSON.parse(p2.data).theme === 'midnight', 'new tag gets a themed guest guide in one step');
   r = await cust.req(`/app/tags/${tags[2].id}`);
-  ok(r.text_.includes('Save design') && r.text_.includes('Upload'), 'after creating, theme and logo options stay on the tag');
+  ok(r.text_.includes(`href="/app/pages/${t2.page_id}"`) && r.text_.includes('Edit page'), 'after creating, the tag links to its page for theme and logo');
   r = await admin.req(`/admin/tags/${tags[1].id}`);
   ok(r.text_.includes('Save design'), 'admin tag screen shows the design panel too');
   r = await admin.post(`/admin/customers/${custId}/pages/${newPg.id}/style`, { theme: 'midnight', accent: '#FF6B4A', ret: `/admin/tags/${tags[1].id}` }, `/admin/tags/${tags[1].id}`);
@@ -370,7 +374,7 @@ globalThis.fetch = async (url, opts = {}) => {
     fd2.append('logo', new Blob([png], { type: 'image/png' }), 'logo.png');
     await fetch(base + `/app/pages/${pageId}/logo?_csrf=${encodeURIComponent(tok)}`, { method: 'POST', headers: { cookie: cust.cookie }, body: fd2, redirect: 'manual' });
     ok(JSON.parse(db.prepare('SELECT data FROM pages WHERE id=?').get(pageId).data).theme === 'bold', 'unticking "match" leaves the design alone');
-    r = await cust.req(`/app/tags/${tags[0].id}`);
+    r = await cust.req(`/app/pages/${pageId}`);
     ok(r.text_.includes('Suggested from your logo'), 'theme picker offers suggestions once a logo exists');
   }
 
@@ -698,12 +702,13 @@ globalThis.fetch = async (url, opts = {}) => {
   {
     const pid = db.prepare("SELECT id FROM pages WHERE user_id=? AND template='reviews'").get(custId).id;
     let q = await cust.req(`/app/pages/${pid}`);
-    ok(q.text_.includes('Use on my tags') && q.text_.includes("don't write it onto a tag"), 'customer page editor has tag ticks and a share-link warning');
+    ok(q.text_.includes('Tags that open this page') && q.text_.includes("don't write it onto a tag") && q.text_.includes('class="savebar"'), 'customer page editor has tag ticks, a share-link warning and one save bar');
     await cust.post(`/app/pages/${pid}/tags`, { tag: String(tags[1].id) }, `/app/pages/${pid}`);
     ok(db.prepare('SELECT page_id FROM tags WHERE id=?').get(tags[1].id).page_id === pid, 'customer can point tags at a page from the page');
     const other = db.prepare("SELECT id FROM tags WHERE batch='QS1'").get().id;
-    await cust.post(`/app/pages/${pid}/tags`, { tag: [String(tags[1].id), String(other)] }, `/app/pages/${pid}`);
-    ok(db.prepare('SELECT page_id FROM tags WHERE id=?').get(other).page_id !== pid, "customer can't point someone else's tag at their page");
+    const fb2 = new URLSearchParams({ _csrf: await cust.csrf(`/app/pages/${pid}`) }); fb2.append('tag', String(tags[1].id)); fb2.append('tag', String(other));
+    await cust.req(`/app/pages/${pid}/tags`, { method: 'POST', body: fb2 });
+    ok(db.prepare('SELECT page_id FROM tags WHERE id=?').get(other).page_id !== pid && db.prepare('SELECT page_id FROM tags WHERE id=?').get(tags[1].id).page_id === pid, "customer can't point someone else's tag at their page");
   }
 
   console.log('Social links');
@@ -731,6 +736,14 @@ globalThis.fetch = async (url, opts = {}) => {
     await admin.post(`/admin/customers/${custId}/reset-stats`, {}, `/admin/customers/${custId}`);
     ok(db.prepare('SELECT COUNT(*) n FROM taps WHERE user_id=?').get(custId).n === 0 && db.prepare('SELECT COUNT(*) n FROM clicks WHERE user_id=?').get(custId).n === 0, 'reset erases that customer\'s taps and clicks');
     ok(db.prepare('SELECT COUNT(*) n FROM tags WHERE user_id=?').get(custId).n === tagsBefore && db.prepare('SELECT COUNT(*) n FROM taps').get().n > 0, 'tags stay, and other customers\' stats are untouched');
+    q = await cust.req('/app');
+    ok(q.text_.includes('Your tags are live') && !q.text_.includes('Daily activity'), 'with no taps yet the dashboard shows a welcome instead of empty charts');
+    const pg = db.prepare("SELECT id FROM pages WHERE user_id=? AND template='reviews'").get(custId).id;
+    const mine = db.prepare('SELECT id FROM tags WHERE user_id=? ORDER BY id').all(custId).map(x => x.id);
+    const fb = new URLSearchParams({ _csrf: await cust.csrf(`/app/pages/${pg}`), page_name: 'Reviews', business: 'The Corner Café', google_url: 'https://g.page/r/test/review', tags_present: '1' });
+    mine.forEach(id => fb.append('tag', String(id)));
+    await cust.req(`/app/pages/${pg}`, { method: 'POST', body: fb });
+    ok(mine.every(id => db.prepare('SELECT page_id FROM tags WHERE id=?').get(id).page_id === pg), 'one Save on the page also saves which tags open it');
   }
 
   console.log('Delete customer');
