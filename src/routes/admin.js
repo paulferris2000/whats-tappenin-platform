@@ -281,6 +281,10 @@ r.get('/customers/:id', async (req, res) => {
   ${(() => { const first = stats.firstTap(u.id); req._period = Pd.fromQuery(req.query, { earliest: first }); return Pd.bar(req._period, `/admin/customers/${u.id}`, first); })()}
   ${await dashboardBody(u.id, req._period)}
   <div class="card"><h2>Recent activity</h2>${log.length ? html`<div class="scroll"><table><tbody>${log.map(l => html`<tr><td>${fmtDateTime(l.ts)}</td><td><b>${l.action.replace(/_/g, ' ')}</b></td><td class="hint">${l.detail}</td></tr>`)}</tbody></table></div>` : html`<p class="hint">Nothing yet.</p>`}</div>
+  ${(() => { const nt = db.prepare('SELECT COUNT(*) n FROM taps WHERE user_id=?').get(u.id).n, nc = db.prepare('SELECT COUNT(*) n FROM clicks WHERE user_id=?').get(u.id).n;
+    return html`<div class="card"><h2>Reset stats</h2><p class="hint">Clears this customer's taps and button clicks, for example your test taps before a pilot starts. Their tags, pages and account stay as they are, and tags stay marked as tested. This can't be undone.</p>
+    <p>Currently: <b>${num(nt)}</b> tap${nt === 1 ? '' : 's'} and <b>${num(nc)}</b> click${nc === 1 ? '' : 's'}.</p>
+    <form method="post" action="/admin/customers/${u.id}/reset-stats" data-confirm="Erase all ${nt} taps and ${nc} clicks for ${u.business_name || u.email}? This can't be undone.">${csrfField(req)}<button class="btn sm danger" ${nt || nc ? '' : 'disabled'}>Reset stats to zero</button></form></div>`; })()}
   <div class="card"><h2>Delete customer</h2><p class="hint">Permanently deletes this account, pages, uploaded logos and analytics, for example after a data deletion request. Tags go back into stock. This can't be undone.</p>
     <form method="post" action="/admin/customers/${u.id}/delete" class="row">${csrfField(req)}<input name="confirm" placeholder="Type the customer's email to confirm" style="max-width:340px" aria-label="Confirm email"><button class="btn sm danger">Delete permanently</button></form></div>`));
 });
@@ -326,6 +330,16 @@ r.post('/customers/:id/link', async (req, res) => {
     <p>${sent ? html`Emailed to <b>${u.email}</b>. You can also copy it:` : html`Send this to <b>${u.email}</b>. It works once and expires in ${kind === 'reset' ? '24 hours' : '7 days'}.`}</p>
     <div class="copy"><input id="lk" readonly value="${link}"><button class="btn sm ghost" type="button" data-copy="lk">Copy</button></div>
     <p style="margin-top:14px"><a href="/admin/customers/${u.id}">Back to customer</a></p></div>`));
+});
+r.post('/customers/:id/reset-stats', (req, res) => {
+  const u = getCustomer(req); if (!u || u.role === 'admin') return res.status(404).send('Not found');
+  let nt = 0, nc = 0;
+  db.transaction(() => {
+    nt = db.prepare('DELETE FROM taps WHERE user_id=?').run(u.id).changes;
+    nc = db.prepare('DELETE FROM clicks WHERE user_id=?').run(u.id).changes;
+  })();
+  audit(req.user.id, 'customer_stats_reset', 'user', u.id, `${nt} taps, ${nc} clicks`);
+  back(res, `/admin/customers/${u.id}`, `Stats reset: ${nt} tap${nt === 1 ? '' : 's'} and ${nc} click${nc === 1 ? '' : 's'} erased.`);
 });
 r.post('/customers/:id/delete', async (req, res) => {
   const u = getCustomer(req); if (!u || u.role === 'admin') return res.status(404).send('Not found');

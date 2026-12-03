@@ -720,6 +720,19 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(q.text_.includes('Social links') && q.text_.includes('2 added'), 'editor shows the social links section');
   }
 
+  console.log('Reset stats');
+  {
+    const before = db.prepare('SELECT COUNT(*) n FROM taps WHERE user_id=?').get(custId).n + db.prepare('SELECT COUNT(*) n FROM clicks WHERE user_id=?').get(custId).n;
+    const tagsBefore = db.prepare('SELECT COUNT(*) n FROM tags WHERE user_id=?').get(custId).n;
+    let q = await admin.req(`/admin/customers/${custId}`);
+    ok(before > 0 && q.text_.includes('Reset stats to zero'), 'customer page offers a stats reset');
+    q = await cust.req(`/admin/customers/${custId}/reset-stats`, { method: 'POST', form: { _csrf: await cust.csrf() } });
+    ok(q.status !== 302 || !q.headers.get('location').includes('Stats reset'), 'customers cannot reset stats');
+    await admin.post(`/admin/customers/${custId}/reset-stats`, {}, `/admin/customers/${custId}`);
+    ok(db.prepare('SELECT COUNT(*) n FROM taps WHERE user_id=?').get(custId).n === 0 && db.prepare('SELECT COUNT(*) n FROM clicks WHERE user_id=?').get(custId).n === 0, 'reset erases that customer\'s taps and clicks');
+    ok(db.prepare('SELECT COUNT(*) n FROM tags WHERE user_id=?').get(custId).n === tagsBefore && db.prepare('SELECT COUNT(*) n FROM taps').get().n > 0, 'tags stay, and other customers\' stats are untouched');
+  }
+
   console.log('Delete customer');
   r = await admin.post(`/admin/customers/${custId}/delete`, { confirm: 'sam@cafe.test' }, `/admin/customers/${custId}`);
   ok(!db.prepare('SELECT 1 FROM users WHERE id=?').get(custId) && db.prepare('SELECT user_id FROM tags WHERE id=?').get(tags[0].id).user_id === null, 'deleting a customer removes data and returns tags to stock');
