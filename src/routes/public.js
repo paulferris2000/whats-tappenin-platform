@@ -6,6 +6,7 @@ const { access } = require('../auth');
 const { renderPage, clickTarget, vcard, noticePage, publicShell } = require('../pages');
 const { html } = require('../html');
 const cfg = require('../config');
+const P = require('../pages');
 
 const r = express.Router();
 
@@ -40,6 +41,7 @@ r.get('/t/:code', (req, res) => {
 
   if (tag.mode === 'page' && tag.page_id) {
     const p = db.prepare('SELECT * FROM pages WHERE id=? AND user_id=?').get(tag.page_id, tag.user_id);
+    if (p && P.directUrl(p)) return res.redirect(302, P.directUrl(p));
     if (p) return res.send(renderPage(p, { tagCode: tag.code }));
   }
   if (tag.mode === 'url' && tag.target_url) return res.redirect(302, tag.target_url);

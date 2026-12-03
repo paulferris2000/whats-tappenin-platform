@@ -11,7 +11,7 @@ function designCard(req, { tag, page, base, editHref, ret, createAction }) {
   if (tag.mode === 'page' && page) {
     const d = JSON.parse(page.data || '{}');
     return html`<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:10px"><h2>Design</h2><a class="btn sm ghost" href="/p/${page.public_id}" target="_blank" rel="noopener">Preview</a></div>
-      <p class="hint" style="margin-top:-4px">This tag opens <b>${page.name}</b> (${P.TEMPLATES[page.template].name}). <a href="${editHref}">Edit the page's wording →</a></p>
+      <p class="hint" style="margin-top:-4px">This tag opens <b>${page.name}</b> (${P.typeName(page)}). <a href="${editHref}">Edit the page's wording →</a></p>
       <form method="post" action="${base}/style">${csrfField(req)}<input type="hidden" name="ret" value="${ret}">
         <div class="fgrid">${P.themePicker(d, { logo: page.logo })}</div><button class="btn sm">Save design</button></form>
       <div style="border-top:1px solid var(--line);margin-top:16px;padding-top:14px"><h3 style="margin-bottom:8px">Logo</h3>
@@ -117,7 +117,7 @@ function createDesignedPage(tag, owner, body, actorId) {
   let pageId;
   if (body.template === 'from_link' && tag.mode === 'url' && tag.target_url) pageId = convertTag(tag, owner, actorId);
   else {
-    const template = P.TEMPLATES[body.template] ? body.template : 'reviews';
+    const template = P.REAL.includes(body.template) ? body.template : 'reviews';
     const seed = template === 'reviews' ? { business: owner.business_name } : template === 'card' ? { name: owner.name, company: owner.business_name, email: owner.email, phone: owner.phone } : template === 'guide' ? {} : { title: owner.business_name };
     const name = (tag.label ? tag.label + ' – ' : '') + P.TEMPLATES[template].name;
     pageId = db.prepare('INSERT INTO pages (public_id, user_id, template, name, data, created_at, updated_at) VALUES (?,?,?,?,?,?,?)')

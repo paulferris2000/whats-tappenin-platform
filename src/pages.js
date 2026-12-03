@@ -8,7 +8,14 @@ const TEMPLATES = {
   card: { name: 'Digital business card', desc: 'Contact details with a "Save contact" button.' },
   guide: { name: 'Guest guide', desc: 'Wi-Fi, check-in, house rules and info for Airbnb or hotel guests.' },
   links: { name: 'Links page', desc: 'A list of buttons linking anywhere you like.' },
+  direct: { name: 'Straight to a link', desc: 'The tag opens one web address directly, e.g. a booking page or a PDF menu. Taps are still counted.' },
 };
+// "Straight to a link" is stored as a links page with direct:true (no schema change needed).
+const REAL = ['reviews', 'card', 'guide', 'links'];
+const kind = p => { if (p.template !== 'links') return p.template; try { return JSON.parse(p.data || '{}').direct ? 'direct' : 'links'; } catch { return 'links'; } };
+const typeName = p => (TEMPLATES[kind(p)] || { name: p.template }).name;
+const dbTemplate = k => (k === 'direct' ? 'links' : k);
+const directUrl = p => { if (kind(p) !== 'direct') return ''; const l = (JSON.parse(p.data || '{}').links || [])[0]; return (l && l.url) || ''; };
 const ICONS = require('./socialicons');
 const SOCIALS = ['instagram', 'facebook', 'tiktok', 'linkedin', 'x', 'youtube', 'whatsapp', 'threads', 'pinterest', 'snapchat'];
 const SOCIAL_NAMES = Object.fromEntries(SOCIALS.map(k => [k, ICONS[k].name]));
@@ -41,6 +48,13 @@ function parseForm(template, b) {
     const u = socialUrl(k, (b.socials || {})[k]);
     if (u === null) errors.push(`${SOCIAL_NAMES[k]} isn't a valid link or username.`);
     d.socials[k] = u || '';
+  }
+  if (template === 'direct') {
+    d.direct = true;
+    const u = url(b.url, 'Link');
+    if (!u && !errors.length) errors.push('Add the web address this tag should open.');
+    d.links = u ? [{ label: 'Open', url: u }] : [];
+    return { data: d, errors };
   }
   if (template === 'reviews') {
     d.business = clip(b.business, 80);
@@ -105,6 +119,8 @@ function socialFields(d = {}) {
 
 function editorFields(template, d = {}, { logo = '' } = {}) {
   const common = html`${socialFields(d)}${themePicker(d, { logo })}`;
+  if (template === 'direct') return html`<div class="fgrid">${field('url', 'Web address the tag opens', ((d.links || [])[0] || {}).url, { full: true, placeholder: 'https://…', hint: 'e.g. a booking page, PDF menu or website' })}</div>
+    <p class="hint">Tip: for Google or Tripadvisor reviews, a Review page works better. You'll also see how many people clicked through to review.</p>`;
   if (template === 'reviews') return html`<div class="fgrid">
     ${field('business', 'Business name', d.business)}
     ${field('message', 'Message', d.message, { placeholder: 'Thanks for visiting! We\'d love to hear what you thought.' })}
@@ -211,6 +227,11 @@ function renderPage(page, { tagCode = '' } = {}) {
   const d = JSON.parse(page.data || '{}');
   const logo = page.logo ? html`<img src="/u/${page.logo}" alt="" class="${d.logo_light ? 'on-dark' : ''}">` : '';
   const go = target => `/go/${page.public_id}/${target}${tagCode ? '?t=' + encodeURIComponent(tagCode) : ''}`;
+  if (kind(page) === 'direct') {
+    const u = directUrl(page);
+    return publicShell(page.name, d.accent, html`<div class="hero"><h1>${page.name}</h1><p>This tag opens a web address.</p></div>
+      <div class="wrap"><div class="card">${u ? html`<a class="b" href="${go('link-0')}">Continue</a>` : html`<p>Not set up yet.</p>`}</div></div>`, { theme: d.theme });
+  }
   if (page.template === 'reviews') {
     const btns = [];
     if (d.google_url) btns.push(html`<a class="b" href="${go('google')}">Review us on Google</a>`);
@@ -287,4 +308,4 @@ function noticePage(title, message, { status = '' } = {}) {
     <div class="wrap"><div class="card" style="text-align:center">${status}</div></div>`);
 }
 
-module.exports = { hex, THEMES, themeKey, themePicker, logoMatchFields, TEMPLATES, parseForm, editorFields, renderPage, clickTarget, vcard, noticePage, publicShell };
+module.exports = { kind, typeName, dbTemplate, directUrl, REAL, hex, THEMES, themeKey, themePicker, logoMatchFields, TEMPLATES, parseForm, editorFields, renderPage, clickTarget, vcard, noticePage, publicShell };

@@ -6,7 +6,7 @@ const GUIDES = [
     intro: 'The quickest route from a tag in the box to customers tapping it.',
     steps: [
       ['Activate your tag', 'Your tag came with a card showing a tag code and an activation code. Enter both to link the tag to your account.', ['/app/claim', 'Activate a tag']],
-      ['Choose what it opens', 'Open the tag in My tags and pick a web address or one of your hosted pages, such as a review page.', ['/app/tags', 'Open My tags']],
+      ['Choose what it opens', 'Open a page in Pages (or create one, such as a review page) and tick the tag under "Tags that open this page". Save.', ['/app/pages', 'Open Pages']],
       ['Make it look like you', 'On the same screen, the Design panel asks for your logo first, then picks a matching theme and colour for you. Change them if you like, then create the page.'],
       ['Connect your reviews', 'Paste your Google and Tripadvisor links so your dashboard shows your rating and review count.', ['/app/reviews', 'Go to Reviews']],
       ['Test it', 'Tap the tag with your own phone. If it opens the right thing, put it out for customers.'],
@@ -29,7 +29,7 @@ const GUIDES = [
     steps: [
       ['Open the tag', 'Go to My tags and click Edit next to the tag.', ['/app/tags', 'Open My tags']],
       ['Give it a name', 'Add a name that\'s just for you, like "Table 4" or "Front desk", so you can tell your tags apart.'],
-      ['Pick a destination', 'Choose "A web address" and paste any link, or choose "One of my pages" to use a page we host for you.'],
+      ['Pick a destination', 'In Pages, open the page you want and tick the tag. To send a tag straight to a website, create a "Straight to a link" page.', ['/app/pages', 'Open Pages']],
       ['Save', 'Click Save changes. The next tap goes to the new place straight away.'],
       ['Switch it off if needed', 'Untick "Tag switched on" to pause a tag without losing its settings. Customers will see a polite "not available" page.'],
     ],
@@ -53,7 +53,7 @@ const GUIDES = [
       ['Fill in the details', 'Add your wording, links and contact details. For a review page, paste your Google and/or Tripadvisor review links.'],
       ['Add your logo', 'Upload your logo in the "Your logo" box. PNG with a transparent background looks best.'],
       ['Preview it', 'Use the Share link box to open the page and see exactly what customers will see on their phone.'],
-      ['Point a tag at it', 'Open a tag in My tags, choose "One of my pages" and select your new page.', ['/app/tags', 'Open My tags']],
+      ['Point a tag at it', 'Still in the page editor, tick the tags that should open it under "Tags that open this page", then Save.', ['/app/pages', 'Open Pages']],
     ],
     tip: 'Shortcut: on a tag with no page yet, the Design panel can create a page with your chosen look in one click.',
   },

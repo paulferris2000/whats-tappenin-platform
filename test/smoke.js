@@ -131,8 +131,10 @@ globalThis.fetch = async (url, opts = {}) => {
   ok(r.status === 400, 'unsafe review link rejected');
   r = await cust.post(`/app/pages/${pageId}`, { page_name: 'Reviews', business: 'The <Corner> Café', message: 'Thanks!', google_url: 'https://g.page/r/test/review', tripadvisor_url: 'www.tripadvisor.co.uk/UserReviewEdit-g1-d2', accent: '#F7F472' }, `/app/pages/${pageId}`);
   ok(r.status === 302, 'review page saved');
-  r = await cust.post(`/app/tags/${tags[0].id}`, { label: 'Table 4', mode: 'page', page_id: pageId, enabled: '1' }, `/app/tags/${tags[0].id}`);
-  ok(r.status === 302 && r.headers.get('location').includes('ok='), 'tag pointed at review page');
+  r = await cust.post(`/app/tags/${tags[0].id}`, { label: 'Table 4', enabled: '1' }, `/app/tags/${tags[0].id}`);
+  ok(r.status === 302 && db.prepare('SELECT label FROM tags WHERE id=?').get(tags[0].id).label === 'Table 4', 'tag renamed from the tag screen');
+  r = await cust.post(`/app/pages/${pageId}/tags`, { tag: String(tags[0].id) }, `/app/pages/${pageId}`);
+  ok(r.status === 302 && db.prepare('SELECT page_id FROM tags WHERE id=?').get(tags[0].id).page_id === pageId, 'tag pointed at review page from the page');
 
   console.log('Billing & freezing');
   r = await cust.req(`/t/${tags[0].code}`);
@@ -305,7 +307,7 @@ globalThis.fetch = async (url, opts = {}) => {
   r = await admin.req(`/admin/customers/${otherId}/pages/${apId}`);
   ok(r.status === 404, 'page can only be edited under the customer who owns it');
   await admin.post(`/admin/customers/${custId}/pages/${apId}/tags`, { tag: '' }, `/admin/customers/${custId}/pages/${apId}`);
-  await cust.post(`/app/tags/${tags[0].id}`, { label: 'Table 4', mode: 'page', page_id: pageId, enabled: '1' }, `/app/tags/${tags[0].id}`);
+  await cust.post(`/app/pages/${pageId}/tags`, { tag: String(tags[0].id) }, `/app/pages/${pageId}`);
 
   console.log('Themes');
   await cust.post(`/app/pages/${pageId}`, { page_name: 'Reviews', business: 'The Corner Café', google_url: 'https://g.page/r/test/review', theme: 'midnight', accent: '#FF6B4A' }, `/app/pages/${pageId}`);
@@ -341,7 +343,7 @@ globalThis.fetch = async (url, opts = {}) => {
   // URL tag -> branded page
   db.prepare("UPDATE tags SET user_id=?, mode='url', target_url='https://g.page/r/abc/review', page_id=NULL WHERE id=?").run(custId, tags[1].id);
   r = await cust.req(`/app/tags/${tags[1].id}`);
-  ok(r.text_.includes('Branded page with a button to my current link') && (r.text_.match(/name="theme"/g) || []).length === 5, 'web-address tag offers a themed branded page');
+  ok(r.text_.includes('g.page/r/abc/review') && !r.text_.includes('name="theme"') && !r.text_.includes('name="target_url"'), 'tag screen shows where an old web-address tag goes but has no destination form');
   r = await cust.post(`/app/tags/${tags[1].id}/design-page`, { template: 'from_link', theme: 'warm', accent: '#2E7D5B' }, `/app/tags/${tags[1].id}`);
   const t1 = db.prepare('SELECT * FROM tags WHERE id=?').get(tags[1].id);
   const newPg = db.prepare('SELECT * FROM pages WHERE id=?').get(t1.page_id);
@@ -349,16 +351,18 @@ globalThis.fetch = async (url, opts = {}) => {
   // brand-new tag with no destination
   db.prepare("UPDATE tags SET user_id=?, mode='url', target_url='', page_id=NULL WHERE id=?").run(custId, tags[2].id);
   r = await cust.req(`/app/tags/${tags[2].id}`);
-  ok(r.text_.includes('Create page with this design') && (r.text_.match(/name="theme"/g) || []).length === 5, 'new tag shows theme options straight away');
-  r = await cust.post(`/app/tags/${tags[2].id}/design-page`, { template: 'guide', theme: 'midnight', accent: '#FF6B4A' }, `/app/tags/${tags[2].id}`);
+  ok(r.text_.includes(`href="/app/pages/new?tag=${tags[2].id}"`) && r.text_.includes('Nothing yet'), 'a tag with nothing set up points to Pages to choose what it opens');
+  r = await cust.req(`/app/pages/new?tag=${tags[2].id}`);
+  ok(r.text_.includes(`name="tag" value="${tags[2].id}"`), 'new page remembers which tag it is for');
+  r = await cust.post('/app/pages/new', { template: 'guide', name: 'Guest guide', tag: String(tags[2].id) }, `/app/pages/new?tag=${tags[2].id}`);
   const t2 = db.prepare('SELECT * FROM tags WHERE id=?').get(tags[2].id), p2 = db.prepare('SELECT * FROM pages WHERE id=?').get(t2.page_id);
-  ok(t2.mode === 'page' && p2.template === 'guide' && JSON.parse(p2.data).theme === 'midnight', 'new tag gets a themed guest guide in one step');
+  ok(t2.mode === 'page' && p2 && p2.template === 'guide', 'creating a page from a tag points that tag at it');
   r = await cust.req(`/app/tags/${tags[2].id}`);
   ok(r.text_.includes(`href="/app/pages/${t2.page_id}"`) && r.text_.includes('Edit page'), 'after creating, the tag links to its page for theme and logo');
   r = await admin.req(`/admin/tags/${tags[1].id}`);
-  ok(r.text_.includes('Save design'), 'admin tag screen shows the design panel too');
+  ok(r.text_.includes('What it opens') && r.text_.includes(`/admin/customers/${custId}/pages/${newPg.id}`) && !r.text_.includes('name="target_url"') && !r.text_.includes('name="theme"'), 'admin tag screen shows what it opens and links to the page editor');
   r = await admin.post(`/admin/customers/${custId}/pages/${newPg.id}/style`, { theme: 'midnight', accent: '#FF6B4A', ret: `/admin/tags/${tags[1].id}` }, `/admin/tags/${tags[1].id}`);
-  ok(JSON.parse(db.prepare('SELECT data FROM pages WHERE id=?').get(newPg.id).data).theme === 'midnight', 'admin changes the theme from the tag screen');
+  ok(JSON.parse(db.prepare('SELECT data FROM pages WHERE id=?').get(newPg.id).data).theme === 'midnight', 'admin page style route still works');
 
   console.log('Logo colour matching');
   {
@@ -438,13 +442,11 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(r2.text_.includes('href="/admin/tags/new"'), 'tags screen has a Create tags button');
     r2 = await admin.req(`/admin/tags/new?customer=${custId}`);
     ok(r2.status === 200 && new RegExp(`<option value="${custId}" selected`).test(r2.text_), 'create page pre-selects the business');
-    r2 = await admin.post('/admin/tags/generate', { count: '1', product: 'Wall tag', assign_to: String(custId), label: 'Front door', target_url: 'https://example.com/r' }, '/admin/tags/new');
+    r2 = await admin.post('/admin/tags/generate', { count: '1', product: 'Wall tag', assign_to: String(custId), label: 'Front door' }, '/admin/tags/new');
     const one = db.prepare("SELECT * FROM tags WHERE label='Front door'").get();
-    ok(one && one.user_id === custId && one.target_url === 'https://example.com/r' && one.product === 'Wall tag' && r2.headers.get('location').startsWith(`/admin/tags/${one.id}`), 'create a single tag straight onto a business, then open it');
+    ok(one && one.user_id === custId && one.product === 'Wall tag' && r2.headers.get('location').startsWith(`/admin/tags/${one.id}`), 'create a single tag straight onto a business, then open it');
     r2 = await admin.post('/admin/tags/generate', { count: '3', product: 'Table tag', assign_to: String(custId), label: 'Table', batch: 'TABLES' }, '/admin/tags/new');
     ok(db.prepare("SELECT label FROM tags WHERE batch='TABLES' ORDER BY id").all().map(x => x.label).join() === 'Table 1,Table 2,Table 3', 'several tags get numbered labels');
-    r2 = await admin.post('/admin/tags/generate', { count: '1', target_url: 'javascript:alert(1)' }, '/admin/tags/new');
-    ok(r2.headers.get('location').includes('err='), 'bad web address rejected');
     await admin.post('/admin/customers/new', { name: 'Jo Bloggs', business_name: 'Harbour Hotel', email: 'jo@harbour.test' }, '/admin/customers/new');
     r2 = await admin.req('/admin/tags');
     ok(/<option value="\d+"[^>]*>Harbour Hotel · 0 tags<\/option>/.test(r2.text_), 'new customers with no tags appear in the filter, by business name');
@@ -467,7 +469,7 @@ globalThis.fetch = async (url, opts = {}) => {
     await admin.post('/admin/tags/generate', { count: '1', product: 'Table tag', assign_to: String(custId), label: 'Logo first' }, '/admin/tags/new');
     const lt = db.prepare("SELECT * FROM tags WHERE label='Logo first'").get();
     let x = await cust.req(`/app/tags/${lt.id}`);
-    ok(x.text_.includes('enctype="multipart/form-data" data-logo-first') && x.text_.indexOf('1. Your logo') < x.text_.indexOf('3. Theme'), 'new tag design panel asks for the logo before the theme');
+    ok(!x.text_.includes('1. Your logo') && x.text_.includes(`/app/pages/new?tag=${lt.id}`), 'new tag sends you to Pages instead of a design panel');
     const tok = await cust.csrf(`/app/tags/${lt.id}`);
     const fd = new FormData(); fd.append('template', 'reviews'); fd.append('theme', 'bold'); fd.append('accent', '#123456'); fd.append('logo_light', '');
     fd.append('logo', new Blob([png], { type: 'image/png' }), 'logo.png');
@@ -744,6 +746,29 @@ globalThis.fetch = async (url, opts = {}) => {
     mine.forEach(id => fb.append('tag', String(id)));
     await cust.req(`/app/pages/${pg}`, { method: 'POST', body: fb });
     ok(mine.every(id => db.prepare('SELECT page_id FROM tags WHERE id=?').get(id).page_id === pg), 'one Save on the page also saves which tags open it');
+  }
+
+  console.log('Straight to a link');
+  {
+    const D = require('../src/db');
+    await admin.post('/admin/tags/generate', { count: '1', product: 'Sticker', assign_to: String(custId), label: 'Old link tag' }, '/admin/tags/new');
+    const ot = db.prepare("SELECT * FROM tags WHERE label='Old link tag'").get();
+    db.prepare("UPDATE tags SET mode='url', target_url='https://booking.example.com/table' WHERE id=?").run(ot.id);
+    ok(D.convertUrlTags() === 1, 'existing web-address tags are converted once');
+    const ot2 = db.prepare('SELECT * FROM tags WHERE id=?').get(ot.id), op = db.prepare('SELECT * FROM pages WHERE id=?').get(ot2.page_id);
+    ok(ot2.mode === 'page' && op && JSON.parse(op.data).direct === true && D.convertUrlTags() === 0, 'it now opens a "Straight to a link" page');
+    let q = await new Client().req(`/t/${ot.code}`);
+    ok(q.status === 302 && q.headers.get('location') === 'https://booking.example.com/table', 'tapping it still goes straight to the same address, and counts');
+    q = await cust.req(`/app/pages/${op.id}`);
+    ok(q.text_.includes('Straight to a link') && q.text_.includes('Web address the tag opens') && q.text_.includes('booking.example.com'), 'page editor shows a single address field');
+    q = await cust.post(`/app/pages/${op.id}`, { page_name: op.name, url: 'javascript:alert(1)' }, `/app/pages/${op.id}`);
+    ok(q.status === 400, 'bad address rejected');
+    await cust.post(`/app/pages/${op.id}`, { page_name: op.name, url: 'https://booking.example.com/new' }, `/app/pages/${op.id}`);
+    q = await new Client().req(`/t/${ot.code}`);
+    ok(q.headers.get('location') === 'https://booking.example.com/new', 'changing the address in Pages changes where the tag goes');
+    q = await cust.post('/app/pages/new', { template: 'direct', name: 'Menu PDF' }, '/app/pages/new');
+    const np = db.prepare("SELECT * FROM pages WHERE name='Menu PDF'").get();
+    ok(np && np.template === 'links' && JSON.parse(np.data).direct === true, 'customers can create a "Straight to a link" page');
   }
 
   console.log('Delete customer');

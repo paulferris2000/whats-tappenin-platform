@@ -160,7 +160,23 @@ function audit(actorId, action, targetType = '', targetId = null, detail = '') {
     .run(actorId ?? null, action, targetType, targetId, String(detail).slice(0, 1000), Date.now());
 }
 
+// Pages decide what a tag opens: owned tags that pointed straight at a web address
+// get a "Straight to a link" page with the same address (once; they become page tags).
+function convertUrlTags() {
+  const crypto = require('crypto');
+  const rows = db.prepare("SELECT * FROM tags WHERE user_id IS NOT NULL AND mode='url' AND target_url<>''").all();
+  if (rows.length) db.transaction(() => {
+    for (const t of rows) {
+      const pid = db.prepare('INSERT INTO pages (public_id, user_id, template, name, data, created_at, updated_at) VALUES (?,?,?,?,?,?,?)')
+        .run(crypto.randomBytes(5).toString('hex'), t.user_id, 'links', `${t.label || t.code} link`.slice(0, 80), JSON.stringify({ direct: true, links: [{ label: 'Open', url: t.target_url }] }), Date.now(), Date.now()).lastInsertRowid;
+      db.prepare("UPDATE tags SET mode='page', page_id=?, target_url='' WHERE id=?").run(pid, t.id);
+    }
+  })();
+  return rows.length;
+}
+convertUrlTags();
+
 // Tag types we no longer sell are renamed to their nearest current type.
 for (const [from, to] of Object.entries(require('./tagtypes').RENAMED)) db.prepare('UPDATE tags SET product=? WHERE product=?').run(to, from);
 
-module.exports = { db, audit };
+module.exports = { db, audit, convertUrlTags };

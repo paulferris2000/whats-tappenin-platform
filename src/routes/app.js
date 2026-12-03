@@ -97,7 +97,7 @@ function welcomeCard(userId) {
 function tagList(tags, period, userId) {
   const sub = period.allTime ? 'all time' : period.label.toLowerCase();
   return html`<div class="card"><h2>Your tags</h2>
-    ${tags.length ? html`<div class="only-sm">${tags.map(t => html`<a class="tagrow" href="/app/tags/${t.id}"><span><b>${t.label || 'Untitled tag'}</b><span class="hint">${t.mode === 'page' ? (t.page_name || 'No page yet') : (t.target_url ? 'Web link' : 'Not set up')}${t.last_tap ? ' · last tap ' + fmtDate(t.last_tap) : ''}</span></span>
+    ${tags.length ? html`<div class="only-sm">${tags.map(t => html`<a class="tagrow" href="/app/tags/${t.id}"><span><b>${t.label || 'Untitled tag'}</b><span class="hint">${t.mode === 'page' ? (t.page_name || 'Not set up yet') : (t.target_url ? 'Web link' : 'Not set up yet')}${t.last_tap ? ' · last tap ' + fmtDate(t.last_tap) : ''}</span></span>
       <span class="nums"><b>${num(t.taps30)}</b> taps<br><span class="hint">${num(t.reviews30)} review clicks</span></span></a>`)}<p class="hint" style="margin:8px 0 0">Numbers for ${sub}.</p></div>
     <div class="only-lg scroll"><table><thead><tr><th>Tag</th><th>Goes to</th><th class="n">Taps</th><th class="n">Review clicks</th><th class="n sm-hide">All time</th><th class="sm-hide">Last tap</th></tr></thead><tbody>
       ${tags.map(t => html`<tr><td><b>${t.label || 'Untitled tag'}</b><br><span class="mono hint">${t.code}</span></td>
@@ -140,7 +140,7 @@ r.get('/tags', (req, res) => {
   const tags = all.filter(t => (!type || (t.product || 'Untyped') === type) && (!view || t.status === view));
   const qs = (o) => { const p = new URLSearchParams(); const m = { type, view, ...o }; for (const k in m) if (m[k]) p.set(k, m[k]); const s = p.toString(); return '/app/tags' + (s ? '?' + s : ''); };
   const setupN = all.filter(t => t.status === 'setup').length;
-  res.send(page(req, 'My tags', html`<div class="top"><div><h1>My tags</h1><p class="sub">Change where each tag goes at any time. No need to reprogram it.</p></div><div class="row"><a class="btn ghost" href="/app/tags/identify">Which tag is this?</a>${S.canActivate(req.user) ? html`<a class="btn" href="/app/claim">Activate a tag</a>` : ''}</div></div>
+  res.send(page(req, 'My tags', html`<div class="top"><div><h1>My tags</h1><p class="sub">Your NFC tags and how each one is doing. What a tag opens is set in Pages.</p></div><div class="row"><a class="btn ghost" href="/app/tags/identify">Which tag is this?</a>${S.canActivate(req.user) ? html`<a class="btn" href="/app/claim">Activate a tag</a>` : ''}</div></div>
     ${accessBanner(req.user)}
     ${setupN ? html`<div class="flash warn">${setupN} tag${setupN === 1 ? ' needs' : 's need'} setting up. <a href="${qs({ view: 'setup' })}">Show ${setupN === 1 ? 'it' : 'them'}</a></div>` : ''}
     ${all.length > 1 ? html`<div class="chips">
@@ -149,10 +149,10 @@ r.get('/tags', (req, res) => {
       <span class="chipsep"></span>
       ${[['', 'Any status'], ['live', 'Live'], ['setup', 'Needs setup'], ['off', 'Switched off']].map(([v, l]) => html`<a class="chip ${view === v ? 'on' : ''}" href="${qs({ view: v })}">${l}</a>`)}
     </div>` : ''}
-    <div class="card">${tags.length ? html`<div class="scroll"><table><thead><tr><th>Tag</th><th>Type</th><th>Goes to</th><th>Status</th><th class="n">Taps, last 30 days</th><th></th></tr></thead><tbody>
+    <div class="card">${tags.length ? html`<div class="scroll"><table><thead><tr><th>Tag</th><th>Type</th><th>Opens</th><th>Status</th><th class="n">Taps, last 30 days</th><th></th></tr></thead><tbody>
     ${tags.map(t => html`<tr><td><b>${t.label || 'Untitled tag'}</b><br><span class="mono hint">${t.code}</span></td>
       <td>${t.product ? html`<span class="badge b-mute">${t.product}</span>` : html`<span class="hint">–</span>`}</td>
-      <td>${t.mode === 'page' ? (t.page_name ? html`Page: ${t.page_name}` : html`<span class="hint">Choose a page</span>`) : (t.target_url || html`<span class="hint">Not set</span>`)}</td>
+      <td>${t.mode === 'page' ? (t.page_name || html`<span class="hint">Not set up yet</span>`) : (t.target_url || html`<span class="hint">Not set up yet</span>`)}</td>
       <td><span class="badge ${TT.STATUS[t.status].cls}">${TT.STATUS[t.status].label}</span></td>
       <td class="n">${num(t.taps30)}</td><td class="n"><a class="btn sm ghost" href="/app/tags/${t.id}">Edit</a></td></tr>`)}
     </tbody></table></div>` : all.length ? html`<div class="empty">No tags match. <a href="/app/tags">Show all</a></div>` : (S.canActivate(req.user) ? html`<div class="empty">You haven't activated any tags yet.<br><br><a class="btn" href="/app/claim">Activate a tag</a></div>` : html`<div class="empty">You don't have any tags yet. We link them to your account before they arrive. Need some? Email <a href="mailto:info@whatstappenin.com">info@whatstappenin.com</a>.</div>`)}</div>`));
@@ -167,23 +167,15 @@ r.get('/tags/identify.json', (req, res) => {
 
 const ownTag = (req) => db.prepare('SELECT * FROM tags WHERE id=? AND user_id=?').get(Number(req.params.id), req.user.id);
 
-function tagForm(req, t, pagesList) {
+function tagForm(req, t) {
   return html`<form method="post">${csrfField(req)}
     <div class="f"><label for="label">Name <span class="hint">just for you, e.g. "Table 4" or "Front desk"</span></label><input id="label" name="label" value="${t.label}" maxlength="80"></div>
-    <fieldset style="border:0;padding:0;margin:0 0 14px"><legend style="font-weight:700;margin-bottom:8px">When tapped, open…</legend>
-      <label class="check"><input type="radio" name="mode" value="url" ${t.mode === 'url' ? 'checked' : ''}><span>A web address (e.g. your Google review link)</span></label>
-      <div class="f" style="margin:8px 0 12px 28px"><input name="target_url" value="${t.target_url}" placeholder="https://…" aria-label="Web address"></div>
-      <label class="check"><input type="radio" name="mode" value="page" ${t.mode === 'page' ? 'checked' : ''}><span>One of my pages</span></label>
-      <div class="f" style="margin:8px 0 0 28px">${pagesList.length ? html`<select name="page_id" aria-label="Page"><option value="">Choose a page…</option>${pagesList.map(p => html`<option value="${p.id}" ${p.id === t.page_id ? 'selected' : ''}>${p.name} (${P.TEMPLATES[p.template].name})</option>`)}</select>`
-        : html`<p class="hint">You don't have any pages yet. <a href="/app/pages/new">Create one</a>.</p>`}</div>
-    </fieldset>
     <label class="check f"><input type="checkbox" name="enabled" value="1" ${t.enabled ? 'checked' : ''}><span>Tag switched on</span></label>
     <button class="btn">Save changes</button></form>`;
 }
 
 r.get('/tags/:id', (req, res) => {
   const t = ownTag(req); if (!t) return res.status(404).send('Not found');
-  const pagesList = db.prepare('SELECT id, name, template FROM pages WHERE user_id=? ORDER BY name').all(req.user.id);
   const pg = t.mode === 'page' && t.page_id ? db.prepare('SELECT * FROM pages WHERE id=? AND user_id=?').get(t.page_id, req.user.id) : null;
   const since = Date.now() - 30 * DAY;
   const st = {
@@ -192,8 +184,8 @@ r.get('/tags/:id', (req, res) => {
     all: db.prepare('SELECT COUNT(*) n FROM taps WHERE tag_id=?').get(t.id).n,
     last: db.prepare('SELECT MAX(ts) t FROM taps WHERE tag_id=?').get(t.id).t,
   };
-  const dest = pg ? html`<b>${pg.name}</b> <span class="hint">(${P.TEMPLATES[pg.template].name})</span>` : t.mode === 'url' && t.target_url ? html`<b>${t.target_url.replace(/^https?:\/\//, '').slice(0, 60)}</b>` : html`<span class="down">Nowhere yet: choose a page below</span>`;
-  const openHref = pg ? `/p/${pg.public_id}` : t.mode === 'url' && t.target_url ? t.target_url : '';
+  const dest = pg ? html`<b>${pg.name}</b> <span class="hint">(${P.typeName(pg)}${P.directUrl(pg) ? ': ' + P.directUrl(pg).replace(/^https?:\/\//, '').slice(0, 50) : ''})</span>` : t.mode === 'url' && t.target_url ? html`<b>${t.target_url.replace(/^https?:\/\//, '').slice(0, 60)}</b>` : html`<span class="down">Nothing yet</span>`;
+  const openHref = pg ? (P.directUrl(pg) || `/p/${pg.public_id}`) : t.mode === 'url' && t.target_url ? t.target_url : '';
   res.send(page(req, t.label || t.code, html`<div class="top"><div><h1>${t.label || 'Untitled tag'}</h1><p class="sub">${t.enabled ? 'Switched on' : html`<span class="down">Switched off</span>`} · <span class="mono">${t.code}</span></p></div><a class="btn ghost" href="/app/tags">All tags</a></div>
     <div class="tagstats">
       <div class="stat"><div class="l">Taps · last 30 days</div><div class="v">${num(st.taps)}</div></div>
@@ -203,9 +195,9 @@ r.get('/tags/:id', (req, res) => {
     </div>
     <div class="card"><div class="row" style="justify-content:space-between"><div><span class="hint">When tapped, this opens</span><br>${dest}</div>
       <div class="row">${openHref ? html`<a class="btn sm ghost" href="${openHref}" target="_blank" rel="noopener">Open it</a>` : ''}${pg ? html`<a class="btn sm" href="/app/pages/${pg.id}">Edit page</a>` : ''}</div></div>
-      ${openHref ? html`<p class="hint" style="margin:10px 0 0">Your own visits while signed in aren't counted as taps.</p>` : ''}</div>
-    <details class="box card" ${!openHref ? 'open' : ''}><summary><b>Change name or where it goes</b></summary><div style="margin-top:14px">${tagForm(req, t, pagesList)}</div></details>
-    ${pg ? '' : D.designCard(req, { tag: t, page: null, base: '', editHref: '', ret: `/app/tags/${t.id}`, createAction: `/app/tags/${t.id}/design-page` })}
+      ${openHref ? html`<p class="hint" style="margin:10px 0 0">To change what it opens, edit the page, or tick this tag on a different page in Pages. Your own visits while signed in aren't counted as taps.</p>`
+        : html`<p class="hint" style="margin:10px 0 12px">Choose what this tag opens in Pages: open a page and tick this tag, or create a new one.</p><div class="row"><a class="btn sm" href="/app/pages/new?tag=${t.id}">Create a page for it</a><a class="btn sm ghost" href="/app/pages">My pages</a></div>`}</div>
+    <details class="box card"><summary><b>Rename or switch off</b></summary><div style="margin-top:14px">${tagForm(req, t)}</div></details>
     <details class="box card"><summary><b>Tag link</b> <span class="hint">for reprogramming the chip</span></summary>
       <p class="hint" style="margin-top:12px">This is the address stored on the chip. It never changes.</p>
       <div class="copy"><input id="tl" readonly value="${tagUrl(t.code)}"><button class="btn sm ghost" type="button" data-copy="tl">Copy</button></div></details>`));
@@ -213,20 +205,9 @@ r.get('/tags/:id', (req, res) => {
 
 r.post('/tags/:id', (req, res) => {
   const t = ownTag(req); if (!t) return res.status(404).send('Not found');
-  const mode = req.body.mode === 'page' ? 'page' : 'url';
-  let target = t.target_url, pageId = t.page_id;
-  if (mode === 'url') {
-    target = A.cleanUrl(req.body.target_url);
-    if (target === null) return back(res, `/app/tags/${t.id}`, "That web address doesn't look right.", 'err');
-  } else {
-    const pg = db.prepare('SELECT id FROM pages WHERE id=? AND user_id=?').get(Number(req.body.page_id), req.user.id);
-    if (!pg) return back(res, `/app/tags/${t.id}`, 'Choose one of your pages.', 'err');
-    pageId = pg.id;
-  }
-  db.prepare('UPDATE tags SET label=?, mode=?, target_url=?, page_id=?, enabled=? WHERE id=?')
-    .run(A.clip(req.body.label, 80), mode, target || '', pageId, req.body.enabled ? 1 : 0, t.id);
-  audit(req.user.id, 'tag_updated', 'tag', t.id, `${mode}: ${mode === 'url' ? target : pageId}`);
-  back(res, `/app/tags/${t.id}`, 'Saved. Taps now go to the new destination.');
+  db.prepare('UPDATE tags SET label=?, enabled=? WHERE id=?').run(A.clip(req.body.label, 80), req.body.enabled ? 1 : 0, t.id);
+  audit(req.user.id, 'tag_updated', 'tag', t.id, `${A.clip(req.body.label, 80)}${req.body.enabled ? '' : ' (off)'}`);
+  back(res, `/app/tags/${t.id}`, 'Saved.');
 });
 
 r.post('/tags/:id/design-page', (req, res) => D.handleCreate(req, res, {
@@ -269,15 +250,15 @@ const ownPage = req => db.prepare('SELECT * FROM pages WHERE id=? AND user_id=?'
 
 r.get('/pages', (req, res) => {
   const list = db.prepare('SELECT p.*, (SELECT COUNT(*) FROM tags t WHERE t.page_id=p.id) tags FROM pages p WHERE user_id=? ORDER BY updated_at DESC').all(req.user.id);
-  res.send(page(req, 'Pages', html`<div class="top"><div><h1>Pages</h1><p class="sub">Pages we host for you: review pages, business cards, guest guides and link pages.</p></div><a class="btn" href="/app/pages/new">New page</a></div>
+  res.send(page(req, 'Pages', html`<div class="top"><div><h1>Pages</h1><p class="sub">What your tags open: review pages, business cards, guest guides, links. Tick tags on a page to use it.</p></div><a class="btn" href="/app/pages/new">New page</a></div>
   <div class="card">${list.length ? html`<div class="scroll"><table><thead><tr><th>Page</th><th>Type</th><th class="n">Tags using it</th><th>Updated</th><th></th></tr></thead><tbody>
-  ${list.map(p => html`<tr><td><b>${p.name}</b></td><td>${P.TEMPLATES[p.template].name}</td><td class="n">${p.tags}</td><td>${fmtDate(p.updated_at)}</td>
+  ${list.map(p => html`<tr><td><b>${p.name}</b></td><td>${P.typeName(p)}</td><td class="n">${p.tags}</td><td>${fmtDate(p.updated_at)}</td>
     <td class="n"><a class="btn sm ghost" href="/p/${p.public_id}" target="_blank" rel="noopener">View</a> <a class="btn sm" href="/app/pages/${p.id}">Edit</a></td></tr>`)}</tbody></table></div>`
-    : html`<div class="empty">No pages yet. Pages are optional: a tag can also go straight to any web address.</div>`}</div>`));
+    : html`<div class="empty">No pages yet. Create a page, then tick which tags open it.</div>`}</div>`));
 });
 
 r.get('/pages/new', (req, res) => res.send(page(req, 'New page', html`<div class="top"><h1>Create a page</h1></div>
-  <form method="post" action="/app/pages/new">${csrfField(req)}<div class="grid g2">
+  <form method="post" action="/app/pages/new">${csrfField(req)}${Number(req.query.tag) ? html`<input type="hidden" name="tag" value="${Number(req.query.tag)}">` : ''}<div class="grid g2">
   ${Object.entries(P.TEMPLATES).map(([k, t], i) => html`<label class="card check" style="cursor:pointer;margin:0"><input type="radio" name="template" value="${k}" ${i ? '' : 'checked'}><span><b>${t.name}</b><br><span class="hint">${t.desc}</span></span></label>`)}
   </div><div class="card" style="margin-top:18px;max-width:560px"><div class="f"><label for="n">Page name <span class="hint">just for you</span></label><input id="n" name="name" required maxlength="80" placeholder="e.g. Restaurant reviews"></div><button class="btn">Continue</button></div></form>`)));
 
@@ -286,21 +267,23 @@ r.post('/pages/new', (req, res) => {
   const name = A.clip(req.body.name, 80);
   if (!template || !name) return back(res, '/app/pages/new', 'Choose a type and give the page a name.', 'err');
   if (db.prepare('SELECT COUNT(*) n FROM pages WHERE user_id=?').get(req.user.id).n >= 100) return back(res, '/app/pages', 'Page limit reached.', 'err');
-  const seed = template === 'reviews' ? { business: req.user.business_name } : template === 'card' ? { name: req.user.name, company: req.user.business_name, email: req.user.email } : template === 'guide' ? {} : { title: req.user.business_name };
+  const seed = template === 'reviews' ? { business: req.user.business_name } : template === 'card' ? { name: req.user.name, company: req.user.business_name, email: req.user.email } : template === 'guide' ? {} : template === 'direct' ? { direct: true, links: [] } : { title: req.user.business_name };
   const info = db.prepare('INSERT INTO pages (public_id, user_id, template, name, data, created_at, updated_at) VALUES (?,?,?,?,?,?,?)')
-    .run(A.randomCode(10).toLowerCase(), req.user.id, template, name, JSON.stringify(seed), Date.now(), Date.now());
+    .run(A.randomCode(10).toLowerCase(), req.user.id, P.dbTemplate(template), name, JSON.stringify(seed), Date.now(), Date.now());
+  const forTag = Number(req.body.tag) ? db.prepare('SELECT id FROM tags WHERE id=? AND user_id=?').get(Number(req.body.tag), req.user.id) : null;
+  if (forTag) db.prepare("UPDATE tags SET mode='page', page_id=?, target_url='' WHERE id=?").run(info.lastInsertRowid, forTag.id);
   audit(req.user.id, 'page_created', 'page', info.lastInsertRowid, template);
   res.redirect(`/app/pages/${info.lastInsertRowid}`);
 });
 
 function pageEditor(req, p, data, errors = []) {
-  return page(req, p.name, html`<div class="top"><div><h1>${p.name}</h1><p class="sub">${P.TEMPLATES[p.template].name}</p></div>
+  return page(req, p.name, html`<div class="top"><div><h1>${p.name}</h1><p class="sub">${P.typeName(p)}</p></div>
     <div class="row"><a class="btn ghost" href="/p/${p.public_id}" target="_blank" rel="noopener">Preview</a><a class="btn ghost" href="/app/pages">All pages</a></div></div>
     ${errors.length ? html`<div class="flash err">${errors.map(e => html`${e}<br>`)}</div>` : ''}
     <div class="grid gmain">
     <div class="card"><form method="post" action="/app/pages/${p.id}">${csrfField(req)}
       <div class="f"><label for="pn">Page name</label><input id="pn" name="page_name" value="${p.name}" maxlength="80"></div>
-      ${P.editorFields(p.template, data, { logo: p.logo })}
+      ${P.editorFields(P.kind(p), data, { logo: p.logo })}
       ${(() => { const tags = db.prepare('SELECT * FROM tags WHERE user_id=? ORDER BY id').all(req.user.id);
         return tags.length ? html`<input type="hidden" name="tags_present" value="1"><div class="f full" style="margin-top:6px"><span class="lbl" style="font-weight:700;font-size:14px;display:block;margin-bottom:6px">Tags that open this page</span>
           ${tags.map(t => html`<label class="check"><input type="checkbox" name="tag" value="${t.id}" ${t.mode === 'page' && t.page_id === p.id ? 'checked' : ''}><span><b>${t.label || 'Untitled tag'}</b> <span class="mono hint">${t.code}</span></span></label>`)}</div>` : ''; })()}
@@ -320,7 +303,7 @@ r.get('/pages/:id', (req, res) => {
 });
 r.post('/pages/:id', (req, res) => {
   const p = ownPage(req); if (!p) return res.status(404).send('Not found');
-  const { data, errors } = P.parseForm(p.template, req.body);
+  const { data, errors } = P.parseForm(P.kind(p), req.body);
   const name = A.clip(req.body.page_name, 80) || p.name;
   if (errors.length) return res.status(400).send(pageEditor(req, { ...p, name }, data, errors));
   db.prepare('UPDATE pages SET name=?, data=?, updated_at=? WHERE id=?').run(name, JSON.stringify(data), Date.now(), p.id);
