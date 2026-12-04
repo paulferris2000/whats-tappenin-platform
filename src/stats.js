@@ -79,13 +79,14 @@ function whereWent({ userId = null, tagId = null, from, to }) {
     if (target === 'tripadvisor') return ['tripadvisor', 'Reviews', 'Tripadvisor'];
     if (target === 'other') { const l = all ? 'Other review sites' : (data(p).other_label || 'Other review site'); return ['other:' + l, 'Reviews', l]; }
     const sm = /^social-(\w+)$/.exec(target); if (sm && ICONS[sm[1]]) return ['social:' + sm[1], 'Socials', ICONS[sm[1]].name, { icon: sm[1] }];
+    if (target === 'extra') { const l = all ? 'Extra buttons' : (data(p).other_label || 'Extra button'); return ['link:' + l, 'Other', l]; }
     if (target === 'website') return ['website', 'Other', 'Website'];
     const lm = /^link-(\d+)$/.exec(target); if (lm) { const l = all ? 'Link buttons' : (((data(p).links || [])[+lm[1]] || {}).label || 'Link button'); return ['link:' + l, 'Other', l]; }
     return null;
   };
   for (const p of pages) {
     const d = data(p), k = PG.kind(p);
-    if (k === 'reviews') { if (d.google_url) add('google', 'Reviews', 'Google', 0); if (d.tripadvisor_url) add('tripadvisor', 'Reviews', 'Tripadvisor', 0); if (d.other_url) { const l = d.other_label || 'Other review site'; add('other:' + l, 'Reviews', l, 0); } }
+    if (k === 'reviews') { if (d.google_url) add('google', 'Reviews', 'Google', 0); if (d.tripadvisor_url) add('tripadvisor', 'Reviews', 'Tripadvisor', 0); if (d.other_url) { const l = d.other_label || 'Extra button'; add('link:' + l, 'Other', l, 0); } }
     if (k === 'card' && d.website) add('website', 'Other', 'Website', 0);
     if (k === 'links') (d.links || []).forEach(l => l && l.label && add('link:' + l.label, 'Other', l.label, 0));
     for (const s of PG.SOCIALS) if ((d.socials || {})[s]) add('social:' + s, 'Socials', ICONS[s].name, 0, { icon: s });

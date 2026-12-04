@@ -802,6 +802,22 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(q.text_.includes('Where people went after tapping, all customers'), 'admin overview shows it across all customers');
   }
 
+  console.log('Extra button');
+  {
+    const rp = db.prepare("SELECT * FROM pages WHERE user_id=? AND template='reviews'").get(custId);
+    let q = await cust.post(`/app/pages/${rp.id}`, { page_name: rp.name, business: 'The Corner Café', google_url: 'https://g.page/r/test/review', other_label: 'Gift vouchers' }, `/app/pages/${rp.id}`);
+    ok(q.status === 400 && q.text_.includes('Add a link for the extra button'), 'extra button needs a link');
+    await cust.post(`/app/pages/${rp.id}`, { page_name: rp.name, business: 'The Corner Café', google_url: 'https://g.page/r/test/review', other_label: 'Gift vouchers', other_url: 'https://shop.example.com/vouchers' }, `/app/pages/${rp.id}`);
+    q = await new Client().req(`/p/${rp.public_id}`);
+    ok(q.text_.includes('>Gift vouchers</a>') && !q.text_.includes('Review us on Gift'), 'extra button shows exactly the words typed');
+    const before = db.prepare("SELECT COUNT(*) n FROM clicks WHERE user_id=? AND target IN ('google','tripadvisor','other')").get(custId).n;
+    q = await new Client().req(`/go/${rp.public_id}/extra`);
+    ok(q.status === 302 && q.headers.get('location') === 'https://shop.example.com/vouchers', 'extra button goes to its link');
+    ok(db.prepare("SELECT COUNT(*) n FROM clicks WHERE user_id=? AND target IN ('google','tripadvisor','other')").get(custId).n === before, "extra button clicks don't count as review clicks");
+    const g = require('../src/stats').whereWent({ userId: custId, from: 0, to: Date.now() + 1000 });
+    ok((g.find(x => x.group === 'Other') || { rows: [] }).rows.some(r => r.label === 'Gift vouchers' && r.n >= 1), 'extra button shows under Other in where people went');
+  }
+
   console.log('Delete customer');
   r = await admin.post(`/admin/customers/${custId}/delete`, { confirm: 'sam@cafe.test' }, `/admin/customers/${custId}`);
   ok(!db.prepare('SELECT 1 FROM users WHERE id=?').get(custId) && db.prepare('SELECT user_id FROM tags WHERE id=?').get(tags[0].id).user_id === null, 'deleting a customer removes data and returns tags to stock');

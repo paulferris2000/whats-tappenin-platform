@@ -62,8 +62,10 @@ function parseForm(template, b) {
     d.google_url = url(b.google_url, 'Google review link');
     d.tripadvisor_url = url(b.tripadvisor_url, 'Tripadvisor review link');
     d.other_label = clip(b.other_label, 40);
-    d.other_url = url(b.other_url, 'Other review link');
-    if (!d.google_url && !d.tripadvisor_url && !d.other_url) errors.push('Add at least one review link.');
+    d.other_url = url(b.other_url, 'Extra button link');
+    if (d.other_label && !d.other_url && !errors.length) errors.push('Add a link for the extra button, or clear its text.');
+    if (d.other_url && !d.other_label) errors.push('Add the words for the extra button, e.g. "Gift vouchers".');
+    if (!d.google_url && !d.tripadvisor_url && !d.other_url) errors.push('Add a Google or Tripadvisor review link, or an extra button.');
   } else if (template === 'card') {
     for (const k of ['name', 'title', 'company', 'phone', 'address']) d[k] = clip(b[k], 120);
     d.bio = clip(b.bio, 500);
@@ -126,8 +128,8 @@ function editorFields(template, d = {}, { logo = '' } = {}) {
     ${field('message', 'Message', d.message, { placeholder: 'Thanks for visiting! We\'d love to hear what you thought.' })}
     ${field('google_url', 'Google review link', d.google_url, { full: true, hint: 'From Google Business Profile → "Ask for reviews"', placeholder: 'https://g.page/r/…/review' })}
     ${field('tripadvisor_url', 'Tripadvisor review link', d.tripadvisor_url, { full: true, placeholder: 'https://www.tripadvisor.co.uk/UserReviewEdit-…' })}
-    ${field('other_label', 'Other site name', d.other_label, { hint: 'optional', placeholder: 'e.g. Facebook' })}
-    ${field('other_url', 'Other review link', d.other_url, { hint: 'optional' })}
+    ${field('other_label', 'Extra button text', d.other_label, { hint: 'optional: shown exactly as typed', placeholder: 'e.g. Gift vouchers' })}
+    ${field('other_url', 'Extra button link', d.other_url, { hint: 'optional', placeholder: 'https://…' })}
     ${common}</div>
     <p class="hint">Google and Tripadvisor don't allow offering rewards for reviews or only asking happy customers, so this page invites everyone equally.</p>`;
   if (template === 'card') {
@@ -236,7 +238,7 @@ function renderPage(page, { tagCode = '' } = {}) {
     const btns = [];
     if (d.google_url) btns.push(html`<a class="b" href="${go('google')}">Review us on Google</a>`);
     if (d.tripadvisor_url) btns.push(html`<a class="b ${btns.length ? 'alt' : ''}" href="${go('tripadvisor')}">Review us on Tripadvisor</a>`);
-    if (d.other_url) btns.push(html`<a class="b alt" href="${go('other')}">Review us on ${d.other_label || 'our other page'}</a>`);
+    if (d.other_url) btns.push(html`<a class="b alt" href="${go('extra')}">${d.other_label || 'Find out more'}</a>`);
     return publicShell(`Review ${d.business || ''}`, d.accent, html`
       <div class="hero">${logo}<h1>${d.business || 'Thanks for visiting'}</h1><p>${d.message || "We'd love to hear about your visit."}</p></div>
       <div class="wrap"><div class="card"><div class="stars">${STAR}${STAR}${STAR}${STAR}${STAR}</div>${btns}</div>${socialRow(d, go)}</div>`, { theme: d.theme });
@@ -277,7 +279,8 @@ function clickTarget(page, target) {
   const d = JSON.parse(page.data || '{}');
   const sm = /^social-(\w+)$/.exec(target);
   if (sm) return SOCIALS.includes(sm[1]) && d.socials ? d.socials[sm[1]] || null : null;
-  if (page.template === 'reviews') return ({ google: d.google_url, tripadvisor: d.tripadvisor_url, other: d.other_url })[target] || null;
+  // 'other' is the old name of the extra button: links already shared keep working.
+  if (page.template === 'reviews') return ({ google: d.google_url, tripadvisor: d.tripadvisor_url, other: d.other_url, extra: d.other_url })[target] || null;
   if (page.template === 'card') {
     if (target === 'website') return d.website || null;
     return null;
