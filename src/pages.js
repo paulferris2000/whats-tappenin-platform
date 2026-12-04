@@ -308,4 +308,4 @@ function noticePage(title, message, { status = '' } = {}) {
     <div class="wrap"><div class="card" style="text-align:center">${status}</div></div>`);
 }
 
-module.exports = { kind, typeName, dbTemplate, directUrl, REAL, hex, THEMES, themeKey, themePicker, logoMatchFields, TEMPLATES, parseForm, editorFields, renderPage, clickTarget, vcard, noticePage, publicShell };
+module.exports = { SOCIALS, kind, typeName, dbTemplate, directUrl, REAL, hex, THEMES, themeKey, themePicker, logoMatchFields, TEMPLATES, parseForm, editorFields, renderPage, clickTarget, vcard, noticePage, publicShell };

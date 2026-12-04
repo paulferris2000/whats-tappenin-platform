@@ -8,7 +8,7 @@ const { html, num, fmtDate, fmtDateTime } = require('../html');
 const { page, csrfField } = require('../layout');
 const { barChart, change, DAY } = require('../charts');
 const stats = require('../stats');
-const { dashboardBody, tagUrl, upload, imageExt } = require('./app');
+const { dashboardBody, wentCard, tagUrl, upload, imageExt } = require('./app');
 const P = require('../pages');
 const D = require('../design');
 const TT = require('../tagtypes');
@@ -61,6 +61,7 @@ r.get('/', (req, res) => {
     <div class="stat"><div class="l">Tags in use</div><div class="v">${num(tagsT.assigned || 0)}</div><div class="d flat">${num((tagsT.n || 0) - (tagsT.assigned || 0))} unassigned in stock</div></div>
   </div>
   <div class="card"><h2>Taps and review clicks across all customers</h2>${barChart(s.tapSeries, { second: s.clickSeries, name: 'Taps', name2: 'Review clicks', detail: stats.breakdown(null, period) })}<p class="hint" style="margin:6px 0 0">Hover over a day (or tap it on a phone) to see where its taps came from.</p></div>
+  ${wentCard(stats.whereWent({ from: period.start, to: period.end }), period.allTime ? 'all time' : period.label.toLowerCase(), { title: 'Where people went after tapping, all customers' })}
   <div class="grid g2">
     <div class="card"><h2>Customer accounts</h2><table><tbody>
       <tr><td>Live</td><td class="n"><b>${groups.live}</b></td></tr>

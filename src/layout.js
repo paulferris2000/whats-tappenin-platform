@@ -157,6 +157,11 @@ details.box summary{cursor:pointer;font-weight:700}
 .auth p.alt{text-align:center;margin-top:16px;color:var(--muted);font-size:14px}
 :focus-visible{outline:3px solid var(--coral);outline-offset:2px}
 .menu-btn{display:none}
+.went-g{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin:12px 0 6px}
+.went-r{display:grid;grid-template-columns:minmax(96px,150px) 1fr 48px;gap:10px;align-items:center;margin:6px 0;font-size:14px}
+.went-r svg{width:14px;height:14px;vertical-align:-2px;margin-right:6px}
+.went-r .bar{background:#EEEDE4;border-radius:6px;height:12px;overflow:hidden}.went-r .bar i{display:block;height:100%;border-radius:6px}
+.went-r b{text-align:right}
 /* chart tooltips */
 .chart rect.hit{cursor:pointer;outline:none}.chart rect.hit:hover,.chart rect.hit:focus,.chart rect.hit.on{fill:rgba(20,20,20,.06)}
 .ctip{position:fixed;z-index:60;max-width:300px;background:#141414;color:#F4F3EA;border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.45;box-shadow:0 8px 24px rgba(0,0,0,.22);pointer-events:none}

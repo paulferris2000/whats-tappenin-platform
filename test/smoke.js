@@ -783,6 +783,25 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(scripts.length && !bad, 'page scripts have no syntax errors');
   }
 
+  console.log('Where people went');
+  {
+    const S2 = require('../src/stats');
+    const rp = db.prepare("SELECT * FROM pages WHERE user_id=? AND template='reviews'").get(custId);
+    const d = JSON.parse(rp.data); d.socials = { instagram: 'https://www.instagram.com/corner', tiktok: '' }; db.prepare('UPDATE pages SET data=? WHERE id=?').run(JSON.stringify(d), rp.id);
+    db.prepare("UPDATE tags SET mode='page', page_id=? WHERE id=?").run(rp.id, tags[0].id);
+    await new Client().req(`/go/${rp.public_id}/social-instagram?t=${tags[0].code}`);
+    const g = S2.whereWent({ userId: custId, from: 0, to: Date.now() + 1000 });
+    const labels = g.flatMap(x => x.rows.map(r => r.label));
+    ok(labels.includes('Google') && labels.includes('Instagram') && !labels.includes('TikTok') && !labels.includes('Facebook'), 'only what the customer actually uses is listed');
+    ok(g.find(x => x.group === 'Socials').rows.find(r => r.label === 'Instagram').n >= 1, 'social clicks are counted');
+    let q = await cust.req('/app?p=all');
+    ok(q.text_.includes('Where people went after tapping') && q.text_.includes('Instagram'), 'dashboard shows where people went');
+    q = await cust.req(`/app/tags/${tags[0].id}`);
+    ok(q.text_.includes('Where people went from this tag'), 'tag screen shows where people went from that tag');
+    q = await admin.req('/admin?p=all');
+    ok(q.text_.includes('Where people went after tapping, all customers'), 'admin overview shows it across all customers');
+  }
+
   console.log('Delete customer');
   r = await admin.post(`/admin/customers/${custId}/delete`, { confirm: 'sam@cafe.test' }, `/admin/customers/${custId}`);
   ok(!db.prepare('SELECT 1 FROM users WHERE id=?').get(custId) && db.prepare('SELECT user_id FROM tags WHERE id=?').get(tags[0].id).user_id === null, 'deleting a customer removes data and returns tags to stock');

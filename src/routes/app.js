@@ -81,7 +81,23 @@ async function dashboardBody(userId, period = Pd.fromQuery({})) {
     ${srcs.length ? srcs.map(x => reviewSummary(x)) : html`<p class="hint">Your Google and Tripadvisor ratings appear here automatically. <a href="/app/reviews">Connect them</a>.</p>`}
     ${s.byPlatform.length ? html`<p class="hint">Review clicks (${pl}): ${s.byPlatform.map(b => `${PLATFORM[b.target] || b.target} ${num(b.n)}`).join(' · ')}</p>` : ''}
   </div>` : ''}
+  ${wentCard(stats.whereWent({ userId, from: period.start, to: period.end }), period.allTime ? 'all time' : period.label.toLowerCase())}
   ${tagList(tags, period, userId)}`;
+}
+
+// "Where people went after tapping" card (dashboard, tag screen, admin overview).
+function wentCard(groups, sub, { title = 'Where people went after tapping' } = {}) {
+  const ICONS = require('../socialicons');
+  if (!groups.length) return '';
+  const total = groups.reduce((a, g) => a + g.rows.reduce((s, r) => s + r.n, 0), 0);
+  const max = Math.max(1, ...groups.flatMap(g => g.rows.map(r => r.n)));
+  const colour = (g, r) => g === 'Reviews' ? '#F2D93B' : r.icon ? (ICONS[r.icon].hex === '#000000' ? '#141414' : ICONS[r.icon].hex) : '#9A9A90';
+  return html`<div class="card"><div class="row" style="justify-content:space-between;align-items:baseline;margin-bottom:4px"><h2>${title}</h2><span class="hint">${sub}</span></div>
+    <p class="hint" style="margin:0 0 4px">${num(total)} click${total === 1 ? '' : 's'} on the buttons on ${title.includes('this tag') ? 'its page' : 'your pages'}.</p>
+    ${groups.map(g => html`<div class="went-g">${g.group} · ${num(g.rows.reduce((s, r) => s + r.n, 0))}</div>
+      ${g.rows.map(r => html`<div class="went-r"><span>${r.icon ? html`<svg viewBox="0 0 24 24" fill="${colour(g.group, r)}" aria-hidden="true"><path d="${ICONS[r.icon].path}"/></svg>` : ''}${r.label}</span><span class="bar"><i style="width:${r.n ? Math.max(3, r.n / max * 100) : 0}%;background:${colour(g.group, r)}"></i></span><b>${num(r.n)}</b></div>`)}`)}
+    ${(() => { const so = groups.some(g => g.group === 'Socials'), ot = groups.some(g => g.group === 'Other');
+      return so || ot ? html`<p class="hint" style="margin:10px 0 0">${so && ot ? 'Social and other clicks' : so ? 'Social clicks' : 'These clicks'} show visits${so ? ', not follows' : ''}. They don't count towards review numbers.</p>` : ''; })()}</div>`;
 }
 
 // Friendly first view for a new account: nothing tapped yet.
@@ -197,6 +213,7 @@ r.get('/tags/:id', (req, res) => {
       <div class="row">${openHref ? html`<a class="btn sm ghost" href="${openHref}" target="_blank" rel="noopener">Open it</a>` : ''}${pg ? html`<a class="btn sm" href="/app/pages/${pg.id}">Edit page</a>` : ''}</div></div>
       ${openHref ? html`<p class="hint" style="margin:10px 0 0">To change what it opens, edit the page, or tick this tag on a different page in Pages. Your own visits while signed in aren't counted as taps.</p>`
         : html`<p class="hint" style="margin:10px 0 12px">Choose what this tag opens in Pages: open a page and tick this tag, or create a new one.</p><div class="row"><a class="btn sm" href="/app/pages/new?tag=${t.id}">Create a page for it</a><a class="btn sm ghost" href="/app/pages">My pages</a></div>`}</div>
+    ${wentCard(stats.whereWent({ userId: req.user.id, tagId: t.id, from: since, to: Date.now() + 60e3 }), 'last 30 days', { title: 'Where people went from this tag' })}
     <details class="box card"><summary><b>Rename or switch off</b></summary><div style="margin-top:14px">${tagForm(req, t)}</div></details>
     <details class="box card"><summary><b>Tag link</b> <span class="hint">for reprogramming the chip</span></summary>
       <p class="hint" style="margin-top:12px">This is the address stored on the chip. It never changes.</p>
@@ -561,4 +578,4 @@ r.post('/account/password', (req, res) => {
   back(res, '/app/account', 'Password updated.');
 });
 
-module.exports = { router: r, dashboardBody, reviewSummary, accessBanner, tagUrl, upload, imageExt };
+module.exports = { router: r, wentCard, dashboardBody, reviewSummary, accessBanner, tagUrl, upload, imageExt };
