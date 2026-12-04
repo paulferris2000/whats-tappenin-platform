@@ -75,7 +75,7 @@ async function dashboardBody(userId, period = Pd.fromQuery({})) {
   </div>
   <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h2>${period.bucket === 'month' ? 'Monthly' : 'Daily'} activity</h2>
     <span class="row hint"><span style="display:inline-block;width:12px;height:12px;background:#F2D93B;border-radius:3px"></span>Taps <span style="display:inline-block;width:12px;height:12px;background:#141414;border-radius:3px;margin-left:8px"></span>Review clicks</span></div>
-    ${barChart(s.tapSeries, { second: s.clickSeries, name: 'Taps', name2: 'Review clicks' })}
+    ${barChart(s.tapSeries, { second: s.clickSeries, name: 'Taps', name2: 'Review clicks', detail: stats.breakdown(userId, period) })}
   </div>
   ${reviewsOn ? html`<div class="card"><h2>Reviews</h2>
     ${srcs.length ? srcs.map(x => reviewSummary(x)) : html`<p class="hint">Your Google and Tripadvisor ratings appear here automatically. <a href="/app/reviews">Connect them</a>.</p>`}

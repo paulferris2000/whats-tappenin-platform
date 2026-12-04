@@ -60,7 +60,7 @@ r.get('/', (req, res) => {
     <div class="stat"><div class="l">Review clicks · ${period.label}</div><div class="v">${num(s.reviewClicks)}</div><div class="d ${rc.cls}">${rc.text}</div></div>
     <div class="stat"><div class="l">Tags in use</div><div class="v">${num(tagsT.assigned || 0)}</div><div class="d flat">${num((tagsT.n || 0) - (tagsT.assigned || 0))} unassigned in stock</div></div>
   </div>
-  <div class="card"><h2>Taps and review clicks across all customers</h2>${barChart(s.tapSeries, { second: s.clickSeries, name: 'Taps', name2: 'Review clicks' })}</div>
+  <div class="card"><h2>Taps and review clicks across all customers</h2>${barChart(s.tapSeries, { second: s.clickSeries, name: 'Taps', name2: 'Review clicks', detail: stats.breakdown(null, period) })}<p class="hint" style="margin:6px 0 0">Hover over a day (or tap it on a phone) to see where its taps came from.</p></div>
   <div class="grid g2">
     <div class="card"><h2>Customer accounts</h2><table><tbody>
       <tr><td>Live</td><td class="n"><b>${groups.live}</b></td></tr>

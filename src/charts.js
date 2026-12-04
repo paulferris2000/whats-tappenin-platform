@@ -28,7 +28,7 @@ function niceMax(v) {
 }
 const DESK = { W: 720, H: 220, pl: 36, pr: 8, pt: 12, pb: 26, fs: 11, labels: 6 };
 const PHONE = { W: 340, H: 240, pl: 30, pr: 4, pt: 12, pb: 26, fs: 12, labels: 4 };
-function barSvg(series, { second, name, name2 }, D, cls) {
+function barSvg(series, { second, name, name2, detail }, D, cls) {
   const { W, H, pl, pr, pt, pb, fs, labels } = D;
   const max = Math.max(1, ...series.map(s => s.n), ...(second || []).map(s => s.n));
   const nice = niceMax(max);
@@ -42,11 +42,14 @@ function barSvg(series, { second, name, name2 }, D, cls) {
     ${ticks.map(t => html`<line x1="${pl}" x2="${W - pr}" y1="${y(t)}" y2="${y(t)}" stroke="#E4E2D3"/><text x="${pl - 5}" y="${y(t) + 4}" text-anchor="end" font-size="${fs}" fill="#77776c">${short(t)}</text>`)}
     ${series.map((s, i) => html`<rect x="${pl + i * bw + bw * 0.12}" y="${y(s.n)}" width="${bw * 0.76}" height="${Math.max(0, H - pb - y(s.n))}" rx="${Math.min(3, bw * 0.2)}" fill="#F2D93B"><title>${label(s.d)}: ${num(s.n)} ${name.toLowerCase()}</title></rect>`)}
     ${second ? second.map((s, i) => html`<rect x="${pl + i * bw + bw * 0.28}" y="${y(s.n)}" width="${bw * 0.44}" height="${Math.max(0, H - pb - y(s.n))}" rx="${Math.min(2, bw * 0.15)}" fill="#141414"><title>${label(s.d)}: ${num(s.n)} ${name2.toLowerCase()}</title></rect>`) : ''}
+    ${detail ? series.map((s, i) => { const c = second && second[i] ? second[i].n : 0;
+      const tip = [label(s.d), `${num(s.n)} ${name.toLowerCase()}${second ? ` · ${num(c)} ${name2.toLowerCase()}` : ''}`].concat(s.n || c ? detail[s.d] || [] : []).join('\n');
+      return html`<rect class="hit" x="${pl + i * bw}" y="${pt}" width="${bw}" height="${H - pt - pb}" fill="transparent" data-tip="${tip}" tabindex="0" aria-label="${tip.replace(/\n/g, '. ')}"/>`; }) : ''}
     ${series.map((s, i) => i % every === 0 ? html`<text x="${pl + i * bw + bw / 2}" y="${H - 8}" text-anchor="middle" font-size="${fs}" fill="#77776c">${label(s.d)}</text>` : '')}
   </svg>`;
 }
-function barChart(series, { second = null, name = 'Taps', name2 = '' } = {}) {
-  const o = { second, name, name2 };
+function barChart(series, { second = null, name = 'Taps', name2 = '', detail = null } = {}) {
+  const o = { second, name, name2, detail };
   return html`${barSvg(series, o, DESK, 'chart-lg')}${barSvg(series, o, PHONE, 'chart-sm')}`;
 }
 

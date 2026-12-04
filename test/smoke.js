@@ -771,6 +771,18 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(np && np.template === 'links' && JSON.parse(np.data).direct === true, 'customers can create a "Straight to a link" page');
   }
 
+  console.log('Chart breakdown');
+  {
+    for (let i = 0; i < 3; i++) await new Client().req(`/t/${tags[0].code}`);
+    let q = await admin.req('/admin');
+    ok(/data-tip="[^"]*Top customers: [^"]*The Corner Café/.test(q.text_) && q.text_.includes('Phones: iPhone'), 'admin chart bars explain which customers the taps came from');
+    q = await cust.req('/app');
+    ok(/data-tip="[^"]*Top tags: /.test(q.text_) && !q.text_.includes('Top customers'), "a customer's chart shows their own tags, never other customers");
+    const scripts = [...q.text_.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+    let bad = 0; for (const js of scripts) { try { new Function(js); } catch { bad++; } }
+    ok(scripts.length && !bad, 'page scripts have no syntax errors');
+  }
+
   console.log('Delete customer');
   r = await admin.post(`/admin/customers/${custId}/delete`, { confirm: 'sam@cafe.test' }, `/admin/customers/${custId}`);
   ok(!db.prepare('SELECT 1 FROM users WHERE id=?').get(custId) && db.prepare('SELECT user_id FROM tags WHERE id=?').get(tags[0].id).user_id === null, 'deleting a customer removes data and returns tags to stock');
