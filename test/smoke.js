@@ -544,7 +544,7 @@ globalThis.fetch = async (url, opts = {}) => {
     const rep = R.build(u, lm);
     ok(rep.data.taps >= 5 && rep.subject.includes(lm.label) && rep.html.includes('See your dashboard') && rep.text.includes('Turn them off'), 'report counts last month and has an opt-out');
     ok(!rep.html.includes('<script'), 'report email has no scripts');
-    ok(rep.html.includes('/static/wordmark.png') && rep.html.includes('linear-gradient(#F7F472,#F7F472);font-size:0') && rep.text.includes('Thanks,'), 'report email ends with the team signature');
+    ok(rep.html.includes('/static/email-sig-logo.png') && rep.html.includes('/static/email-header.png') && rep.text.includes('Thanks,'), 'report email ends with the team signature');
     let x = await cust.req('/app/report');
     ok(x.status === 200 && x.text_.includes(lm.label), 'customer can preview their report');
     await cust.post('/app/account/report', {}, '/app/account');
