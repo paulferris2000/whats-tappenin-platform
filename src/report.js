@@ -3,6 +3,7 @@ const { db, audit } = require('./db');
 const cfg = require('./config');
 const A = require('./auth');
 const mail = require('./mail');
+const sig = require('./signature');
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const n = x => Number(x || 0).toLocaleString('en-GB');
@@ -73,7 +74,8 @@ function build(user, period = lastMonth(), override = null) {
     'Week by week:', ...d.weeks.map(w => `  ${w.label}: ${n(w.taps)} taps, ${n(w.clicks)} review clicks`), '',
     d.best.length ? `Busiest spot: ${spot(d.best[0])} (${n(d.best[0].c)} taps)` : null,
     d.quiet.length ? `No taps this month: ${d.quiet.map(spot).join(', ')}. Worth moving these somewhere more visible?` : null,
-    '', `See your full dashboard: ${cfg.BASE_URL}/app`,
+    '', `See your full dashboard: ${cfg.BASE_URL}/app`, '',
+    'Thanks,', sig.text(), '',
     `Don't want these emails? Turn them off in your account: ${cfg.BASE_URL}/app/account`,
   ].filter(x => x !== null);
   const stat = (label, value, sub) => `<td style="padding:14px 16px;background:#ffffff;border:1px solid #E4E2D3;border-radius:14px;vertical-align:top;width:50%"><div style="font-size:13px;color:#5d5d55;font-weight:600">${esc(label)}</div><div style="font-size:${/^[-+\d.,%–\s]+$/.test(String(value)) ? 30 : 20}px;font-weight:800;margin-top:4px;color:#141414">${esc(value)}</div>${sub ? `<div style="font-size:13px;color:#5d5d55;margin-top:2px">${esc(sub)}</div>` : ''}</td>`;
@@ -102,6 +104,7 @@ ${weekly}
 ${d.best.length > 1 || d.google.length ? `<tr><td style="padding:8px 8px 0"><div style="background:#fff;border:1px solid #E4E2D3;border-radius:14px;padding:14px 16px"><div style="font-weight:800;margin-bottom:6px">Top spots</div>${d.best.map((t, i) => `<div style="font-size:14px;padding:4px 0">${i + 1}. ${esc(spot(t))} <span style="color:#5d5d55">– ${n(t.c)} taps</span></div>`).join('') || '<div style="font-size:14px;color:#5d5d55">No taps yet.</div>'}</div></td></tr>` : ''}
 ${d.quiet.length ? `<tr><td style="padding:8px 8px 0"><div style="background:#FFF1D6;border-radius:14px;padding:14px 16px;font-size:14px"><b>Tip:</b> ${esc(d.quiet.map(spot).join(', '))} had no taps this month. Try moving ${d.quiet.length === 1 ? 'it' : 'them'} somewhere customers pause, like the till or the table.</div></td></tr>` : ''}
 <tr><td align="center" style="padding:22px 8px 8px"><a href="${esc(cfg.BASE_URL)}/app" style="display:inline-block;${solid('#141414')};color:#ffffff;text-decoration:none;font-weight:700;padding:14px 26px;border-radius:999px;border-bottom:3px solid #F7F472">${white('See your dashboard')}</a></td></tr>
+<tr><td style="padding:14px 8px 0"><div style="background:#ffffff;border:1px solid #E4E2D3;border-radius:14px;padding:16px 18px"><div style="font-size:14px;color:#55554C;margin:0 0 12px">Thanks,</div>${sig.html()}</div></td></tr>
 <tr><td style="padding:16px 8px;font-size:12px;color:#5d5d55;text-align:center">You get this because you have a What's Tappenin'? account. <a href="${esc(cfg.BASE_URL)}/app/account" style="color:#5d5d55">Turn off monthly reports</a>.<br>What's Tappenin'?, Belfast, UK · ${esc(cfg.SUPPORT_EMAIL)}</td></tr>
 </table></td></tr></table></body></html>`;
   return { subject, text: lines.join('\n'), html, data: d };

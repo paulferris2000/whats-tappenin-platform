@@ -41,4 +41,10 @@ module.exports = {
   // Your marketing website. Defaults to BASE_URL without "app." (https://app.example.com -> https://example.com).
   HOMEPAGE_URL: (env.HOMEPAGE_URL || (/^https?:\/\/app\./.test(BASE_URL) ? BASE_URL.replace('://app.', '://') : '')).replace(/\/$/, ''),
   BRAND: "What's Tappenin'?",
+  // Signature at the bottom of customer emails (monthly report). Matches the team email signature.
+  SIGNATURE_NAME: env.SIGNATURE_NAME ?? 'Paul Ferris',
+  SIGNATURE_ROLE: env.SIGNATURE_ROLE ?? 'Founder',
+  SIGNATURE_PHONE: env.SIGNATURE_PHONE || '',
+  SIGNATURE_EMAIL: env.SIGNATURE_EMAIL || env.SUPPORT_EMAIL || 'info@whatstappenin.com',
+  SIGNATURE_INSTAGRAM: env.SIGNATURE_INSTAGRAM ?? 'whats.tappenin',
 };
