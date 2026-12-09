@@ -357,6 +357,16 @@ globalThis.fetch = async (url, opts = {}) => {
   r = await cust.post('/app/pages/new', { template: 'guide', name: 'Guest guide', tag: String(tags[2].id) }, `/app/pages/new?tag=${tags[2].id}`);
   const t2 = db.prepare('SELECT * FROM tags WHERE id=?').get(tags[2].id), p2 = db.prepare('SELECT * FROM pages WHERE id=?').get(t2.page_id);
   ok(t2.mode === 'page' && p2 && p2.template === 'guide', 'creating a page from a tag points that tag at it');
+  {
+    const PGm = require('../src/pages');
+    const g = PGm.parseForm('guide', { property: 'Sea View', google_url: 'https://g.page/r/xyz/review', tripadvisor_url: 'https://www.tripadvisor.co.uk/x' });
+    ok(!g.errors.length && g.data.google_url === 'https://g.page/r/xyz/review', 'guest guide accepts Google and Tripadvisor review links');
+    const gp = { ...p2, data: JSON.stringify(g.data) };
+    const out = PGm.renderPage(gp, { tagCode: 'ABC' });
+    ok(out.includes('Enjoyed your stay?') && out.includes(`/go/${p2.public_id}/google?t=ABC`) && out.includes('Review us on Tripadvisor'), 'guest guide shows review buttons that are tracked');
+    ok(PGm.clickTarget(gp, 'google') === 'https://g.page/r/xyz/review' && PGm.clickTarget(gp, 'tripadvisor') === 'https://www.tripadvisor.co.uk/x', 'guest guide review clicks go to the right site');
+    ok(!PGm.renderPage({ ...p2, data: JSON.stringify({ property: 'Sea View' }) }).includes('Enjoyed your stay?'), 'guest guide hides the review card when no links are set');
+  }
   r = await cust.req(`/app/tags/${tags[2].id}`);
   ok(r.text_.includes(`href="/app/pages/${t2.page_id}"`) && r.text_.includes('Edit page'), 'after creating, the tag links to its page for theme and logo');
   r = await admin.req(`/admin/tags/${tags[1].id}`);

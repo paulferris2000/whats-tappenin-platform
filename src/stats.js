@@ -87,6 +87,7 @@ function whereWent({ userId = null, tagId = null, from, to }) {
   for (const p of pages) {
     const d = data(p), k = PG.kind(p);
     if (k === 'reviews') { if (d.google_url) add('google', 'Reviews', 'Google', 0); if (d.tripadvisor_url) add('tripadvisor', 'Reviews', 'Tripadvisor', 0); if (d.other_url) { const l = d.other_label || 'Extra button'; add('link:' + l, 'Other', l, 0); } }
+    if (k === 'guide') { if (d.google_url) add('google', 'Reviews', 'Google', 0); if (d.tripadvisor_url) add('tripadvisor', 'Reviews', 'Tripadvisor', 0); }
     if (k === 'card' && d.website) add('website', 'Other', 'Website', 0);
     if (k === 'links') (d.links || []).forEach(l => l && l.label && add('link:' + l.label, 'Other', l.label, 0));
     for (const s of PG.SOCIALS) if ((d.socials || {})[s]) add('social:' + s, 'Socials', ICONS[s].name, 0, { icon: s });

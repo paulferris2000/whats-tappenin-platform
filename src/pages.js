@@ -79,6 +79,8 @@ function parseForm(template, b) {
     d.contact_email = clip(b.contact_email, 200);
     if (d.contact_email && !validEmail(d.contact_email)) errors.push("That contact email doesn't look right.");
     d.sections = asList(b.sections).map(s => ({ title: clip(s && s.title, 80), body: clip(s && s.body, 2000) })).filter(s => s.title || s.body).slice(0, 12);
+    d.google_url = url(b.google_url, 'Google review link');
+    d.tripadvisor_url = url(b.tripadvisor_url, 'Tripadvisor review link');
     if (!d.property) errors.push('Add the property name.');
   } else if (template === 'links') {
     d.title = clip(b.title, 80);
@@ -148,7 +150,11 @@ function editorFields(template, d = {}, { logo = '' } = {}) {
     ${field('welcome', 'Welcome message', d.welcome, { full: true, area: true })}
     ${field('wifi_name', 'Wi-Fi network', d.wifi_name)}${field('wifi_password', 'Wi-Fi password', d.wifi_password)}
     ${field('checkin', 'Check-in', d.checkin, { placeholder: 'From 3pm' })}${field('checkout', 'Check-out', d.checkout, { placeholder: 'By 11am' })}
-    ${field('contact_email', 'Host email', d.contact_email, { type: 'email', hint: 'optional' })}${common}
+    ${field('contact_email', 'Host email', d.contact_email, { type: 'email', hint: 'optional' })}
+    <details class="box f full" ${d.google_url || d.tripadvisor_url ? 'open' : ''}><summary><b>Review buttons</b> <span class="hint">${d.google_url || d.tripadvisor_url ? 'added' : 'optional'}: ask guests for a review at the end of the guide</span></summary>
+    <div class="fgrid" style="margin-top:10px">${field('google_url', 'Google review link', d.google_url, { full: true, hint: 'From Google Business Profile → "Ask for reviews"', placeholder: 'https://g.page/r/…/review' })}
+    ${field('tripadvisor_url', 'Tripadvisor review link', d.tripadvisor_url, { full: true, placeholder: 'https://www.tripadvisor.co.uk/UserReviewEdit-…' })}</div>
+    <p class="hint">Clicks count as review clicks on your dashboard. Google and Tripadvisor don't allow rewards for reviews, so every guest is invited equally.</p></details>${common}
     </div><h3 style="margin:8px 0 10px">Sections <span class="hint">e.g. House rules, Heating, Bins, Local tips. Leave blank to remove.</span></h3>
     ${secs.map((s, i) => html`<details class="box" ${s.title || s.body ? '' : ''} open><summary>${s.title || `New section`}</summary><div style="margin-top:10px">
       ${field(`sections[${i}][title]`, 'Title', s.title)}${field(`sections[${i}][body]`, 'Text', s.body, { area: true })}</div></details>`)}`;
@@ -266,6 +272,9 @@ function renderPage(page, { tagCode = '' } = {}) {
       ${d.contact_phone || d.contact_email ? html`<div class="card"><h2>Need anything?</h2>
         ${d.contact_phone ? html`<a class="b" href="tel:${d.contact_phone.replace(/[^\d+]/g, '')}">Call your host</a>` : ''}
         ${d.contact_email ? html`<a class="b alt" href="mailto:${d.contact_email}">Email your host</a>` : ''}</div>` : ''}
+      ${d.google_url || d.tripadvisor_url ? html`<div class="card"><h2>Enjoyed your stay?</h2><p style="margin:0 0 12px;color:var(--muted)">We'd love to hear what you thought.</p>
+        ${d.google_url ? html`<a class="b" href="${go('google')}">Review us on Google</a>` : ''}
+        ${d.tripadvisor_url ? html`<a class="b ${d.google_url ? 'alt' : ''}" href="${go('tripadvisor')}">Review us on Tripadvisor</a>` : ''}</div>` : ''}
       ${socialRow(d, go)}</div>`, { theme: d.theme });
   }
   // links
@@ -285,6 +294,7 @@ function clickTarget(page, target) {
     if (target === 'website') return d.website || null;
     return null;
   }
+  if (page.template === 'guide') return ({ google: d.google_url, tripadvisor: d.tripadvisor_url })[target] || null;
   if (page.template === 'links') { const m = /^link-(\d+)$/.exec(target); return m && d.links && d.links[+m[1]] ? d.links[+m[1]].url : null; }
   return null;
 }
