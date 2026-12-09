@@ -366,6 +366,14 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(out.includes('Enjoyed your stay?') && out.includes(`/go/${p2.public_id}/google?t=ABC`) && out.includes('Review us on Tripadvisor'), 'guest guide shows review buttons that are tracked');
     ok(PGm.clickTarget(gp, 'google') === 'https://g.page/r/xyz/review' && PGm.clickTarget(gp, 'tripadvisor') === 'https://www.tripadvisor.co.uk/x', 'guest guide review clicks go to the right site');
     ok(!PGm.renderPage({ ...p2, data: JSON.stringify({ property: 'Sea View' }) }).includes('Enjoyed your stay?'), 'guest guide hides the review card when no links are set');
+    const lk = PGm.parseForm('links', { title: 'Willow & Crumb', links: [{ label: 'Menu', url: 'https://example.com/menu' }], wifi_name: 'Willow-Guest', wifi_password: 'crumbs2026' });
+    const lo = PGm.renderPage({ ...p2, template: 'links', data: JSON.stringify(lk.data) });
+    ok(!lk.errors.length && lo.includes('Willow-Guest') && lo.includes('data-copytext="crumbs2026"'), 'links page can show Wi-Fi with a Copy button');
+    const rv = PGm.parseForm('reviews', { business: 'Café', google_url: 'https://g.page/r/xyz/review', wifi_password: 'latte' });
+    ok(PGm.renderPage({ ...p2, template: 'reviews', data: JSON.stringify(rv.data) }).includes('data-copytext="latte"'), 'review page can show Wi-Fi');
+    ok(!PGm.renderPage({ ...p2, template: 'links', data: JSON.stringify({ title: 'X', links: [] }) }).includes('<h2>Wi-Fi</h2>'), 'Wi-Fi box hidden when blank');
+    ok(PGm.editorFields('links', {}).toString().includes('name="wifi_password"') && PGm.editorFields('reviews', {}).toString().includes('name="wifi_name"'), 'links and review editors have Wi-Fi fields');
+    ok(PGm.renderPage({ ...p2, data: JSON.stringify({ property: 'Sea View', wifi_name: 'SeaNet' }) }).includes('SeaNet'), 'guest guide still shows Wi-Fi');
   }
   r = await cust.req(`/app/tags/${tags[2].id}`);
   ok(r.text_.includes(`href="/app/pages/${t2.page_id}"`) && r.text_.includes('Edit page'), 'after creating, the tag links to its page for theme and logo');

@@ -7,7 +7,7 @@ const TEMPLATES = {
   reviews: { name: 'Review page', desc: 'Sends customers to your Google or Tripadvisor review page.' },
   card: { name: 'Digital business card', desc: 'Contact details with a "Save contact" button.' },
   guide: { name: 'Guest guide', desc: 'Wi-Fi, check-in, house rules and info for Airbnb or hotel guests.' },
-  links: { name: 'Links page', desc: 'A list of buttons linking anywhere you like.' },
+  links: { name: 'Links page', desc: 'A list of buttons linking anywhere you like, plus your Wi-Fi if you want it.' },
   direct: { name: 'Straight to a link', desc: 'The tag opens one web address directly, e.g. a booking page or a PDF menu. Taps are still counted.' },
 };
 // "Straight to a link" is stored as a links page with direct:true (no schema change needed).
@@ -33,6 +33,9 @@ function socialUrl(k, v) {
 
 const hex = v => /^#[0-9a-fA-F]{6}$/.test(v || '') ? v : '#F7F472';
 const asList = v => Array.isArray(v) ? v : v && typeof v === 'object' ? Object.values(v) : [];
+
+// Optional Wi-Fi box on review and links pages (e.g. a café's guest Wi-Fi).
+function parseWifi(d, b) { d.wifi_name = clip(b.wifi_name, 120); d.wifi_password = clip(b.wifi_password, 120); }
 
 // Returns { data, errors[] }
 function parseForm(template, b) {
@@ -66,6 +69,7 @@ function parseForm(template, b) {
     if (d.other_label && !d.other_url && !errors.length) errors.push('Add a link for the extra button, or clear its text.');
     if (d.other_url && !d.other_label) errors.push('Add the words for the extra button, e.g. "Gift vouchers".');
     if (!d.google_url && !d.tripadvisor_url && !d.other_url) errors.push('Add a Google or Tripadvisor review link, or an extra button.');
+    parseWifi(d, b);
   } else if (template === 'card') {
     for (const k of ['name', 'title', 'company', 'phone', 'address']) d[k] = clip(b[k], 120);
     d.bio = clip(b.bio, 500);
@@ -87,6 +91,7 @@ function parseForm(template, b) {
     d.subtitle = clip(b.subtitle, 300);
     d.links = asList(b.links).map(l => ({ label: clip(l && l.label, 60), url: url(l && l.url, `Link "${clip(l && l.label, 30) || 'untitled'}"`) })).filter(l => l.label && l.url).slice(0, 15);
     if (!d.title) errors.push('Add a title.');
+    parseWifi(d, b);
   }
   return { data: d, errors };
 }
@@ -121,6 +126,13 @@ function socialFields(d = {}) {
     <div class="fgrid">${SOCIALS.map(k => field(`socials[${k}]`, SOCIAL_NAMES[k], s[k], { placeholder: k === 'whatsapp' ? '07… or https://wa.me/…' : k === 'linkedin' ? 'https://www.linkedin.com/company/…' : HANDLE_URL[k] ? '@username or link' : 'https://…' }))}</div></details>`;
 }
 
+function wifiFields(d = {}) {
+  const on = d.wifi_name || d.wifi_password;
+  return html`<details class="box f full" ${on ? 'open' : ''}><summary><b>Wi-Fi</b> <span class="hint">${on ? 'added' : 'optional'}: show your guest Wi-Fi with a Copy button</span></summary>
+    <div class="fgrid" style="margin-top:10px">${field('wifi_name', 'Wi-Fi network', d.wifi_name)}${field('wifi_password', 'Wi-Fi password', d.wifi_password)}</div>
+    <p class="hint">Leave both blank to hide it.</p></details>`;
+}
+
 function editorFields(template, d = {}, { logo = '' } = {}) {
   const common = html`${socialFields(d)}${themePicker(d, { logo })}`;
   if (template === 'direct') return html`<div class="fgrid">${field('url', 'Web address the tag opens', ((d.links || [])[0] || {}).url, { full: true, placeholder: 'https://…', hint: 'e.g. a booking page, PDF menu or website' })}</div>
@@ -132,7 +144,7 @@ function editorFields(template, d = {}, { logo = '' } = {}) {
     ${field('tripadvisor_url', 'Tripadvisor review link', d.tripadvisor_url, { full: true, placeholder: 'https://www.tripadvisor.co.uk/UserReviewEdit-…' })}
     ${field('other_label', 'Extra button text', d.other_label, { hint: 'optional: shown exactly as typed', placeholder: 'e.g. Gift vouchers' })}
     ${field('other_url', 'Extra button link', d.other_url, { hint: 'optional', placeholder: 'https://…' })}
-    ${common}</div>
+    ${wifiFields(d)}${common}</div>
     <p class="hint">Google and Tripadvisor don't allow offering rewards for reviews or only asking happy customers, so this page invites everyone equally.</p>`;
   if (template === 'card') {
     return html`<div class="fgrid">
@@ -161,7 +173,7 @@ function editorFields(template, d = {}, { logo = '' } = {}) {
   }
   if (template === 'links') {
     const links = (d.links || []).concat(Array(4).fill({})).slice(0, 15);
-    return html`<div class="fgrid">${field('title', 'Title', d.title)}${field('subtitle', 'Subtitle', d.subtitle, { hint: 'optional' })}${common}</div>
+    return html`<div class="fgrid">${field('title', 'Title', d.title)}${field('subtitle', 'Subtitle', d.subtitle, { hint: 'optional' })}${wifiFields(d)}${common}</div>
     <h3 style="margin:8px 0 10px">Buttons <span class="hint">Leave blank to remove.</span></h3>
     ${links.map((l, i) => html`<div class="fgrid">${field(`links[${i}][label]`, `Button ${i + 1} text`, l.label)}${field(`links[${i}][url]`, 'Link', l.url)}</div>`)}`;
   }
@@ -231,6 +243,13 @@ function socialRow(d, go, { card = true } = {}) {
   return card ? html`<div class="card follow"><h2>Follow us</h2>${row}</div>` : row;
 }
 
+function wifiCard(d) {
+  if (!d.wifi_name && !d.wifi_password) return '';
+  return html`<div class="card"><h2>Wi-Fi</h2>
+    ${d.wifi_name ? html`<div class="row"><span>Network</span><b>${d.wifi_name}</b></div>` : ''}
+    ${d.wifi_password ? html`<div class="wifi" style="margin-top:8px"><code>${d.wifi_password}</code><button class="copyb" data-copytext="${d.wifi_password}">Copy</button></div>` : ''}</div>`;
+}
+
 function renderPage(page, { tagCode = '' } = {}) {
   const d = JSON.parse(page.data || '{}');
   const logo = page.logo ? html`<img src="/u/${page.logo}" alt="" class="${d.logo_light ? 'on-dark' : ''}">` : '';
@@ -247,7 +266,7 @@ function renderPage(page, { tagCode = '' } = {}) {
     if (d.other_url) btns.push(html`<a class="b alt" href="${go('extra')}">${d.other_label || 'Find out more'}</a>`);
     return publicShell(`Review ${d.business || ''}`, d.accent, html`
       <div class="hero">${logo}<h1>${d.business || 'Thanks for visiting'}</h1><p>${d.message || "We'd love to hear about your visit."}</p></div>
-      <div class="wrap"><div class="card"><div class="stars">${STAR}${STAR}${STAR}${STAR}${STAR}</div>${btns}</div>${socialRow(d, go)}</div>`, { theme: d.theme });
+      <div class="wrap"><div class="card"><div class="stars">${STAR}${STAR}${STAR}${STAR}${STAR}</div>${btns}</div>${wifiCard(d)}${socialRow(d, go)}</div>`, { theme: d.theme });
   }
   if (page.template === 'card') {
     const rows = [['Phone', d.phone, d.phone && 'tel:' + d.phone.replace(/[^\d+]/g, '')], ['Email', d.email, d.email && 'mailto:' + d.email], ['Website', d.website && d.website.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''), d.website && go('website')], ['Address', d.address, '']].filter(r => r[1]);
@@ -264,9 +283,7 @@ function renderPage(page, { tagCode = '' } = {}) {
     return publicShell(d.property || 'Guest guide', d.accent, html`
       <div class="hero">${logo}<h1>${d.property}</h1><p>${d.welcome}</p></div>
       <div class="wrap">
-      ${d.wifi_name || d.wifi_password ? html`<div class="card"><h2>Wi-Fi</h2>
-        ${d.wifi_name ? html`<div class="row"><span>Network</span><b>${d.wifi_name}</b></div>` : ''}
-        ${d.wifi_password ? html`<div class="wifi" style="margin-top:8px"><code>${d.wifi_password}</code><button class="copyb" data-copytext="${d.wifi_password}">Copy</button></div>` : ''}</div>` : ''}
+      ${wifiCard(d)}
       ${d.checkin || d.checkout ? html`<div class="card">${d.checkin ? html`<div class="row"><span>Check-in</span><b>${d.checkin}</b></div>` : ''}${d.checkout ? html`<div class="row"><span>Check-out</span><b>${d.checkout}</b></div>` : ''}</div>` : ''}
       ${(d.sections || []).map(s => html`<div class="card sec"><h2>${s.title}</h2><p>${s.body}</p></div>`)}
       ${d.contact_phone || d.contact_email ? html`<div class="card"><h2>Need anything?</h2>
@@ -280,7 +297,7 @@ function renderPage(page, { tagCode = '' } = {}) {
   // links
   return publicShell(d.title || 'Links', d.accent, html`
     <div class="hero">${logo}<h1>${d.title}</h1>${d.subtitle ? html`<p>${d.subtitle}</p>` : ''}</div>
-    <div class="wrap"><div class="card">${(d.links || []).map((l, i) => html`<a class="b ${i ? 'alt' : ''}" href="${go('link-' + i)}">${l.label}</a>`)}</div>${socialRow(d, go)}</div>`, { theme: d.theme });
+    <div class="wrap"><div class="card">${(d.links || []).map((l, i) => html`<a class="b ${i ? 'alt' : ''}" href="${go('link-' + i)}">${l.label}</a>`)}</div>${wifiCard(d)}${socialRow(d, go)}</div>`, { theme: d.theme });
 }
 
 // Where a /go/ click should land. Returns URL or null.
