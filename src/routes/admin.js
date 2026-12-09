@@ -476,7 +476,9 @@ r.get('/pages', (req, res) => {
   const customers = db.prepare("SELECT id, business_name, name, email FROM users WHERE role='customer' ORDER BY COALESCE(NULLIF(business_name,''), name, email)").all();
   const who = p => p.business_name || p.owner_name || p.owner_email;
   const link = (k, l, n) => html`<a class="chip ${f === k ? 'on' : ''}" href="/admin/pages${k ? '?f=' + k : ''}">${l} <b>${n}</b></a>`;
-  res.send(adm(req, 'Pages', html`<div class="top"><div><h1>Pages</h1><p class="sub">Every hosted page, for every customer. To make a page for a customer, open them under Customers and choose Create page.</p></div></div>
+  res.send(adm(req, 'Pages', html`<div class="top"><div><h1>Pages</h1><p class="sub">Every hosted page, for every customer.</p></div></div>
+  <div class="card newpage">${customers.length ? html`<form method="get" action="/admin/pages/new" class="row"><label for="np-c" class="lbl">Create a page for</label><select id="np-c" name="customer" required><option value="">Choose a customer…</option>${customers.map(c => html`<option value="${c.id}">${c.business_name || c.name || c.email}</option>`)}</select><button class="btn sm">Create page</button></form>`
+    : html`<p class="hint" style="margin:0">Pages belong to a customer. <a href="/admin/customers/new">Add a customer</a> first, then create their page here.</p>`}</div>
   <div class="chips">${link('', 'All', all.length)}${link('customers', 'Customer pages', all.length - nAdmin)}${link('admin', 'Not with a customer', nAdmin)}</div>
   ${nAdmin && f !== 'admin' ? html`<div class="flash warn">${nAdmin} page${nAdmin === 1 ? ' was' : 's were'} made from the customer portal under an admin login, so no customer owns ${nAdmin === 1 ? 'it' : 'them'}. <a href="/admin/pages?f=admin">Move ${nAdmin === 1 ? 'it' : 'them'} to a customer</a>.</div>` : ''}
   <form class="row" method="get" action="/admin/pages" style="margin-bottom:14px">${f ? html`<input type="hidden" name="f" value="${f}">` : ''}<input type="search" name="q" value="${q}" placeholder="Search page or customer" aria-label="Search pages" style="max-width:340px"><button class="btn sm ghost">Search</button></form>
@@ -487,6 +489,11 @@ r.get('/pages', (req, res) => {
       <td class="mv">${customers.length && p.owner_role === 'admin' ? html`<form method="post" action="/admin/pages/${p.id}/move" class="move-form" data-confirm="Move this page to the chosen customer? Tags that aren't theirs will stop opening it.">${csrfField(req)}<select name="user_id" aria-label="Move ${p.name} to customer" required><option value="">Move to customer…</option>${customers.map(c => html`<option value="${c.id}">${c.business_name || c.name || c.email}</option>`)}</select><button class="btn sm ghost">Move</button></form>` : ''}</td>
       <td class="n"><div class="row" style="justify-content:flex-end;flex-wrap:nowrap"><a class="btn sm ghost" href="/p/${p.public_id}" target="_blank" rel="noopener">View</a> <a class="btn sm" href="/admin/customers/${p.owner_id}/pages/${p.id}">Edit</a></div></td></tr>`)}
   </tbody></table></div>` : html`<div class="empty">${q || f ? 'No pages match.' : 'No pages yet.'}</div>`}</div>`));
+});
+r.get('/pages/new', (req, res) => {
+  const u = db.prepare("SELECT id FROM users WHERE id=? AND role='customer'").get(Number(req.query.customer));
+  if (!u) return back(res, '/admin/pages', 'Choose a customer for the new page.', 'err');
+  res.redirect(`/admin/customers/${u.id}/pages/new`);
 });
 r.post('/pages/:pid/move', (req, res) => {
   const p = db.prepare('SELECT * FROM pages WHERE id=?').get(Number(req.params.pid));

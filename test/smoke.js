@@ -854,6 +854,14 @@ globalThis.fetch = async (url, opts = {}) => {
     ok((g.find(x => x.group === 'Other') || { rows: [] }).rows.some(r => r.label === 'Gift vouchers' && r.n >= 1), 'extra button shows under Other in where people went');
   }
 
+  {
+    let q = await admin.req('/admin/pages');
+    ok(q.text_.includes('action="/admin/pages/new"') && q.text_.includes(`<option value="${custId}"`), 'admin Pages screen has Create page with a customer picker');
+    q = await admin.req(`/admin/pages/new?customer=${custId}`);
+    ok(q.status === 302 && q.headers.get('location') === `/admin/customers/${custId}/pages/new`, 'choosing a customer goes to their new page form');
+    q = await admin.req('/admin/pages/new?customer=999999');
+    ok(q.status === 302 && q.headers.get('location').startsWith('/admin/pages'), 'unknown customer goes back to Pages');
+  }
   console.log('Delete customer');
   r = await admin.post(`/admin/customers/${custId}/delete`, { confirm: 'sam@cafe.test' }, `/admin/customers/${custId}`);
   ok(!db.prepare('SELECT 1 FROM users WHERE id=?').get(custId) && db.prepare('SELECT user_id FROM tags WHERE id=?').get(tags[0].id).user_id === null, 'deleting a customer removes data and returns tags to stock');

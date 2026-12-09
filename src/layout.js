@@ -185,6 +185,7 @@ input[type=color]{width:64px!important;height:44px;padding:3px!important;border-
 .rep-x{position:absolute;right:0;bottom:14px;width:34px;height:34px;border-radius:50%;border:1px solid var(--line);background:var(--card);font-size:20px;line-height:1;cursor:pointer;color:inherit}
 .rep-x:hover{background:#F3E2E2;border-color:#E3B9B9}
 .ed-h{margin:14px 0 2px}
+.newpage{padding:14px 18px}.newpage .lbl{font-weight:700;font-size:14px;margin:0}.newpage form{align-items:center}.newpage select{flex:1 1 220px;width:auto;min-width:0;max-width:360px}
 .statnote{margin:-6px 2px 18px;font-size:13px}
 .opens{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}.opens .lbl{font-weight:700;font-size:14px;display:block;margin-bottom:6px}.opens select{flex:1 1 240px;width:auto;min-width:0}
 @media(max-width:600px){.period{padding:12px}.period.has-preset .period-top{display:none}.period .chips{gap:6px}.period .chip{padding:7px 11px;font-size:13.5px}}
