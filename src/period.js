@@ -105,7 +105,7 @@ function bar(period, base, earliest, extra = '') {
   const years = []; for (let yy = t.y; yy >= Math.min(e.y, t.y); yy--) years.push(String(yy));
   const sep = base.includes('?') ? '&' : '?';
   const link = q => base + sep + q + extra;
-  return html`<div class="period card">
+  return html`<div class="period card ${period.preset ? 'has-preset' : ''}">
     <div class="period-top"><div><span class="hint">Showing</span><h2>${period.label}</h2></div>${!period.isDefault ? html`<a class="btn sm ghost" href="${base}${extra ? sep + extra.replace(/^&/, '') : ''}">Reset</a>` : ''}</div>
     <div class="chips" role="group" aria-label="Quick ranges">${PRESETS.map(([k, l]) => html`<a class="chip ${period.preset === k ? 'on' : ''}" href="${link('p=' + k)}">${l}</a>`)}</div>
 </div>`;

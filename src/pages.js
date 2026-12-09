@@ -104,15 +104,16 @@ function field(name, label, value, { type = 'text', hint = '', full = false, are
       : html`<input id="${id}" type="${type}" name="${name}" value="${value || ''}" placeholder="${placeholder}">`}</div>`;
 }
 
-function themePicker(d = {}, { logo = '' } = {}) {
+function themePicker(d = {}, { logo = '', collapse = false } = {}) {
   const v = x => x === 'A' ? hex(d.accent) : x === 'ON' ? onColor(hex(d.accent)) : x;
-  return html`<div class="f full">${logo ? html`<div class="suggest" data-logo="/u/${logo}" hidden><b>Suggested from your logo</b><span class="sws"></span><span class="hint rec"></span><button type="button" class="btn sm" data-apply-suggest>Use my logo's colours</button></div>` : ''}
+  const body = html`${logo ? html`<div class="suggest" data-logo="/u/${logo}" hidden><b>Suggested from your logo</b><span class="sws"></span><span class="hint rec"></span><button type="button" class="btn sm" data-apply-suggest>Use my logo's colours</button></div>` : ''}
     <input type="hidden" name="logo_light" value="${d.logo_light ? '1' : ''}"><span class="lbl" style="font-weight:700;font-size:14px;display:block;margin-bottom:8px">Theme</span><div class="themes">
     ${Object.entries(THEMES).map(([k, t]) => html`<label class="theme"><input type="radio" name="theme" value="${k}" ${themeKey(d.theme) === k ? 'checked' : ''}>
       <span class="sw" style="background:${v(t.bg)}"><i style="background:${v(t.hero)}"></i><b style="background:${v(t.card)};border-color:${v(t.cardline)}"><u style="background:${v(t.btn)}"></u><u style="border-color:${v(t.altline)}"></u></b></span>
       <span><b>${t.name}</b><br><span class="hint">${t.desc}</span></span></label>`)}
-    </div></div>
-    <div class="f"><label for="f-accent">Accent colour <span class="hint">used by most themes</span></label><input id="f-accent" type="color" name="accent" value="${hex(d.accent)}" style="width:80px;padding:4px"></div>`;
+    </div>
+    <div class="f" style="margin-top:12px"><label for="f-accent">Accent colour <span class="hint">used by most themes</span></label><input id="f-accent" type="color" name="accent" value="${hex(d.accent)}" style="width:80px;padding:4px"></div>`;
+  return collapse ? html`<details class="box f full"><summary><b>Theme and colours</b> <span class="hint">${THEMES[themeKey(d.theme)].name}</span></summary><div style="margin-top:12px">${body}</div></details>` : html`<div class="f full">${body}</div>`;
 }
 
 // Extra fields for logo upload forms: lets the browser send the logo's colours with the file.
@@ -134,7 +135,8 @@ function wifiFields(d = {}) {
 }
 
 function editorFields(template, d = {}, { logo = '' } = {}) {
-  const common = html`${socialFields(d)}${themePicker(d, { logo })}`;
+  const extras = (more = '') => html`<h3 class="f full ed-h">Optional extras <span class="hint">open any you want to use</span></h3>${more}${socialFields(d)}${themePicker(d, { logo, collapse: true })}`;
+  const common = extras();
   if (template === 'direct') return html`<div class="fgrid">${field('url', 'Web address the tag opens', ((d.links || [])[0] || {}).url, { full: true, placeholder: 'https://…', hint: 'e.g. a booking page, PDF menu or website' })}</div>
     <p class="hint">Tip: for Google or Tripadvisor reviews, a Review page works better. You'll also see how many people clicked through to review.</p>`;
   if (template === 'reviews') return html`<div class="fgrid">
@@ -144,7 +146,7 @@ function editorFields(template, d = {}, { logo = '' } = {}) {
     ${field('tripadvisor_url', 'Tripadvisor review link', d.tripadvisor_url, { full: true, placeholder: 'https://www.tripadvisor.co.uk/UserReviewEdit-…' })}
     ${field('other_label', 'Extra button text', d.other_label, { hint: 'optional: shown exactly as typed', placeholder: 'e.g. Gift vouchers' })}
     ${field('other_url', 'Extra button link', d.other_url, { hint: 'optional', placeholder: 'https://…' })}
-    ${wifiFields(d)}${common}</div>
+    ${extras(wifiFields(d))}</div>
     <p class="hint">Google and Tripadvisor don't allow offering rewards for reviews or only asking happy customers, so this page invites everyone equally.</p>`;
   if (template === 'card') {
     return html`<div class="fgrid">
@@ -156,7 +158,10 @@ function editorFields(template, d = {}, { logo = '' } = {}) {
     ${common}</div>`;
   }
   if (template === 'guide') {
-    const secs = (d.sections || []).concat(Array(Math.max(2, 12 - (d.sections || []).length) > 0 ? 3 : 0).fill({})).slice(0, 12);
+    const secs = (d.sections || []).length ? d.sections.slice(0, 12) : [{}];
+    const sec = (s, i) => html`<details class="box rep-item" open><summary>${s.title || 'New section'}</summary><div style="margin-top:10px">
+      ${field(`sections[${i}][title]`, 'Title', s.title)}${field(`sections[${i}][body]`, 'Text', s.body, { area: true })}
+      <button type="button" class="btn sm ghost" data-rep-remove>Remove section</button></div></details>`;
     return html`<div class="fgrid">
     ${field('property', 'Property name', d.property)}${field('contact_phone', 'Host phone', d.contact_phone, { type: 'tel', hint: 'optional' })}
     ${field('welcome', 'Welcome message', d.welcome, { full: true, area: true })}
@@ -167,15 +172,18 @@ function editorFields(template, d = {}, { logo = '' } = {}) {
     <div class="fgrid" style="margin-top:10px">${field('google_url', 'Google review link', d.google_url, { full: true, hint: 'From Google Business Profile → "Ask for reviews"', placeholder: 'https://g.page/r/…/review' })}
     ${field('tripadvisor_url', 'Tripadvisor review link', d.tripadvisor_url, { full: true, placeholder: 'https://www.tripadvisor.co.uk/UserReviewEdit-…' })}</div>
     <p class="hint">Clicks count as review clicks on your dashboard. Google and Tripadvisor don't allow rewards for reviews, so every guest is invited equally.</p></details>${common}
-    </div><h3 style="margin:8px 0 10px">Sections <span class="hint">e.g. House rules, Heating, Bins, Local tips. Leave blank to remove.</span></h3>
-    ${secs.map((s, i) => html`<details class="box" ${s.title || s.body ? '' : ''} open><summary>${s.title || `New section`}</summary><div style="margin-top:10px">
-      ${field(`sections[${i}][title]`, 'Title', s.title)}${field(`sections[${i}][body]`, 'Text', s.body, { area: true })}</div></details>`)}`;
+    </div><h3 style="margin:8px 0 10px">Sections <span class="hint">e.g. House rules, Heating, Bins, Local tips</span></h3>
+    <div class="rep" data-max="12">${secs.map(sec)}<template>${sec({}, '__i__')}</template>
+    <button type="button" class="btn sm ghost rep-add" data-rep-add>+ Add section</button><p class="hint rep-full" hidden>That's the most sections a page can have (12).</p></div>`;
   }
   if (template === 'links') {
-    const links = (d.links || []).concat(Array(4).fill({})).slice(0, 15);
-    return html`<div class="fgrid">${field('title', 'Title', d.title)}${field('subtitle', 'Subtitle', d.subtitle, { hint: 'optional' })}${wifiFields(d)}${common}</div>
-    <h3 style="margin:8px 0 10px">Buttons <span class="hint">Leave blank to remove.</span></h3>
-    ${links.map((l, i) => html`<div class="fgrid">${field(`links[${i}][label]`, `Button ${i + 1} text`, l.label)}${field(`links[${i}][url]`, 'Link', l.url)}</div>`)}`;
+    const links = (d.links || []).length ? d.links.slice(0, 15) : [{}];
+    const row = (l, i) => html`<div class="fgrid rep-item rep-row">${field(`links[${i}][label]`, 'Button text', l.label)}${field(`links[${i}][url]`, 'Link', l.url, { placeholder: 'https://…' })}<button type="button" class="rep-x" data-rep-remove aria-label="Remove this button" title="Remove">×</button></div>`;
+    return html`<div class="fgrid">${field('title', 'Title', d.title)}${field('subtitle', 'Subtitle', d.subtitle, { hint: 'optional' })}</div>
+    <h3 style="margin:8px 0 10px">Buttons <span class="hint">in the order they appear</span></h3>
+    <div class="rep" data-max="15">${links.map(row)}<template>${row({}, '__i__')}</template>
+    <button type="button" class="btn sm ghost rep-add" data-rep-add>+ Add button</button><p class="hint rep-full" hidden>That's the most buttons a page can have (15).</p></div>
+    <div class="fgrid" style="margin-top:18px">${extras(wifiFields(d))}</div>`;
   }
   return '';
 }

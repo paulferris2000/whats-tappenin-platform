@@ -352,6 +352,16 @@ globalThis.fetch = async (url, opts = {}) => {
   db.prepare("UPDATE tags SET user_id=?, mode='url', target_url='', page_id=NULL WHERE id=?").run(custId, tags[2].id);
   r = await cust.req(`/app/tags/${tags[2].id}`);
   ok(r.text_.includes(`href="/app/pages/new?tag=${tags[2].id}"`) && r.text_.includes('Nothing yet'), 'a tag with nothing set up points to Pages to choose what it opens');
+  {
+    const anyPage = db.prepare('SELECT id, name FROM pages WHERE user_id=? LIMIT 1').get(custId);
+    ok(r.text_.includes(`action="/app/tags/${tags[2].id}/opens"`) && r.text_.includes(`<option value="${anyPage.id}"`), 'tag screen lets you choose one of your pages');
+    let q = await cust.post(`/app/tags/${tags[2].id}/opens`, { page_id: String(anyPage.id) }, `/app/tags/${tags[2].id}`);
+    const tt = db.prepare('SELECT mode, page_id FROM tags WHERE id=?').get(tags[2].id);
+    ok(q.status === 302 && tt.mode === 'page' && tt.page_id === anyPage.id, 'choosing a page on the tag screen points the tag at it');
+    const other = db.prepare("SELECT id FROM pages WHERE user_id<>? LIMIT 1").get(custId);
+    if (other) { await cust.post(`/app/tags/${tags[2].id}/opens`, { page_id: String(other.id) }, `/app/tags/${tags[2].id}`); ok(db.prepare('SELECT page_id FROM tags WHERE id=?').get(tags[2].id).page_id === anyPage.id, "can't point a tag at someone else's page"); }
+    db.prepare("UPDATE tags SET mode='url', target_url='', page_id=NULL WHERE id=?").run(tags[2].id);
+  }
   r = await cust.req(`/app/pages/new?tag=${tags[2].id}`);
   ok(r.text_.includes(`name="tag" value="${tags[2].id}"`), 'new page remembers which tag it is for');
   r = await cust.post('/app/pages/new', { template: 'guide', name: 'Guest guide', tag: String(tags[2].id) }, `/app/pages/new?tag=${tags[2].id}`);
@@ -374,6 +384,13 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(!PGm.renderPage({ ...p2, template: 'links', data: JSON.stringify({ title: 'X', links: [] }) }).includes('<h2>Wi-Fi</h2>'), 'Wi-Fi box hidden when blank');
     ok(PGm.editorFields('links', {}).toString().includes('name="wifi_password"') && PGm.editorFields('reviews', {}).toString().includes('name="wifi_name"'), 'links and review editors have Wi-Fi fields');
     ok(PGm.renderPage({ ...p2, data: JSON.stringify({ property: 'Sea View', wifi_name: 'SeaNet' }) }).includes('SeaNet'), 'guest guide still shows Wi-Fi');
+    const ge = String(PGm.editorFields('guide', { property: 'X', sections: [{ title: 'Bins', body: 'Tuesday' }] }));
+    ok((ge.match(/name="sections\[\d+\]\[title\]"/g) || []).length === 1 && ge.includes('data-rep-add') && ge.includes('sections[__i__][title]'), 'guide editor shows only saved sections, with an Add section button');
+    const le = String(PGm.editorFields('links', { title: 'X', links: [{ label: 'Menu', url: 'https://example.com' }, { label: 'Book', url: 'https://example.com/b' }] }));
+    ok((le.match(/name="links\[\d+\]\[label\]"/g) || []).length === 2 && le.includes('+ Add button'), 'links editor shows only saved buttons, with an Add button');
+    ok((String(PGm.editorFields('links', { title: 'X' })).match(/name="links\[\d+\]\[label\]"/g) || []).length === 1, 'new links page starts with one empty button');
+    const gap = PGm.parseForm('links', { title: 'X', links: { 0: { label: 'A', url: 'https://a.example' }, 3: { label: 'B', url: 'https://b.example' } } });
+    ok(gap.data.links.length === 2 && gap.data.links[1].label === 'B', 'removing a button in the middle still saves the rest in order');
   }
   r = await cust.req(`/app/tags/${tags[2].id}`);
   ok(r.text_.includes(`href="/app/pages/${t2.page_id}"`) && r.text_.includes('Edit page'), 'after creating, the tag links to its page for theme and logo');

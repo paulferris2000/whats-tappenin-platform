@@ -73,6 +73,7 @@ async function dashboardBody(userId, period = Pd.fromQuery({})) {
     ${reviewsOn ? html`<div class="stat"><div class="l">Reviews · Google &amp; Tripadvisor</div><div class="v">${hasData ? num(totalReviews) : '–'}</div><div class="d flat">${hasData ? (hasAutoGoogle ? html`<span class="${gained > 0 ? 'up' : 'flat'}">${gained > 0 ? '+' : ''}${num(gained)} on Google this month</span>` : avgRating ? html`★ ${avgRating.toFixed(1)} average rating` : 'live from Google & Tripadvisor') : html`<a href="/app/reviews">Connect your reviews</a>`}</div></div>
     ` : ''}<div class="stat"><div class="l">Tap to review rate</div><div class="v">${s.taps ? conv + '%' : '–'}</div><div class="d flat">of taps led to a review click</div></div>
   </div>
+  <p class="hint statnote">Review clicks are people who pressed a review button on your page. Google and Tripadvisor don't tell us whether they finished writing one${reviewsOn ? ', so your live review count is shown separately' : ''}.</p>
   <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h2>${period.bucket === 'month' ? 'Monthly' : 'Daily'} activity</h2>
     <span class="row hint"><span style="display:inline-block;width:12px;height:12px;background:#F2D93B;border-radius:3px"></span>Taps <span style="display:inline-block;width:12px;height:12px;background:#141414;border-radius:3px;margin-left:8px"></span>Review clicks</span></div>
     ${barChart(s.tapSeries, { second: s.clickSeries, name: 'Taps', name2: 'Review clicks', detail: stats.breakdown(userId, period) })}
@@ -156,7 +157,7 @@ r.get('/tags', (req, res) => {
   const tags = all.filter(t => (!type || (t.product || 'Untyped') === type) && (!view || t.status === view));
   const qs = (o) => { const p = new URLSearchParams(); const m = { type, view, ...o }; for (const k in m) if (m[k]) p.set(k, m[k]); const s = p.toString(); return '/app/tags' + (s ? '?' + s : ''); };
   const setupN = all.filter(t => t.status === 'setup').length;
-  res.send(page(req, 'My tags', html`<div class="top"><div><h1>My tags</h1><p class="sub">Your NFC tags and how each one is doing. What a tag opens is set in Pages.</p></div><div class="row"><a class="btn ghost" href="/app/tags/identify">Which tag is this?</a>${S.canActivate(req.user) ? html`<a class="btn" href="/app/claim">Activate a tag</a>` : ''}</div></div>
+  res.send(page(req, 'My tags', html`<div class="top"><div><h1>My tags</h1><p class="sub">Your NFC tags and how each one is doing. Open a tag to choose what it opens.</p></div><div class="row"><a class="btn ghost" href="/app/tags/identify">Which tag is this?</a>${S.canActivate(req.user) ? html`<a class="btn" href="/app/claim">Activate a tag</a>` : ''}</div></div>
     ${accessBanner(req.user)}
     ${setupN ? html`<div class="flash warn">${setupN} tag${setupN === 1 ? ' needs' : 's need'} setting up. <a href="${qs({ view: 'setup' })}">Show ${setupN === 1 ? 'it' : 'them'}</a></div>` : ''}
     ${all.length > 1 ? html`<div class="chips">
@@ -211,8 +212,11 @@ r.get('/tags/:id', (req, res) => {
     </div>
     <div class="card"><div class="row" style="justify-content:space-between"><div><span class="hint">When tapped, this opens</span><br>${dest}</div>
       <div class="row">${openHref ? html`<a class="btn sm ghost" href="${openHref}" target="_blank" rel="noopener">Open it</a>` : ''}${pg ? html`<a class="btn sm" href="/app/pages/${pg.id}">Edit page</a>` : ''}</div></div>
-      ${openHref ? html`<p class="hint" style="margin:10px 0 0">To change what it opens, edit the page, or tick this tag on a different page in Pages. Your own visits while signed in aren't counted as taps.</p>`
-        : html`<p class="hint" style="margin:10px 0 12px">Choose what this tag opens in Pages: open a page and tick this tag, or create a new one.</p><div class="row"><a class="btn sm" href="/app/pages/new?tag=${t.id}">Create a page for it</a><a class="btn sm ghost" href="/app/pages">My pages</a></div>`}</div>
+      ${(() => { const mine = db.prepare('SELECT id, name, template, data FROM pages WHERE user_id=? ORDER BY updated_at DESC').all(req.user.id);
+        if (!mine.length) return html`<p class="hint" style="margin:10px 0 12px">You don't have any pages yet. Create one and this tag will open it.</p><div class="row"><a class="btn sm" href="/app/pages/new?tag=${t.id}">Create a page for it</a></div>`;
+        return html`<form method="post" action="/app/tags/${t.id}/opens" class="opens">${csrfField(req)}<label for="opens" class="lbl">${pg ? 'Change what it opens' : 'Choose what it opens'}</label>
+          <div class="row"><select id="opens" name="page_id">${pg ? '' : html`<option value="">Choose a page…</option>`}${mine.map(x => html`<option value="${x.id}" ${pg && pg.id === x.id ? 'selected' : ''}>${x.name} (${P.typeName(x)})</option>`)}</select><button class="btn sm">Save</button></div>
+          <p class="hint" style="margin:8px 0 0">Or <a href="/app/pages/new?tag=${t.id}">create a new page</a> for this tag. Your own visits while signed in aren't counted as taps.</p></form>`; })()}</div>
     ${wentCard(stats.whereWent({ userId: req.user.id, tagId: t.id, from: since, to: Date.now() + 60e3 }), 'last 30 days', { title: 'Where people went from this tag' })}
     <details class="box card"><summary><b>Rename or switch off</b></summary><div style="margin-top:14px">${tagForm(req, t)}</div></details>
     <details class="box card"><summary><b>Tag link</b> <span class="hint">for reprogramming the chip</span></summary>
@@ -225,6 +229,15 @@ r.post('/tags/:id', (req, res) => {
   db.prepare('UPDATE tags SET label=?, enabled=? WHERE id=?').run(A.clip(req.body.label, 80), req.body.enabled ? 1 : 0, t.id);
   audit(req.user.id, 'tag_updated', 'tag', t.id, `${A.clip(req.body.label, 80)}${req.body.enabled ? '' : ' (off)'}`);
   back(res, `/app/tags/${t.id}`, 'Saved.');
+});
+
+r.post('/tags/:id/opens', (req, res) => {
+  const t = ownTag(req); if (!t) return res.status(404).send('Not found');
+  const pg = db.prepare('SELECT id, name FROM pages WHERE id=? AND user_id=?').get(Number(req.body.page_id), req.user.id);
+  if (!pg) return back(res, `/app/tags/${t.id}`, 'Choose one of your pages.', 'err');
+  db.prepare("UPDATE tags SET mode='page', page_id=?, target_url='' WHERE id=?").run(pg.id, t.id);
+  audit(req.user.id, 'tag_pointed', 'tag', t.id, `page ${pg.id}`);
+  back(res, `/app/tags/${t.id}`, `Saved. This tag now opens ${pg.name}.`);
 });
 
 r.post('/tags/:id/design-page', (req, res) => D.handleCreate(req, res, {
