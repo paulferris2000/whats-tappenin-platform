@@ -162,7 +162,13 @@ Until these are set, the Reviews page simply asks owners to type their Google co
 
 ### Backups
 
-Everything lives in `DATA_DIR`: the `tappenin.db` database and the `uploads/` folder. Turn on your host's disk snapshots, or copy that folder regularly.
+Everything lives in `DATA_DIR`: the `tappenin.db` database and the `uploads/` folder.
+
+**Nightly backup (automatic).** Every night after 3am (UK time) the app makes a safe copy of the database plus the uploads folder as one `tappenin-backup-YYYY-MM-DD.tar.gz`, and emails it to `BACKUP_EMAIL` (default: `SUPPORT_EMAIL`, info@whatstappenin.com). Email has to be set up (`SMTP_URL`, `MAIL_FROM`). The last 7 are also kept on the server in `DATA_DIR/backups`. Logins and password-reset links are left out of the copy, so nobody holding a backup can use them.
+
+In admin, **Settings → Backups** shows the last result, lets you download recent backups, and has **Back up now**. Backups contain customer details: keep the emails, but don't forward them.
+
+**Restoring.** Unpack the file (`tar xzf tappenin-backup-….tar.gz`). Stop the app, put `tappenin.db` and the `uploads/` folder into `DATA_DIR` (replacing what's there, and deleting any `tappenin.db-wal` and `tappenin.db-shm`), then start it again. Everyone logs in again afterwards. Stripe and Google connections carry over as long as `APP_SECRET` is the same, so keep a copy of `APP_SECRET` somewhere safe outside Render.
 
 ---
 

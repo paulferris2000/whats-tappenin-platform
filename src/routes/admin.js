@@ -752,7 +752,27 @@ r.get('/settings', (req, res) => {
   <div class="card" style="max-width:720px"><h2>Tag activation</h2>
     <form method="post" action="/admin/settings">${csrfField(req)}
       <label class="check f"><input type="checkbox" name="self_activation" value="1" ${S.selfActivation() ? 'checked' : ''}><span><b>Default: let customers activate tags themselves</b><br><span class="hint">On: customers can enter a tag code and activation code to link a tag to their account (useful when you post tags out). Off: you assign every tag in admin, and customers don't see any "Activate a tag" buttons. You can override this for any single customer on their page.</span></span></label>
-      <button class="btn">Save</button></form></div>`));
+      <button class="btn">Save</button></form></div>
+  ${backupCard(req)}`));
+});
+function backupCard(req) {
+  const B = require('../backup'), S = require('../settings');
+  const at = Number(S.get('backup_last_at')) || 0, ok = S.get('backup_last_ok') === '1', list = B.list();
+  return html`<div class="card" style="max-width:720px" id="backups"><h2>Backups</h2>
+    <p class="hint">Every night after 3am the database and uploaded logos are copied${mail.enabled() ? html` and emailed to <b>${cfg.BACKUP_EMAIL}</b>` : html`. Email isn't set up, so they are only kept on the server: download one now and then`}. Logins and password-reset links are left out, so everyone logs in again after a restore. The last 7 are also kept on the server.</p>
+    <p>${at ? html`<span class="badge ${ok ? 'b-ok' : 'b-warn'}">${ok ? 'OK' : 'Check'}</span> Last backup ${fmtDateTime(at)}: ${S.get('backup_last_result')}` : html`<span class="badge b-mute">None yet</span> The first one runs tonight.`}</p>
+    ${list.length ? html`<table><thead><tr><th>Backup</th><th class="n">Size</th><th></th></tr></thead><tbody>${list.map(b => html`<tr><td>${fmtDateTime(b.at)}</td><td class="n">${B.mb(b.size)}</td><td><a href="/admin/backups/${b.name}">Download</a></td></tr>`)}</tbody></table>` : ''}
+    <form method="post" action="/admin/backups" data-busy="Backing up…" style="margin-top:12px">${csrfField(req)}<button class="btn ghost">Back up now</button></form></div>`;
+}
+r.post('/backups', async (req, res) => {
+  const out = await require('../backup').run(req.user.id);
+  back(res, '/admin/settings#backups', out.msg, out.ok ? 'ok' : 'err');
+});
+r.get('/backups/:name', (req, res) => {
+  const f = require('../backup').fileFor(req.params.name);
+  if (!f) return res.status(404).send('Not found');
+  audit(req.user.id, 'backup_downloaded', 'backup', null, req.params.name);
+  res.download(f, req.params.name);
 });
 r.post('/settings', (req, res) => {
   const S = require('../settings');

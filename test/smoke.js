@@ -862,6 +862,40 @@ globalThis.fetch = async (url, opts = {}) => {
     q = await admin.req('/admin/pages/new?customer=999999');
     ok(q.status === 302 && q.headers.get('location').startsWith('/admin/pages'), 'unknown customer goes back to Pages');
   }
+  {
+    console.log('Backups');
+    const B = require('../src/backup'), cfg = require('../src/config'), cp = require('child_process');
+    fs.writeFileSync(path.join(cfg.DATA_DIR, 'uploads', 'test-logo.png'), Buffer.from('pnglogo'));
+    const mail = require('../src/mail'); const orig = { e: mail.enabled, s: mail.send }; const sent = [];
+    mail.enabled = () => true; mail.send = async (to, subj, text, extra) => { sent.push({ to, subj, extra }); return true; };
+    let q = await admin.post('/admin/backups', {}, '/admin/settings');
+    ok(q.status === 302 && decodeURIComponent(q.headers.get('location')).includes('Emailed to info@whatstappenin.com'), 'Back up now makes and emails a backup');
+    ok(sent.length === 1 && sent[0].to === 'info@whatstappenin.com' && sent[0].extra.attachments[0].filename.endsWith('.tar.gz'), 'backup email has the archive attached');
+    const list = B.list(); ok(list.length === 1, 'backup kept on the server');
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), 'wtb-'));
+    cp.execFileSync('tar', ['xzf', B.fileFor(list[0].name), '-C', out]);
+    ok(fs.readFileSync(path.join(out, 'uploads', 'test-logo.png'), 'utf8') === 'pnglogo' && fs.existsSync(path.join(out, 'RESTORE.txt')), 'archive holds uploads and restore notes');
+    const Database = require('better-sqlite3'); const c = new Database(path.join(out, 'tappenin.db'), { readonly: true });
+    ok(c.prepare('SELECT COUNT(*) n FROM users').get().n === db.prepare('SELECT COUNT(*) n FROM users').get().n && c.prepare('SELECT COUNT(*) n FROM pages').get().n > 0, 'database copy has the users and pages');
+    ok(c.prepare('SELECT COUNT(*) n FROM sessions').get().n === 0 && c.prepare('SELECT COUNT(*) n FROM tokens').get().n === 0, 'logins and reset links are left out');
+    c.close(); fs.rmSync(out, { recursive: true, force: true });
+    ok(db.prepare('SELECT COUNT(*) n FROM sessions').get().n > 0, 'live logins are untouched');
+    q = await admin.req('/admin/settings');
+    ok(q.text_.includes('id="backups"') && q.text_.includes(`/admin/backups/${list[0].name}`) && q.text_.includes('Back up now'), 'Settings shows backups with download links');
+    q = await admin.req(`/admin/backups/${list[0].name}`);
+    ok(q.status === 200 && /attachment/.test(q.headers.get('content-disposition') || ''), 'admin can download a backup');
+    q = await admin.req('/admin/backups/..%2Ftappenin.db'); ok(q.status === 404, 'download only serves backup files');
+    q = await cust.req(`/admin/backups/${list[0].name}`); ok(q.status !== 200, 'customers cannot download backups');
+    // Nightly schedule: once per UK day, only after 3am.
+    const S = require('../src/settings'); S.set('backup_last_day', '');
+    const day = new Date('2026-07-01T01:30:00Z'); // 02:30 in the UK (BST)
+    ok(await B.runIfDue(day) === false, 'no backup before 3am');
+    const later = new Date('2026-07-01T02:30:00Z');
+    ok(await B.runIfDue(later) === true && await B.runIfDue(later) === false, 'nightly backup runs once a day');
+    for (let i = 0; i < 8; i++) await B.create();
+    ok(B.list().length === 7, 'only the last 7 are kept');
+    mail.enabled = orig.e; mail.send = orig.s;
+  }
   console.log('Delete customer');
   r = await admin.post(`/admin/customers/${custId}/delete`, { confirm: 'sam@cafe.test' }, `/admin/customers/${custId}`);
   ok(!db.prepare('SELECT 1 FROM users WHERE id=?').get(custId) && db.prepare('SELECT user_id FROM tags WHERE id=?').get(tags[0].id).user_id === null, 'deleting a customer removes data and returns tags to stock');

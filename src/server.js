@@ -59,5 +59,6 @@ if (require.main === module) {
   app.listen(cfg.PORT, () => console.log(`What's Tappenin'? platform running on ${cfg.BASE_URL}`));
   reviews.startScheduler();
   require('./report').startScheduler();
+  require('./backup').startScheduler();
 }
 module.exports = app;
