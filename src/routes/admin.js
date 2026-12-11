@@ -8,7 +8,7 @@ const { html, raw, esc, num, fmtDate, fmtDateTime } = require('../html');
 const { page, csrfField } = require('../layout');
 const { barChart, change, DAY } = require('../charts');
 const stats = require('../stats');
-const { dashboardBody, wentCard, tagUrl, upload, imageExt, wantsJson } = require('./app');
+const { dashboardBody, wentCard, tagUrl, upload, imageExt, wantsJson, savePhoto, removePhoto } = require('./app');
 const P = require('../pages');
 const D = require('../design');
 const TT = require('../tagtypes');
@@ -401,7 +401,7 @@ function adminPageEditor(req, u, p, data, errors = []) {
     <div class="grid gmain">
     <div class="edcol"><div class="card"><form method="post" action="${base}" ${P.hasPreview(p) ? html`data-preview="${base}/preview"` : ''}>${csrfField(req)}
       <div class="f"><label for="pn">Page name</label><input id="pn" name="page_name" value="${p.name}" maxlength="80"></div>
-      ${P.editorFields(P.kind(p), data, { logo: p.logo, logoUrls: { up: `${base}/logo?_csrf=${req.session.csrf}`, rm: `${base}/logo/remove` } })}<button class="btn" style="margin-top:8px">Save page</button></form></div>
+      ${P.editorFields(P.kind(p), data, { logo: p.logo, photo: p.photo, logoUrls: { up: `${base}/logo?_csrf=${req.session.csrf}`, rm: `${base}/logo/remove`, photoUp: `${base}/photo?_csrf=${req.session.csrf}`, photoRm: `${base}/photo/remove` } })}<button class="btn" style="margin-top:8px">Save page</button></form></div>
     
       <div class="card"><h2>Use on their tags</h2>${tags.length ? html`<form method="post" action="${base}/tags">${csrfField(req)}
         ${tags.map(t => html`<label class="check f"><input type="checkbox" name="tag" value="${t.id}" ${t.mode === 'page' && t.page_id === p.id ? 'checked' : ''}><span><b>${t.label || 'Untitled tag'}</b> <span class="mono hint">${t.code}</span></span></label>`)}
@@ -470,6 +470,18 @@ r.post('/customers/:id/pages/:pid/logo', (req, res) => {
     const matched = D.matchLogoColours(p, req.body);
     back(res, to, matched ? 'Logo updated, and the page colours now match it.' : 'Logo updated.');
   });
+});
+r.post('/customers/:id/pages/:pid/photo', (req, res) => {
+  upload.single('logo')(req, res, err => {
+    req.body = { ...(req.body || {}), _csrf: req.query._csrf };
+    if (!A.csrfOk(req)) return res.status(403).json({ ok: false, error: 'This form has expired. Refresh and try again.' });
+    const u = getCustomer(req), p = custPage(req); if (!u || !p) return res.status(404).json({ ok: false, error: 'Not found' });
+    res.json(savePhoto(p, req, err));
+  });
+});
+r.post('/customers/:id/pages/:pid/photo/remove', (req, res) => {
+  const u = getCustomer(req), p = custPage(req); if (!u || !p) return res.status(404).json({ ok: false });
+  removePhoto(p); res.json({ ok: true });
 });
 r.post('/customers/:id/pages/:pid/logo/remove', (req, res) => {
   const u = getCustomer(req), p = custPage(req); if (!u || !p) return res.status(404).send('Not found');

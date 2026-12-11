@@ -332,7 +332,7 @@ r.post('/pages/new', (req, res) => {
 
 function pageEditor(req, p, data, errors = []) {
   const wz = !errors.length && req.query.setup === '1' && P.hasPreview(p);
-  const logoUrls = { up: `/app/pages/${p.id}/logo?_csrf=${req.session.csrf}`, rm: `/app/pages/${p.id}/logo/remove` };
+  const logoUrls = { up: `/app/pages/${p.id}/logo?_csrf=${req.session.csrf}`, rm: `/app/pages/${p.id}/logo/remove`, photoUp: `/app/pages/${p.id}/photo?_csrf=${req.session.csrf}`, photoRm: `/app/pages/${p.id}/photo/remove` };
   return page(req, p.name, html`<div class="top"><div><h1>${p.name}</h1><p class="sub">${P.typeName(p)}</p></div>
     <div class="row"><a class="btn ghost" href="/p/${p.public_id}" target="_blank" rel="noopener">${P.hasPreview(p) ? 'View live page' : 'Preview'}</a><a class="btn ghost" href="/app/pages">All pages</a></div></div>
     ${errors.length ? html`<div class="flash err">${errors.map(e => html`${e}<br>`)}</div>` : ''}
@@ -342,7 +342,7 @@ function pageEditor(req, p, data, errors = []) {
     <div class="card"><form method="post" action="/app/pages/${p.id}" ${P.hasPreview(p) ? html`data-preview="/app/pages/${p.id}/preview"` : ''} ${wz ? html`class="wz" data-wizard` : ''}>${csrfField(req)}
       ${wz ? html`<input type="hidden" name="wizard" value="1"><div class="wz-top"><ol class="wz-prog" aria-label="Steps"></ol><a href="#" class="wz-all" data-wz-all>Show me everything</a></div>` : ''}
       <div class="f wz-name"><label for="pn">Page name <span class="hint">just for you</span></label><input id="pn" name="page_name" value="${p.name}" maxlength="80"></div>
-      ${wz ? P.editorSteps(P.kind(p), data, { logo: p.logo, logoUrls }) : P.editorFields(P.kind(p), data, { logo: p.logo, logoUrls })}
+      ${wz ? P.editorSteps(P.kind(p), data, { logo: p.logo, photo: p.photo, logoUrls }) : P.editorFields(P.kind(p), data, { logo: p.logo, photo: p.photo, logoUrls })}
       ${(() => { const tags = db.prepare('SELECT * FROM tags WHERE user_id=? ORDER BY id').all(req.user.id);
         const list = tags.length ? html`<input type="hidden" name="tags_present" value="1"><div class="f full" style="margin-top:6px"><span class="lbl" style="font-weight:700;font-size:14px;display:block;margin-bottom:6px">Tags that open this page</span>
           ${tags.map(t => html`<label class="check"><input type="checkbox" name="tag" value="${t.id}" ${t.mode === 'page' && t.page_id === p.id ? 'checked' : ''}><span><b>${t.label || 'Untitled tag'}</b> <span class="mono hint">${t.code}</span></span></label>`)}</div>` : '';
@@ -398,6 +398,7 @@ r.post('/pages/:id/delete', (req, res) => {
   const p = ownPage(req); if (!p) return res.status(404).send('Not found');
   db.prepare('DELETE FROM pages WHERE id=?').run(p.id);
   if (p.logo) fs.rm(path.join(cfg.DATA_DIR, 'uploads', p.logo), () => {});
+  if (p.photo) fs.rm(path.join(cfg.DATA_DIR, 'uploads', p.photo), () => {});
   audit(req.user.id, 'page_deleted', 'page', p.id, p.name);
   back(res, '/app/pages', 'Page deleted.');
 });
@@ -430,6 +431,34 @@ r.post('/pages/:id/logo', (req, res) => {
     back(res, to, matched ? 'Logo updated, and the page colours now match it.' : 'Logo updated.');
   });
 });
+// Headshot for business cards: uploads straight away, like the logo.
+r.post('/pages/:id/photo', (req, res) => {
+  upload.single('logo')(req, res, err => {
+    req.body = { ...(req.body || {}), _csrf: req.query._csrf };
+    if (!A.csrfOk(req)) return res.status(403).json({ ok: false, error: 'This form has expired. Refresh and try again.' });
+    const p = ownPage(req); if (!p) return res.status(404).json({ ok: false, error: 'Not found' });
+    res.json(savePhoto(p, req, err));
+  });
+});
+r.post('/pages/:id/photo/remove', (req, res) => {
+  const p = ownPage(req); if (!p) return res.status(404).json({ ok: false });
+  removePhoto(p); res.json({ ok: true });
+});
+function savePhoto(p, req, err) {
+  if (err) return { ok: false, error: err.code === 'LIMIT_FILE_SIZE' ? 'That image is over 2 MB.' : 'Upload failed.' };
+  const ext = req.file && imageExt(req.file.buffer);
+  if (!ext) return { ok: false, error: 'Please upload a PNG, JPG or WebP image.' };
+  const name = `${crypto.randomBytes(12).toString('hex')}.${ext}`;
+  fs.writeFileSync(path.join(cfg.DATA_DIR, 'uploads', name), req.file.buffer);
+  if (p.photo) fs.rm(path.join(cfg.DATA_DIR, 'uploads', p.photo), () => {});
+  db.prepare('UPDATE pages SET photo=?, updated_at=? WHERE id=?').run(name, Date.now(), p.id);
+  audit(req.user.id, 'photo_uploaded', 'page', p.id);
+  return { ok: true, logo: `/u/${name}` };
+}
+function removePhoto(p) {
+  if (p.photo) fs.rm(path.join(cfg.DATA_DIR, 'uploads', p.photo), () => {});
+  db.prepare('UPDATE pages SET photo=NULL WHERE id=?').run(p.id);
+}
 r.post('/pages/:id/logo/remove', (req, res) => {
   const p = ownPage(req); if (!p) return res.status(404).send('Not found');
   if (p.logo) fs.rm(path.join(cfg.DATA_DIR, 'uploads', p.logo), () => {});
@@ -631,4 +660,4 @@ r.post('/account/password', (req, res) => {
   back(res, '/app/account', 'Password updated.');
 });
 
-module.exports = { router: r, wentCard, dashboardBody, reviewSummary, accessBanner, tagUrl, upload, imageExt, wantsJson };
+module.exports = { savePhoto, removePhoto, router: r, wentCard, dashboardBody, reviewSummary, accessBanner, tagUrl, upload, imageExt, wantsJson };

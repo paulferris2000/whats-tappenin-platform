@@ -90,7 +90,7 @@ function parseForm(template, b) {
     if (!d.google_url && !d.tripadvisor_url && !d.other_url) errors.push('Add a Google or Tripadvisor review link, or an extra button.');
     parseWifi(d, b);
   } else if (template === 'card') {
-    for (const k of ['name', 'title', 'company', 'phone', 'address']) d[k] = clip(b[k], 120);
+    for (const k of ['name', 'title', 'company', 'phone', 'phone2', 'address']) d[k] = clip(b[k], 120);
     d.bio = clip(b.bio, 500);
     d.email = clip(b.email, 200);
     if (d.email && !validEmail(d.email)) errors.push("That email address doesn't look right.");
@@ -144,6 +144,12 @@ const logoBlock = (logo, { up, rm }) => html`<div class="logo-row" data-logo-box
     <div class="row"><label class="btn sm ghost">${logo ? 'Change logo' : 'Choose logo'}<input type="file" accept="image/png,image/jpeg,image/webp" data-logo-file hidden></label><button type="button" class="btn sm ghost" data-logo-remove ${logo ? '' : 'hidden'}>Remove</button></div>
     <label class="check" style="margin-top:8px"><input type="checkbox" data-logo-match checked><span>Match the page colours to my logo</span></label></div></div>`;
 
+// Headshot for business cards (shown in a circle). Uses the same instant-upload script as the logo.
+const photoBlock = (photo, { photoUp, photoRm } = {}) => photoUp ? html`<div class="logo-row f full" data-logo-box data-kind="photo" data-up="${photoUp}" data-rm="${photoRm}">
+  <div class="logo-thumb">${photo ? html`<img src="/u/${photo}" alt="">` : html`<span>+</span>`}</div>
+  <div class="logo-txt"><b>Your photo</b> <span class="hint">optional</span><p class="hint" data-logo-status>A friendly head-and-shoulders photo works best. It shows in a circle, and it's saved with your contact.</p>
+    <div class="row"><label class="btn sm ghost">${photo ? 'Change photo' : 'Choose photo'}<input type="file" accept="image/png,image/jpeg,image/webp" data-logo-file hidden></label><button type="button" class="btn sm ghost" data-logo-remove ${photo ? '' : 'hidden'}>Remove</button></div></div></div>` : '';
+
 // Extra fields for logo upload forms: lets the browser send the logo's colours with the file.
 const logoMatchFields = () => html`<label class="check" style="margin-top:10px"><input type="checkbox" name="use_colours" value="1" checked><span>Match the page to my logo's colours <span class="logo-preview hint"></span></span></label>
   <input type="hidden" name="logo_accent"><input type="hidden" name="logo_theme"><input type="hidden" name="logo_light">`;
@@ -186,6 +192,12 @@ function wifiFields(d = {}) {
     <p class="hint">Leave both blank to hide it.</p></details>`;
 }
 
+const cardFields = d => html`${field('name', 'Full name', d.name)}${field('title', 'Job title', d.title, { hint: 'optional', placeholder: 'e.g. Owner' })}
+    ${field('company', 'Company', d.company, { hint: 'optional' })}${field('phone', 'Mobile', d.phone, { type: 'tel', hint: 'optional' })}
+    ${field('phone2', 'Office phone', d.phone2, { type: 'tel', hint: 'optional' })}${field('email', 'Email', d.email, { type: 'email', hint: 'optional' })}
+    ${field('website', 'Website', d.website, { hint: 'optional' })}${field('address', 'Address', d.address, { hint: 'optional: guests can tap it for directions' })}
+    ${field('bio', 'About you', d.bio, { full: true, area: true, hint: 'optional: a line or two about what you do' })}`;
+
 // Pieces shared by the full editor and the step-by-step flow for new pages.
 const wifiPos = d => html`<div class="f full"><span class="lbl">Where the Wi-Fi shows</span><div class="choice" role="radiogroup" aria-label="Where the Wi-Fi shows">
       <label><input type="radio" name="wifi_pos" value="" ${d.wifi_pos === 'after' ? '' : 'checked'}> Near the top</label>
@@ -210,7 +222,7 @@ function linkButtons(d) {
 }
 
 // Step-by-step version of the editor for a brand new page: same fields, one step at a time.
-function editorSteps(template, d = {}, { logo = '', logoUrls = null } = {}) {
+function editorSteps(template, d = {}, { logo = '', photo = '', logoUrls = null } = {}) {
   const step = (title, hint, body, { optional = false } = {}) => html`<section class="wz-step" data-title="${title}"><h2 class="wz-h">${title}${optional ? html` <span class="hint">optional</span>` : ''}</h2><p class="hint wz-hint">${hint}</p>${body}</section>`;
   const grid = b => html`<div class="fgrid">${b}</div>`;
   const look = step('Make it yours', 'Add your logo and pick a look. The phone shows each change straight away.', grid(themePicker(d, { logo, collapse: true, logoUrls })));
@@ -223,10 +235,7 @@ function editorSteps(template, d = {}, { logo = '', logoUrls = null } = {}) {
     ${step('Anything else?', 'Skip this if you like. You can add these any time.', grid(html`${field('other_label', 'Extra button text', d.other_label, { hint: 'e.g. Gift vouchers', placeholder: 'e.g. Gift vouchers' })}
       ${field('other_url', 'Extra button link', d.other_url, { placeholder: 'https://…' })}${wifiFields(d)}${socialFields(d)}`), { optional: true })}`;
   if (template === 'card') return html`
-    ${step('Your details', 'What goes on your card. Skip anything you don\'t want to share.', grid(html`${field('name', 'Full name', d.name)}${field('title', 'Job title', d.title)}
-      ${field('company', 'Company', d.company)}${field('phone', 'Phone', d.phone, { type: 'tel' })}
-      ${field('email', 'Email', d.email, { type: 'email' })}${field('website', 'Website', d.website)}
-      ${field('address', 'Address', d.address, { full: true, hint: 'optional' })}${field('bio', 'Short bio', d.bio, { full: true, area: true, hint: 'optional' })}`))}
+    ${step('Your details', 'What goes on your card. Skip anything you don\'t want to share.', grid(html`${photoBlock(photo, logoUrls || {})}${cardFields(d)}`))}
     ${look}
     ${step('Social links', 'Their logos show on your card.', grid(socialFields(d)), { optional: true })}`;
   if (template === 'guide') return html`
@@ -244,7 +253,7 @@ function editorSteps(template, d = {}, { logo = '', logoUrls = null } = {}) {
   return editorFields(template, d, { logo, logoUrls });
 }
 
-function editorFields(template, d = {}, { logo = '', logoUrls = null } = {}) {
+function editorFields(template, d = {}, { logo = '', photo = '', logoUrls = null } = {}) {
   const extras = (more = '') => html`<h3 class="f full ed-h">Optional extras <span class="hint">open any you want to use</span></h3>${more}${socialFields(d)}${themePicker(d, { logo, collapse: true, logoUrls })}`;
   const common = extras();
   if (template === 'direct') return html`<div class="fgrid">${field('url', 'Web address the tag opens', ((d.links || [])[0] || {}).url, { full: true, placeholder: 'https://…', hint: 'e.g. a booking page, PDF menu or website' })}</div>
@@ -260,11 +269,7 @@ function editorFields(template, d = {}, { logo = '', logoUrls = null } = {}) {
     <p class="hint">Google and Tripadvisor don't allow offering rewards for reviews or only asking happy customers, so this page invites everyone equally.</p>`;
   if (template === 'card') {
     return html`<div class="fgrid">
-    ${field('name', 'Full name', d.name)}${field('title', 'Job title', d.title)}
-    ${field('company', 'Company', d.company)}${field('phone', 'Phone', d.phone, { type: 'tel' })}
-    ${field('email', 'Email', d.email, { type: 'email' })}${field('website', 'Website', d.website)}
-    ${field('address', 'Address', d.address, { full: true, hint: 'optional' })}
-    ${field('bio', 'Short bio', d.bio, { full: true, area: true, hint: 'optional' })}
+    ${photoBlock(photo, logoUrls || {})}${cardFields(d)}
     ${common}</div>`;
   }
   if (template === 'guide') {
@@ -312,6 +317,24 @@ h2{font-size:18px;margin:0 0 6px;font-stretch:108%}
 .copyb{border:0;background:var(--btn);color:var(--btnink);border-radius:10px;padding:10px 14px;font-weight:700;cursor:pointer;font-family:inherit}
 .soc{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:6px}.soc a{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;text-decoration:none;transition:transform .15s}.soc a:active{transform:scale(.92)}.soc svg{width:24px;height:24px}
 .follow h2{text-align:center;font-size:15px;margin:0 0 12px}
+.bc-band{background:var(--band,var(--hero));height:170px;display:flex;justify-content:flex-start;align-items:flex-start;padding:16px}
+.bc-band .bc-logo{max-height:40px;max-width:96px;object-fit:contain;background:#fff;border-radius:12px;padding:6px 10px}.bc-band .bc-logo.on-dark{background:#141414}
+.card.bc{margin-top:-90px;text-align:center;padding:0 20px 22px}
+.bc-av{width:132px;height:132px;margin:-0px auto 14px;transform:translateY(-40px);margin-bottom:-26px;border-radius:50%;border:5px solid var(--card);background:var(--card);box-shadow:0 10px 30px -12px rgba(0,0,0,.45);overflow:hidden;display:grid;place-items:center}
+.bc-photo{width:100%;height:100%;object-fit:cover}
+.bc-av-logo{width:100%;height:100%;display:grid;place-items:center;background:#fff}.bc-av-logo img{max-width:78%;max-height:78%;object-fit:contain}
+.bc-init{width:100%;height:100%;display:grid;place-items:center;background:var(--btn);color:var(--btnink);font-size:44px;font-weight:800;font-stretch:112%}
+.bc-name{font-size:28px;line-height:1.15;font-stretch:112%;font-weight:800;margin:0}
+.bc-role{margin:6px 0 0;font-weight:600}.bc-co{margin:2px 0 0;color:var(--muted)}
+.bc-quick{display:flex;justify-content:center;gap:10px;margin:20px 0 18px;flex-wrap:wrap}
+.bc-quick a{flex:1 1 0;min-width:64px;max-width:96px;display:flex;flex-direction:column;align-items:center;gap:6px;text-decoration:none;color:var(--ink);font-size:12.5px;font-weight:600}
+.bc-quick a span{width:52px;height:52px;border-radius:16px;display:grid;place-items:center;background:var(--soft);color:var(--ink);transition:transform .15s}.bc-quick a:active span{transform:scale(.94)}
+.bc-quick svg,.bc-ic svg,.b svg{width:22px;height:22px}
+.bc-rows{padding:6px 18px}
+.bc-row{display:flex;gap:14px;align-items:center;padding:13px 0;border-bottom:1px solid var(--line);text-decoration:none;color:var(--ink)}.bc-row:last-child{border:0}
+.bc-row>span:last-child{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere;font-weight:600}.bc-row small{font-weight:500;color:var(--muted);font-size:12.5px}
+.bc-ic{flex:0 0 40px;height:40px;border-radius:12px;display:grid;place-items:center;background:var(--soft);color:var(--ink)}
+.bc-bio{margin:0;white-space:pre-line;opacity:.85}
 .foot{text-align:center;font-size:12.5px;color:var(--muted);margin-top:26px}.foot a{color:var(--muted)}
 `;
 
@@ -327,13 +350,25 @@ const themeKey = v => THEMES[v] ? v : 'classic';
 function themeVars(theme, accent) {
   const t = THEMES[themeKey(theme)], a = hex(accent), on = onColor(a);
   const val = v => v === 'A' ? a : v === 'ON' ? on : v;
-  return ['bg', 'card', 'cardline', 'ink', 'muted', 'line', 'soft', 'hero', 'heroink', 'btn', 'btnink', 'altline'].map(k => `--${k}:${val(t[k])}`).join(';');
+  return ['bg', 'card', 'cardline', 'ink', 'muted', 'line', 'soft', 'hero', 'heroink', 'btn', 'btnink', 'altline'].map(k => `--${k}:${val(t[k])}`).join(';')
+    // Business-card band: the theme's header colour, or the accent when the header would vanish into the page.
+    + `;--band:${val(t.hero === t.bg ? 'A' : t.hero)}`;
 }
 
 function onColor(hexv) {
   const n = parseInt(hexv.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
   return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? '#141414' : '#ffffff';
 }
+// Simple line icons for the business card.
+const ico = d => raw(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`);
+const ICON = {
+  phone: ico('<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/>'),
+  mail: ico('<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/>'),
+  globe: ico('<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>'),
+  pin: ico('<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/>'),
+  chat: ico('<path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.5 8.5 0 0 1-3.8-.9L3 21l1.9-5.2A8.4 8.4 0 0 1 12 3a8.4 8.4 0 0 1 9 8.5z"/>'),
+  save: ico('<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>'),
+};
 const STAR = raw('<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/></svg>');
 
 function publicShell(title, accent, inner, { desc = '', theme = 'classic' } = {}) {
@@ -377,15 +412,28 @@ function renderPage(page, { tagCode = '' } = {}) {
       <div class="wrap"><div class="card"><div class="stars">${STAR}${STAR}${STAR}${STAR}${STAR}</div>${btns}</div>${wifiCard(d)}${socialRow(d, go)}</div>`, { theme: d.theme });
   }
   if (page.template === 'card') {
-    const rows = [['Phone', d.phone, d.phone && 'tel:' + d.phone.replace(/[^\d+]/g, '')], ['Email', d.email, d.email && 'mailto:' + d.email], ['Website', d.website && d.website.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''), d.website && go('website')], ['Address', d.address, '']].filter(r => r[1]);
+    const tel = v => 'tel:' + String(v).replace(/[^\d+]/g, '');
+    const site = d.website && d.website.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
+    const maps = d.address && 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(d.address);
+    const wa = shownSocials(d).includes('whatsapp') && go('social-whatsapp');
+    const initials = String(d.name || '?').trim().split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
+    const photo = page.photo ? html`<img class="bc-photo" src="/u/${page.photo}" alt="${d.name}">` : '';
+    const mark = page.logo ? html`<img class="bc-logo ${d.logo_light ? 'on-dark' : ''}" src="/u/${page.logo}" alt="${d.company || ''}">` : '';
+    const quick = [d.phone && ['Call', tel(d.phone), 'phone'], d.email && ['Email', 'mailto:' + d.email, 'mail'], wa && ['WhatsApp', wa, 'chat'], d.website && ['Website', go('website'), 'globe'], maps && ['Directions', maps, 'pin']].filter(Boolean).slice(0, 4);
+    const rows = [d.phone && ['phone', 'Mobile', d.phone, tel(d.phone)], d.phone2 && ['phone', 'Office', d.phone2, tel(d.phone2)], d.email && ['mail', 'Email', d.email, 'mailto:' + d.email], d.website && ['globe', 'Website', site, go('website')], d.address && ['pin', 'Address', d.address, maps]].filter(Boolean);
     return publicShell(d.name || 'Contact', d.accent, html`
-      <div class="hero">${logo}<h1>${d.name}</h1><p>${[d.title, d.company].filter(Boolean).join(' · ')}</p></div>
-      <div class="wrap"><div class="card"><a class="b" href="/p/${page.public_id}/contact.vcf">Save contact</a>
-        ${d.phone ? html`<a class="b alt" href="tel:${d.phone.replace(/[^\d+]/g, '')}">Call</a>` : ''}</div>
-      <div class="card">${rows.map(([l, v, h]) => html`<div class="row"><span>${l}</span><b>${h ? html`<a href="${h}">${v}</a>` : v}</b></div>`)}
-        ${d.bio ? html`<p style="margin:12px 2px 0;color:#444">${d.bio}</p>` : ''}
-        ${shownSocials(d).length ? html`<div style="margin-top:16px">${socialRow(d, go, { card: false })}</div>` : ''}
-      </div></div>`, { theme: d.theme });
+      <div class="bc-band">${photo && mark ? mark : ''}</div>
+      <div class="wrap"><div class="card bc">
+        <div class="bc-av">${photo || (mark ? html`<span class="bc-av-logo">${mark}</span>` : html`<span class="bc-init">${initials}</span>`)}</div>
+        <h1 class="bc-name">${d.name}</h1>
+        ${d.title ? html`<p class="bc-role">${d.title}</p>` : ''}${d.company ? html`<p class="bc-co">${d.company}</p>` : ''}
+        ${quick.length ? html`<div class="bc-quick">${quick.map(([l, h, i]) => html`<a href="${h}" ${i === 'pin' || i === 'globe' ? html`target="_blank" rel="noopener"` : ''}><span>${ICON[i]}</span>${l}</a>`)}</div>` : ''}
+        <a class="b" href="/p/${page.public_id}/contact.vcf">${ICON.save}Save contact</a>
+      </div>
+      ${rows.length ? html`<div class="card bc-rows">${rows.map(([i, l, v, h]) => html`<a class="bc-row" href="${h}" ${i === 'pin' || i === 'globe' ? html`target="_blank" rel="noopener"` : ''}><span class="bc-ic">${ICON[i]}</span><span><small>${l}</small>${v}</span></a>`)}</div>` : ''}
+      ${d.bio ? html`<div class="card"><h2>About</h2><p class="bc-bio">${d.bio}</p></div>` : ''}
+      ${shownSocials(d).length ? html`<div class="card follow"><h2>Connect</h2>${socialRow(d, go, { card: false })}</div>` : ''}
+      </div>`, { theme: d.theme, desc: [d.title, d.company].filter(Boolean).join(' · ') });
   }
   if (page.template === 'guide') {
     return publicShell(d.property || 'Guest guide', d.accent, html`
@@ -434,10 +482,23 @@ function vcard(page) {
   if (d.company) lines.push(`ORG:${e(d.company)}`);
   if (d.title) lines.push(`TITLE:${e(d.title)}`);
   if (d.phone) lines.push(`TEL;TYPE=CELL:${e(d.phone)}`);
+  if (d.phone2) lines.push(`TEL;TYPE=WORK,VOICE:${e(d.phone2)}`);
   if (d.email) lines.push(`EMAIL;TYPE=INTERNET:${e(d.email)}`);
   if (d.website) lines.push(`URL:${e(d.website)}`);
   if (d.address) lines.push(`ADR;TYPE=WORK:;;${e(d.address)};;;;`);
   if (d.bio) lines.push(`NOTE:${e(d.bio)}`);
+  // Include the headshot (or the logo) so the contact saves with a picture. Phones read JPEG and PNG.
+  const pic = [page.photo, page.logo].find(f => f && /\.(jpg|png)$/.test(f));
+  if (pic) {
+    try {
+      const buf = require('fs').readFileSync(require('path').join(cfg.DATA_DIR, 'uploads', pic));
+      if (buf.length <= 400 * 1024) {
+        const b64 = buf.toString('base64'), first = `PHOTO;ENCODING=b;TYPE=${pic.endsWith('png') ? 'PNG' : 'JPEG'}:`;
+        const folded = (first + b64).match(/.{1,74}/g);
+        lines.push(folded[0], ...folded.slice(1).map(x => ' ' + x));
+      }
+    } catch { /* picture missing: save the contact without it */ }
+  }
   lines.push('END:VCARD');
   return lines.join('\r\n');
 }
