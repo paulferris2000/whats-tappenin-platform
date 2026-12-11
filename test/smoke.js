@@ -445,6 +445,26 @@ globalThis.fetch = async (url, opts = {}) => {
   const cpid = db.prepare('SELECT public_id FROM pages WHERE id=?').get(cardId).public_id;
   r = await cust.req(`/p/${cpid}/contact.vcf`);
   ok(r.status === 200 && r.text_.includes('FN:Sam Smith') && r.text_.includes('ORG:Corner\\, Café'), 'vCard download works and escapes commas');
+  r = await cust.req(`/p/${cpid}`);
+  ok(r.text_.includes('bc-init') && r.text_.includes('>SS<'), 'a card with no photo or logo shows initials');
+  {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    const tok = await cust.csrf(`/app/pages/${cardId}`);
+    const fd = new FormData(); fd.append('logo', new Blob([png], { type: 'image/png' }), 'me.png');
+    let res = await fetch(base + `/app/pages/${cardId}/photo?_csrf=${encodeURIComponent(tok)}`, { method: 'POST', headers: { cookie: cust.cookie, accept: 'application/json' }, body: fd });
+    let j = await res.json();
+    ok(res.status === 200 && j.ok && db.prepare('SELECT photo FROM pages WHERE id=?').get(cardId).photo, 'card photo uploads straight away');
+    db.prepare('UPDATE pages SET data=? WHERE id=?').run(JSON.stringify({ name: 'Sam Smith', phone: '+44 7700 900000', phone2: '+44 28 9000 0000', email: 'sam@cafe.test' }), cardId);
+    r = await cust.req(`/p/${cpid}`);
+    ok(r.text_.includes('bc-photo') && r.text_.includes('Office') && r.text_.includes('tel:+442890000000'), 'card shows the photo and office phone');
+    r = await cust.req(`/p/${cpid}/contact.vcf`);
+    ok(r.text_.includes('PHOTO;ENCODING=b;TYPE=PNG:') && r.text_.includes('TEL;TYPE=WORK,VOICE:+44 28 9000 0000') && r.text_.split('\r\n').every(l => l.length <= 75), 'saved contact includes the photo and office phone');
+    q = await cust.req(`/app/pages/${cardId}`);
+    ok(q.text_.includes('data-kind="photo"') && q.text_.includes('name="phone2"'), 'card editor asks for a photo and office phone');
+    res = await fetch(base + `/app/pages/${cardId}/photo/remove`, { method: 'POST', headers: { cookie: cust.cookie, accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ _csrf: tok }) });
+    j = await res.json();
+    ok(j.ok && !db.prepare('SELECT photo FROM pages WHERE id=?').get(cardId).photo, 'card photo can be removed');
+  }
 
   console.log('Tag sections, types & bulk actions');
   {
