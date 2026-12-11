@@ -740,7 +740,7 @@ globalThis.fetch = async (url, opts = {}) => {
   {
     const pid = db.prepare("SELECT id FROM pages WHERE user_id=? AND template='reviews'").get(custId).id;
     let q = await cust.req(`/app/pages/${pid}`);
-    ok(q.text_.includes('Tags that open this page') && q.text_.includes("don't write it onto a tag") && q.text_.includes('class="savebar"'), 'customer page editor has tag ticks, a share-link warning and one save bar');
+    ok(q.text_.includes('Tags that open this page') && q.text_.includes("Your tags already open this page") && q.text_.includes('class="savebar"'), 'customer page editor has tag ticks, a share-link warning and one save bar');
     await cust.post(`/app/pages/${pid}/tags`, { tag: String(tags[1].id) }, `/app/pages/${pid}`);
     ok(db.prepare('SELECT page_id FROM tags WHERE id=?').get(tags[1].id).page_id === pid, 'customer can point tags at a page from the page');
     const other = db.prepare("SELECT id FROM tags WHERE batch='QS1'").get().id;
@@ -912,6 +912,27 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(P.parseForm('guide', { property: 'S', wifi_pos: 'sideways' }).data.wifi_pos === '', 'only known Wi-Fi positions are kept');
     const ed = String(P.editorFields('guide', data));
     ok(ed.includes('data-rep-up') && ed.includes('data-rep-down') && ed.includes('name="wifi_pos"'), 'guide editor has section arrows and the Wi-Fi position choice');
+  }
+  console.log('Easier setup');
+  {
+    const pw = A.hashPassword('fresh-password-123');
+    const nid = db.prepare("INSERT INTO users (email, name, business_name, password_hash, role, created_at) VALUES ('fresh@new.test','Fresh Person','Fresh Bakes',?,'customer',?)").run(pw, Date.now()).lastInsertRowid;
+    const fresh = new Client();
+    await fresh.req('/login', { method: 'POST', form: { email: 'fresh@new.test', password: 'fresh-password-123' } });
+    let q = await fresh.req('/app');
+    ok(q.text_.includes("Let's get you set up") && !q.text_.includes('tags are live') && !q.text_.includes('Choose a plan to activate your tags'), 'new customer sees one setup checklist, not mixed messages');
+    ok(q.text_.includes('class="now"') && q.text_.includes('href="/app/billing"'), 'checklist highlights the next step with a button');
+    q = await fresh.req('/app/pages/new');
+    ok(q.text_.includes('class="ptype"') && q.text_.includes('class="sketch"') && !q.text_.includes('name="name"'), 'page types are picture cards with no name box');
+    q = await fresh.post('/app/pages/new', { template: 'reviews' }, '/app/pages/new');
+    const fp = db.prepare('SELECT * FROM pages WHERE user_id=?').get(nid);
+    ok(q.status === 302 && fp && fp.name === 'Fresh Bakes reviews', 'tapping a page type goes straight to the editor with a name filled in');
+    await fresh.post('/app/pages/new', { template: 'reviews' }, '/app/pages/new');
+    ok(db.prepare("SELECT 1 FROM pages WHERE user_id=? AND name='Fresh Bakes reviews 2'").get(nid), 'a second page of the same type gets its own name');
+    q = await fresh.req(`/app/pages/${fp.id}`);
+    ok(q.text_.includes('How do I find my Google review link?') && q.text_.includes('class="linkbtn"') && !q.text_.includes('<h2>Delete page</h2>'), 'editor explains the Google link and keeps Delete as a small link');
+    q = await fresh.req('/app');
+    ok(/class="done"[\s\S]*Make your page/.test(q.text_), 'checklist ticks off steps as they are done');
   }
   console.log('Delete customer');
   r = await admin.post(`/admin/customers/${custId}/delete`, { confirm: 'sam@cafe.test' }, `/admin/customers/${custId}`);

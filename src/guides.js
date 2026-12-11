@@ -29,10 +29,10 @@ const GUIDES = [
     intro: 'You can change a tag\'s destination as often as you like. The chip itself never needs reprogramming.',
     steps: [
       ['Open the tag', 'Go to My tags and click Edit next to the tag.', ['/app/tags', 'Open My tags']],
-      ['Give it a name', 'Add a name that\'s just for you, like "Table 4" or "Front desk", so you can tell your tags apart.'],
+      ['Give it a name', 'Open "Rename or switch off" and add a name that\'s just for you, like "Table 4" or "Front desk", so you can tell your tags apart.'],
       ['Pick a destination', 'On the tag\'s screen, choose one of your pages under "Choose what it opens". To send a tag straight to a website, create a "Straight to a link" page first.'],
       ['Save', 'Click Save changes. The next tap goes to the new place straight away.'],
-      ['Switch it off if needed', 'Untick "Tag switched on" to pause a tag without losing its settings. Customers will see a polite "not available" page.'],
+      ['Switch it off if needed', 'In "Rename or switch off", untick "Tag switched on" to pause a tag without losing its settings. Customers will see a polite "not available" page.'],
     ],
   },
   {
@@ -50,13 +50,13 @@ const GUIDES = [
     slug: 'create-a-page', group: 'Pages', title: 'Create a hosted page', time: '5 min',
     intro: 'Pages are mobile web pages we host for you, so customers see something branded rather than a bare link.',
     steps: [
-      ['Choose a page type', 'Go to Pages and click New page. Pick a Review page, Contact card, Guest guide or Links page.', ['/app/pages/new', 'Create a page']],
+      ['Choose a page type', 'Go to Pages and click New page. Tap the kind of page you want: Review page, Digital business card, Guest guide or Links page. We give it a name for you, and you can change it at the top of the editor.', ['/app/pages/new', 'Create a page']],
       ['Fill in the details', 'Add your wording, links and contact details. For a review page, paste your Google and/or Tripadvisor review links (see "Find your Google review link").'],
       ['Watch the preview', 'The phone beside the form updates as you type, so you can see exactly what customers will see. On a phone, tap Preview at the top to flip between editing and the preview.'],
       ['Add your logo', 'Open "Logo, theme and colours" and choose your logo. It uploads straight away. A PNG with a transparent background looks best.'],
       ['Point a tag at it and save', 'Tick the tags that should open it under "Tags that open this page", then press Save page. Nothing changes for customers until you save.', ['/app/pages', 'Open Pages']],
     ],
-    tip: 'Shortcut: on a tag with no page yet, the Design panel on the tag\'s screen can create a page with your logo and theme in one go.',
+    tip: 'Shortcut: on a tag\'s screen, "create a new page" makes a page and points that tag at it in one go.',
   },
   {
     slug: 'design-and-branding', group: 'Pages', title: 'Themes, colours and your logo', time: '3 min',

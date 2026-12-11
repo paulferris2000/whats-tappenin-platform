@@ -12,6 +12,23 @@ const TEMPLATES = {
 };
 // "Straight to a link" is stored as a links page with direct:true (no schema change needed).
 const REAL = ['reviews', 'card', 'guide', 'links'];
+// Small drawing of each page type for the "Create a page" cards.
+const SKETCH = {
+  reviews: '<i class="sk-hero"></i><i class="sk-stars">★★★★★</i><i class="sk-btn"></i><i class="sk-btn alt"></i>',
+  card: '<i class="sk-face"></i><i class="sk-line"></i><i class="sk-line short"></i><i class="sk-btn"></i><i class="sk-btn alt"></i>',
+  guide: '<i class="sk-hero"></i><i class="sk-box"></i><i class="sk-box"></i><i class="sk-box"></i>',
+  links: '<i class="sk-hero"></i><i class="sk-btn"></i><i class="sk-btn alt"></i><i class="sk-btn alt"></i><i class="sk-btn alt"></i>',
+  direct: '<i class="sk-arrow">→</i><i class="sk-line"></i><i class="sk-line short"></i>',
+};
+const typeSketch = k => raw(`<span class="sketch" aria-hidden="true">${SKETCH[k] || ''}</span>`);
+// A sensible starting name, so nobody has to invent one before they can begin.
+function defaultName(template, user = {}, taken = []) {
+  const biz = (user.business_name || '').trim();
+  const base = { reviews: biz ? `${biz} reviews` : 'Review page', card: user.name ? `${user.name.split(' ')[0]}'s card` : 'Business card', guide: 'Guest guide', links: biz ? `${biz} links` : 'Links page', direct: 'Link' }[template] || 'New page';
+  let name = base.slice(0, 74), n = 2;
+  while (taken.includes(name)) name = `${base.slice(0, 74)} ${n++}`;
+  return name;
+}
 const kind = p => { if (p.template !== 'links') return p.template; try { return JSON.parse(p.data || '{}').direct ? 'direct' : 'links'; } catch { return 'links'; } };
 const typeName = p => (TEMPLATES[kind(p)] || { name: p.template }).name;
 const dbTemplate = k => (k === 'direct' ? 'links' : k);
@@ -136,6 +153,13 @@ function socialFields(d = {}) {
     <div class="fgrid">${SOCIALS.map(k => field(`socials[${k}]`, SOCIAL_NAMES[k], s[k], { placeholder: k === 'whatsapp' ? '07… or https://wa.me/…' : k === 'linkedin' ? 'https://www.linkedin.com/company/…' : HANDLE_URL[k] ? '@username or link' : 'https://…' }))}</div></details>`;
 }
 
+// "How do I find this?" right under the Google review link box.
+const googleHelp = () => html`<details class="howto f full"><summary>How do I find my Google review link?</summary><ol>
+  <li>On a computer, search Google for your business name while signed in to the Google account that manages it.</li>
+  <li>In your business panel at the top, click <b>Ask for reviews</b> (sometimes called <b>Get more reviews</b>).</li>
+  <li>Copy the link it shows. It usually starts with <b>https://g.page/r/</b>. Paste it in the box above.</li></ol>
+  <p class="hint">Connected Google in Reviews? There's a <b>Copy review link</b> button there too. Can't see "Ask for reviews"? You need to be an owner or manager of the profile. <a href="/app/guides/find-google-review-link" target="_blank" rel="noopener">Full guide</a></p></details>`;
+
 function wifiFields(d = {}) {
   const on = d.wifi_name || d.wifi_password;
   return html`<details class="box f full" ${on ? 'open' : ''}><summary><b>Wi-Fi</b> <span class="hint">${on ? 'added' : 'optional'}: show your guest Wi-Fi with a Copy button</span></summary>
@@ -151,7 +175,7 @@ function editorFields(template, d = {}, { logo = '', logoUrls = null } = {}) {
   if (template === 'reviews') return html`<div class="fgrid">
     ${field('business', 'Business name', d.business)}
     ${field('message', 'Message', d.message, { placeholder: 'Thanks for visiting! We\'d love to hear what you thought.' })}
-    ${field('google_url', 'Google review link', d.google_url, { full: true, hint: 'From Google Business Profile → "Ask for reviews"', placeholder: 'https://g.page/r/…/review' })}
+    ${field('google_url', 'Google review link', d.google_url, { full: true, placeholder: 'https://g.page/r/…/review' })}${googleHelp()}
     ${field('tripadvisor_url', 'Tripadvisor review link', d.tripadvisor_url, { full: true, placeholder: 'https://www.tripadvisor.co.uk/UserReviewEdit-…' })}
     ${field('other_label', 'Extra button text', d.other_label, { hint: 'optional: shown exactly as typed', placeholder: 'e.g. Gift vouchers' })}
     ${field('other_url', 'Extra button link', d.other_url, { hint: 'optional', placeholder: 'https://…' })}
@@ -181,7 +205,7 @@ function editorFields(template, d = {}, { logo = '', logoUrls = null } = {}) {
     ${field('checkin', 'Check-in', d.checkin, { placeholder: 'From 3pm' })}${field('checkout', 'Check-out', d.checkout, { placeholder: 'By 11am' })}
     ${field('contact_email', 'Host email', d.contact_email, { type: 'email', hint: 'optional' })}
     <details class="box f full" ${d.google_url || d.tripadvisor_url ? 'open' : ''}><summary><b>Review buttons</b> <span class="hint">${d.google_url || d.tripadvisor_url ? 'added' : 'optional'}: ask guests for a review at the end of the guide</span></summary>
-    <div class="fgrid" style="margin-top:10px">${field('google_url', 'Google review link', d.google_url, { full: true, hint: 'From Google Business Profile → "Ask for reviews"', placeholder: 'https://g.page/r/…/review' })}
+    <div class="fgrid" style="margin-top:10px">${field('google_url', 'Google review link', d.google_url, { full: true, placeholder: 'https://g.page/r/…/review' })}${googleHelp()}
     ${field('tripadvisor_url', 'Tripadvisor review link', d.tripadvisor_url, { full: true, placeholder: 'https://www.tripadvisor.co.uk/UserReviewEdit-…' })}</div>
     <p class="hint">Clicks count as review clicks on your dashboard. Google and Tripadvisor don't allow rewards for reviews, so every guest is invited equally.</p></details>${common}
     </div><h3 style="margin:8px 0 10px">Sections <span class="hint">e.g. House rules, Heating, Bins, Local tips. Use the arrows to change the order.</span></h3>
@@ -372,4 +396,4 @@ const previewPane = () => html`<div class="card livep"><div class="livep-h"><b>L
   <p class="hint livep-note">This is how it looks on a phone. Remember to save to make your changes live.</p></div>`;
 const previewToggle = () => html`<div class="seg" role="group" aria-label="Edit or preview"><button type="button" class="on" data-seg="edit">Edit</button><button type="button" data-seg="preview">Preview</button></div>`;
 
-module.exports = { previewHtml, hasPreview, previewPane, previewToggle, SOCIALS, kind, typeName, dbTemplate, directUrl, REAL, hex, THEMES, themeKey, themePicker, logoMatchFields, TEMPLATES, parseForm, editorFields, renderPage, clickTarget, vcard, noticePage, publicShell };
+module.exports = { typeSketch, defaultName, previewHtml, hasPreview, previewPane, previewToggle, SOCIALS, kind, typeName, dbTemplate, directUrl, REAL, hex, THEMES, themeKey, themePicker, logoMatchFields, TEMPLATES, parseForm, editorFields, renderPage, clickTarget, vcard, noticePage, publicShell };
