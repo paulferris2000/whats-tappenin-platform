@@ -6,6 +6,7 @@ const { db, audit } = require('../db');
 const cfg = require('../config');
 const A = require('../auth');
 const mail = require('../mail');
+const R = require('../referral');
 
 const r = express.Router();
 const none = multer({ limits: { fields: 40, fieldSize: 8000, files: 0 } }).none();
@@ -35,16 +36,18 @@ r.post('/', (req, res, next) => {
       products: clip(b.products, 300), message: clip(b.message, 4000),
       marketing_consent: /^(yes|on|true)$/i.test(clip(b.marketing_consent, 10)) ? 1 : 0,
       consent_wording: clip(b.consent_wording, 300),
+      phone: clip(b.phone, 40), referred_by: R.slug(clip(b.ref, 60)),
     };
     if (!e.name || !A.validEmail(e.email)) return res.status(400).json({ ok: false, error: 'missing_fields' });
-    const id = db.prepare(`INSERT INTO enquiries (kind,name,email,business_name,business_type,products,message,marketing_consent,consent_wording,created_at)
-      VALUES (@kind,@name,@email,@business_name,@business_type,@products,@message,@marketing_consent,@consent_wording,@created_at)`).run({ ...e, created_at: Date.now() }).lastInsertRowid;
+    const id = db.prepare(`INSERT INTO enquiries (kind,name,email,business_name,business_type,products,message,marketing_consent,consent_wording,phone,referred_by,created_at)
+      VALUES (@kind,@name,@email,@business_name,@business_type,@products,@message,@marketing_consent,@consent_wording,@phone,@referred_by,@created_at)`).run({ ...e, created_at: Date.now() }).lastInsertRowid;
     audit(null, 'enquiry_received', 'enquiry', id, e.email);
     res.json({ ok: true });
     // Email in the background so the visitor isn't kept waiting.
     const text = [
       `New ${e.kind === 'register' ? 'register-interest' : 'contact'} enquiry from the website`, '',
-      `Name: ${e.name}`, `Email: ${e.email}`,
+      `Name: ${e.name}`, `Email: ${e.email}`, e.phone ? `Phone: ${e.phone}` : null,
+      e.referred_by ? `Referred by: ${R.label(e.referred_by)}` : null,
       e.business_name ? `Business: ${e.business_name}` : null, e.business_type ? `Business type: ${e.business_type}` : null,
       e.products ? `Interested in: ${e.products}` : null, `Marketing emails: ${e.marketing_consent ? 'yes, opted in' : 'no'}`,
       '', e.message ? `Message:\n${e.message}` : '(no message)', '',
