@@ -1006,6 +1006,19 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(db.prepare('SELECT tags_to_post FROM users WHERE id=?').get(uid).tags_to_post === 0, 'admin can mark extra tags as posted');
     B._setStripe(require('stripe')('sk_test_dummy'));
   }
+  {
+    // One-off move of existing customers onto Basic, with extra tags for anything beyond 1.
+    const mid = db.prepare("INSERT INTO users (email, name, role, created_at) VALUES ('premig@test.co.uk','Pre','customer',?)").run(Date.now()).lastInsertRowid;
+    const free3 = db.prepare('SELECT id FROM tags WHERE user_id IS NULL LIMIT 3').all();
+    for (const t of free3) db.prepare('UPDATE tags SET user_id=? WHERE id=?').run(mid, t.id);
+    const keep = db.prepare("SELECT id, plan_key FROM users WHERE email='limits@test.co.uk'").get();
+    db.prepare("DELETE FROM settings WHERE key='plans_migrated'").run();
+    require('child_process').execFileSync(process.execPath, ['-e', "require('./src/db')"], { cwd: require('path').join(__dirname, '..'), env: process.env });
+    const m = db.prepare('SELECT plan_key, extra_tags FROM users WHERE id=?').get(mid);
+    ok(m.plan_key === 'basic' && m.extra_tags === free3.length - 1, 'existing customers move to Basic with extra tags for the rest');
+    ok(db.prepare('SELECT plan_key FROM users WHERE id=?').get(keep.id).plan_key === keep.plan_key, 'customers already on a plan are left alone');
+    ok(db.prepare("SELECT 1 FROM settings WHERE key='plans_migrated'").get(), 'the move only runs once');
+  }
   console.log('Guide order');
   {
     const P = require('../src/pages');

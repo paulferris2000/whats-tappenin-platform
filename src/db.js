@@ -164,6 +164,19 @@ for (const [t, c, def] of [['pages', 'photo', 'TEXT'], ['users', 'plan_key', "TE
   if (!db.prepare(`PRAGMA table_info(${t})`).all().some(x => x.name === c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${def}`);
 }
 
+// One-off, when tag limits first go live: everyone who's already a customer goes on Basic (1 tag),
+// and any tags they already have beyond that are counted as extra tags, so nothing they use is lost.
+if (!db.prepare("SELECT 1 FROM settings WHERE key='plans_migrated'").get()) {
+  db.transaction(() => {
+    const rows = db.prepare(`SELECT u.id, (SELECT COUNT(*) FROM tags t WHERE t.user_id=u.id) n FROM users u WHERE u.role='customer' AND u.plan_key=''`).all();
+    const up = db.prepare("UPDATE users SET plan_key='basic', extra_tags=MAX(extra_tags, ?) WHERE id=?");
+    for (const r of rows) up.run(Math.max(0, r.n - 1), r.id);
+    db.prepare("INSERT INTO settings (key, value) VALUES ('plans_migrated', ?)").run(String(rows.length));
+    if (rows.length) db.prepare('INSERT INTO audit (actor_id, action, target_type, target_id, detail, ts) VALUES (NULL,?,?,NULL,?,?)')
+      .run('plans_migrated', 'users', `${rows.length} customer(s) put on Basic, extra tags = tags beyond 1`, Date.now());
+  })();
+}
+
 function audit(actorId, action, targetType = '', targetId = null, detail = '') {
   db.prepare('INSERT INTO audit (actor_id, action, target_type, target_id, detail, ts) VALUES (?,?,?,?,?,?)')
     .run(actorId ?? null, action, targetType, targetId, String(detail).slice(0, 1000), Date.now());
