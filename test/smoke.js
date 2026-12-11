@@ -382,6 +382,8 @@ globalThis.fetch = async (url, opts = {}) => {
     const rv = PGm.parseForm('reviews', { business: 'Café', google_url: 'https://g.page/r/xyz/review', wifi_password: 'latte' });
     ok(PGm.renderPage({ ...p2, template: 'reviews', data: JSON.stringify(rv.data) }).includes('data-copytext="latte"'), 'review page can show Wi-Fi');
     ok(!PGm.renderPage({ ...p2, template: 'links', data: JSON.stringify({ title: 'X', links: [] }) }).includes('<h2>Wi-Fi</h2>'), 'Wi-Fi box hidden when blank');
+    { const sf = String(PGm.editorFields('reviews', { socials: { instagram: 'https://instagram.com/x' } }));
+      ok(sf.includes('data-soc-add') && (sf.match(/name="socials\[\w+\]"/g) || []).length === PGm.SOCIALS.length && /data-soc="instagram" >/.test(sf) && /data-soc="tiktok" hidden/.test(sf), 'social links show only the ones added, with an Add a social link menu for the rest'); }
     ok(PGm.editorFields('links', {}).toString().includes('name="wifi_password"') && PGm.editorFields('reviews', {}).toString().includes('name="wifi_name"'), 'links and review editors have Wi-Fi fields');
     ok(PGm.renderPage({ ...p2, data: JSON.stringify({ property: 'Sea View', wifi_name: 'SeaNet' }) }).includes('SeaNet'), 'guest guide still shows Wi-Fi');
     const ge = String(PGm.editorFields('guide', { property: 'X', sections: [{ title: 'Bins', body: 'Tuesday' }] }));

@@ -159,12 +159,17 @@ const shownSocials = d => { const s = d.socials || {}, off = d.socials_hidden ||
 
 function socialFields(d = {}) {
   const s = d.socials || {}, off = d.socials_hidden || [], n = SOCIALS.filter(k => s[k]).length, on = shownSocials(d).length;
-  const ph = k => k === 'whatsapp' ? '07… or https://wa.me/…' : k === 'linkedin' ? 'https://www.linkedin.com/company/…' : HANDLE_URL[k] ? '@username or link' : 'https://…';
+  const ph = k => k === 'whatsapp' ? 'Phone number or wa.me link' : k === 'linkedin' ? 'https://www.linkedin.com/company/…' : HANDLE_URL[k] ? '@username or link' : 'https://…';
+  const icon = k => raw(`<span class="soc-ic" style="background:${ICONS[k].hex}" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill="#fff" d="${ICONS[k].path}"/></svg></span>`);
+  // Every platform has a row so the form always sends it; empty ones stay hidden until picked from "Add".
   return html`<details class="box f full" ${n ? 'open' : ''}><summary><b>Social links</b> <span class="hint" data-soc-sum>${n ? `${on} of ${n} showing` : 'optional'}: their logos show on the page</span></summary>
-    <p class="hint" style="margin:10px 0">Paste a link or an @username. For WhatsApp you can type a phone number. Untick <b>Show</b> to hide one on this page without losing it. Links you add here are filled in for you on new pages.</p>
     <input type="hidden" name="socials_present" value="1">
-    <div class="fgrid">${SOCIALS.map(k => { const id = 'f-socials-' + k + '-'; return html`<div class="f soc-f"><div class="soc-lbl"><label for="${id}">${SOCIAL_NAMES[k]}</label><label class="soc-show"><input type="checkbox" name="socials_show[${k}]" value="1" ${off.includes(k) ? '' : 'checked'}> Show</label></div>
-      <div class="soc-in"><input id="${id}" type="text" name="socials[${k}]" value="${s[k] || ''}" placeholder="${ph(k)}"><button type="button" class="rep-x" data-soc-clear aria-label="Remove ${SOCIAL_NAMES[k]}" title="Remove" ${s[k] ? '' : 'hidden'}>×</button></div></div>`; })}</div></details>`;
+    <div class="socs" data-socs>${SOCIALS.map(k => { const id = 'f-socials-' + k + '-'; return html`<div class="soc-f" data-soc="${k}" ${s[k] ? '' : 'hidden'}>${icon(k)}
+      <div class="soc-main"><label for="${id}">${SOCIAL_NAMES[k]}</label><input id="${id}" type="text" name="socials[${k}]" value="${s[k] || ''}" placeholder="${ph(k)}"></div>
+      <label class="soc-show" title="Untick to hide it on this page without losing it"><input type="checkbox" name="socials_show[${k}]" value="1" ${off.includes(k) ? '' : 'checked'}> Show</label>
+      <button type="button" class="soc-x" data-soc-clear aria-label="Remove ${SOCIAL_NAMES[k]}" title="Remove">×</button></div>`; })}</div>
+    <div class="soc-add"><select data-soc-add aria-label="Add a social link"><option value="">+ Add a social link</option>${SOCIALS.map(k => html`<option value="${k}" ${s[k] ? 'hidden disabled' : ''}>${SOCIAL_NAMES[k]}</option>`)}</select></div>
+    <p class="hint soc-tip">Paste a link or an @username. Untick <b>Show</b> to hide one here without losing it. Links you add are filled in for you on new pages.</p></details>`;
 }
 
 // Social links from the customer's most recently edited page, to start a new page with.
