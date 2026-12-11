@@ -82,6 +82,7 @@ function parseForm(template, b) {
     d.welcome = clip(b.welcome, 800);
     d.contact_email = clip(b.contact_email, 200);
     if (d.contact_email && !validEmail(d.contact_email)) errors.push("That contact email doesn't look right.");
+    d.wifi_pos = b.wifi_pos === 'after' ? 'after' : '';
     d.sections = asList(b.sections).map(s => ({ title: clip(s && s.title, 80), body: clip(s && s.body, 2000) })).filter(s => s.title || s.body).slice(0, 12);
     d.google_url = url(b.google_url, 'Google review link');
     d.tripadvisor_url = url(b.tripadvisor_url, 'Tripadvisor review link');
@@ -167,20 +168,23 @@ function editorFields(template, d = {}, { logo = '', logoUrls = null } = {}) {
   }
   if (template === 'guide') {
     const secs = (d.sections || []).length ? d.sections.slice(0, 12) : [{}];
-    const sec = (s, i) => html`<details class="box rep-item" open><summary>${s.title || 'New section'}</summary><div style="margin-top:10px">
+    const sec = (s, i) => html`<details class="box rep-item" open><summary><span class="rep-t">${s.title || 'New section'}</span><span class="rep-move"><button type="button" data-rep-up aria-label="Move this section up" title="Move up">↑</button><button type="button" data-rep-down aria-label="Move this section down" title="Move down">↓</button></span></summary><div style="margin-top:10px">
       ${field(`sections[${i}][title]`, 'Title', s.title)}${field(`sections[${i}][body]`, 'Text', s.body, { area: true })}
       <button type="button" class="btn sm ghost" data-rep-remove>Remove section</button></div></details>`;
     return html`<div class="fgrid">
     ${field('property', 'Property name', d.property)}${field('contact_phone', 'Host phone', d.contact_phone, { type: 'tel', hint: 'optional' })}
     ${field('welcome', 'Welcome message', d.welcome, { full: true, area: true })}
     ${field('wifi_name', 'Wi-Fi network', d.wifi_name)}${field('wifi_password', 'Wi-Fi password', d.wifi_password)}
+    <div class="f full"><span class="lbl">Where the Wi-Fi shows</span><div class="choice" role="radiogroup" aria-label="Where the Wi-Fi shows">
+      <label><input type="radio" name="wifi_pos" value="" ${d.wifi_pos === 'after' ? '' : 'checked'}> Near the top</label>
+      <label><input type="radio" name="wifi_pos" value="after" ${d.wifi_pos === 'after' ? 'checked' : ''}> After your sections</label></div></div>
     ${field('checkin', 'Check-in', d.checkin, { placeholder: 'From 3pm' })}${field('checkout', 'Check-out', d.checkout, { placeholder: 'By 11am' })}
     ${field('contact_email', 'Host email', d.contact_email, { type: 'email', hint: 'optional' })}
     <details class="box f full" ${d.google_url || d.tripadvisor_url ? 'open' : ''}><summary><b>Review buttons</b> <span class="hint">${d.google_url || d.tripadvisor_url ? 'added' : 'optional'}: ask guests for a review at the end of the guide</span></summary>
     <div class="fgrid" style="margin-top:10px">${field('google_url', 'Google review link', d.google_url, { full: true, hint: 'From Google Business Profile → "Ask for reviews"', placeholder: 'https://g.page/r/…/review' })}
     ${field('tripadvisor_url', 'Tripadvisor review link', d.tripadvisor_url, { full: true, placeholder: 'https://www.tripadvisor.co.uk/UserReviewEdit-…' })}</div>
     <p class="hint">Clicks count as review clicks on your dashboard. Google and Tripadvisor don't allow rewards for reviews, so every guest is invited equally.</p></details>${common}
-    </div><h3 style="margin:8px 0 10px">Sections <span class="hint">e.g. House rules, Heating, Bins, Local tips</span></h3>
+    </div><h3 style="margin:8px 0 10px">Sections <span class="hint">e.g. House rules, Heating, Bins, Local tips. Use the arrows to change the order.</span></h3>
     <div class="rep" data-max="12">${secs.map(sec)}<template>${sec({}, '__i__')}</template>
     <button type="button" class="btn sm ghost rep-add" data-rep-add>+ Add section</button><p class="hint rep-full" hidden>That's the most sections a page can have (12).</p></div>`;
   }
@@ -299,9 +303,10 @@ function renderPage(page, { tagCode = '' } = {}) {
     return publicShell(d.property || 'Guest guide', d.accent, html`
       <div class="hero">${logo}<h1>${d.property}</h1><p>${d.welcome}</p></div>
       <div class="wrap">
-      ${wifiCard(d)}
+      ${d.wifi_pos === 'after' ? '' : wifiCard(d)}
       ${d.checkin || d.checkout ? html`<div class="card">${d.checkin ? html`<div class="row"><span>Check-in</span><b>${d.checkin}</b></div>` : ''}${d.checkout ? html`<div class="row"><span>Check-out</span><b>${d.checkout}</b></div>` : ''}</div>` : ''}
       ${(d.sections || []).map(s => html`<div class="card sec"><h2>${s.title}</h2><p>${s.body}</p></div>`)}
+      ${d.wifi_pos === 'after' ? wifiCard(d) : ''}
       ${d.contact_phone || d.contact_email ? html`<div class="card"><h2>Need anything?</h2>
         ${d.contact_phone ? html`<a class="b" href="tel:${d.contact_phone.replace(/[^\d+]/g, '')}">Call your host</a>` : ''}
         ${d.contact_email ? html`<a class="b alt" href="mailto:${d.contact_email}">Email your host</a>` : ''}</div>` : ''}

@@ -901,6 +901,18 @@ globalThis.fetch = async (url, opts = {}) => {
     j = await res.json();
     ok(j.ok && !db.prepare('SELECT logo FROM pages WHERE id=?').get(pg.id).logo, 'logo can be removed without leaving the editor');
   }
+  console.log('Guide order');
+  {
+    const P = require('../src/pages');
+    const { data } = P.parseForm('guide', { property: 'Stay', wifi_name: 'Net', wifi_pos: 'after', sections: [{ title: 'Alpha', body: 'a' }, { title: 'Beta', body: 'b' }] });
+    const html = String(P.renderPage({ id: 1, template: 'guide', name: 'Stay', data: JSON.stringify(data) }));
+    ok(data.wifi_pos === 'after' && html.indexOf('Wi-Fi') > html.indexOf('Beta'), 'Wi-Fi can go after the sections');
+    const top = String(P.renderPage({ id: 1, template: 'guide', name: 'Stay', data: JSON.stringify({ ...data, wifi_pos: '' }) }));
+    ok(top.indexOf('Wi-Fi') < top.indexOf('Alpha'), 'Wi-Fi stays near the top by default');
+    ok(P.parseForm('guide', { property: 'S', wifi_pos: 'sideways' }).data.wifi_pos === '', 'only known Wi-Fi positions are kept');
+    const ed = String(P.editorFields('guide', data));
+    ok(ed.includes('data-rep-up') && ed.includes('data-rep-down') && ed.includes('name="wifi_pos"'), 'guide editor has section arrows and the Wi-Fi position choice');
+  }
   console.log('Delete customer');
   r = await admin.post(`/admin/customers/${custId}/delete`, { confirm: 'sam@cafe.test' }, `/admin/customers/${custId}`);
   ok(!db.prepare('SELECT 1 FROM users WHERE id=?').get(custId) && db.prepare('SELECT user_id FROM tags WHERE id=?').get(tags[0].id).user_id === null, 'deleting a customer removes data and returns tags to stock');
