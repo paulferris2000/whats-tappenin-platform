@@ -51,10 +51,11 @@ const GUIDES = [
     intro: 'Pages are mobile web pages we host for you, so customers see something branded rather than a bare link.',
     steps: [
       ['Choose a page type', 'Go to Pages and click New page. Tap the kind of page you want: Review page, Digital business card, Guest guide or Links page. We give it a name for you, and you can change it at the top of the editor.', ['/app/pages/new', 'Create a page']],
+      ['Follow the steps', 'A new page opens as a few short steps: the basics, your logo and look, any extras, then which tags open it. Use Back and Next to move between them, or "Show me everything" to see the whole form at once.'],
       ['Fill in the details', 'Add your wording, links and contact details. For a review page, paste your Google and/or Tripadvisor review links (see "Find your Google review link").'],
       ['Watch the preview', 'The phone beside the form updates as you type, so you can see exactly what customers will see. On a phone, tap Preview at the top to flip between editing and the preview.'],
       ['Add your logo', 'Open "Logo, theme and colours" and choose your logo. It uploads straight away. A PNG with a transparent background looks best.'],
-      ['Point a tag at it and save', 'Tick the tags that should open it under "Tags that open this page", then press Save page. Nothing changes for customers until you save.', ['/app/pages', 'Open Pages']],
+      ['Point a tag at it and save', 'On the last step, tick the tags that should open it, then press Save and go live. Nothing changes for customers until you save. Next time you open the page, you\'ll see the whole editor.', ['/app/pages', 'Open Pages']],
     ],
     tip: 'Shortcut: on a tag\'s screen, "create a new page" makes a page and points that tag at it in one go.',
   },

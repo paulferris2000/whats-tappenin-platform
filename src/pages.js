@@ -186,6 +186,64 @@ function wifiFields(d = {}) {
     <p class="hint">Leave both blank to hide it.</p></details>`;
 }
 
+// Pieces shared by the full editor and the step-by-step flow for new pages.
+const wifiPos = d => html`<div class="f full"><span class="lbl">Where the Wi-Fi shows</span><div class="choice" role="radiogroup" aria-label="Where the Wi-Fi shows">
+      <label><input type="radio" name="wifi_pos" value="" ${d.wifi_pos === 'after' ? '' : 'checked'}> Near the top</label>
+      <label><input type="radio" name="wifi_pos" value="after" ${d.wifi_pos === 'after' ? 'checked' : ''}> After your sections</label></div></div>`;
+const guideReviews = d => html`<details class="box f full" ${d.google_url || d.tripadvisor_url ? 'open' : ''}><summary><b>Review buttons</b> <span class="hint">${d.google_url || d.tripadvisor_url ? 'added' : 'optional'}: ask guests for a review at the end of the guide</span></summary>
+    <div class="fgrid" style="margin-top:10px">${field('google_url', 'Google review link', d.google_url, { full: true, placeholder: 'https://g.page/r/…/review' })}${googleHelp()}
+    ${field('tripadvisor_url', 'Tripadvisor review link', d.tripadvisor_url, { full: true, placeholder: 'https://www.tripadvisor.co.uk/UserReviewEdit-…' })}</div>
+    <p class="hint">Clicks count as review clicks on your dashboard. Google and Tripadvisor don't allow rewards for reviews, so every guest is invited equally.</p></details>`;
+function guideSections(d) {
+  const secs = (d.sections || []).length ? d.sections.slice(0, 12) : [{}];
+  const sec = (s, i) => html`<details class="box rep-item" open><summary><span class="rep-t">${s.title || 'New section'}</span><span class="rep-move"><button type="button" data-rep-up aria-label="Move this section up" title="Move up">↑</button><button type="button" data-rep-down aria-label="Move this section down" title="Move down">↓</button></span></summary><div style="margin-top:10px">
+      ${field(`sections[${i}][title]`, 'Title', s.title)}${field(`sections[${i}][body]`, 'Text', s.body, { area: true })}
+      <button type="button" class="btn sm ghost" data-rep-remove>Remove section</button></div></details>`;
+  return html`<div class="rep" data-max="12">${secs.map(sec)}<template>${sec({}, '__i__')}</template>
+    <button type="button" class="btn sm ghost rep-add" data-rep-add>+ Add section</button><p class="hint rep-full" hidden>That's the most sections a page can have (12).</p></div>`;
+}
+function linkButtons(d) {
+  const links = (d.links || []).length ? d.links.slice(0, 15) : [{}];
+  const row = (l, i) => html`<div class="fgrid rep-item rep-row">${field(`links[${i}][label]`, 'Button text', l.label)}${field(`links[${i}][url]`, 'Link', l.url, { placeholder: 'https://…' })}<button type="button" class="rep-x" data-rep-remove aria-label="Remove this button" title="Remove">×</button></div>`;
+  return html`<div class="rep" data-max="15">${links.map(row)}<template>${row({}, '__i__')}</template>
+    <button type="button" class="btn sm ghost rep-add" data-rep-add>+ Add button</button><p class="hint rep-full" hidden>That's the most buttons a page can have (15).</p></div>`;
+}
+
+// Step-by-step version of the editor for a brand new page: same fields, one step at a time.
+function editorSteps(template, d = {}, { logo = '', logoUrls = null } = {}) {
+  const step = (title, hint, body, { optional = false } = {}) => html`<section class="wz-step" data-title="${title}"><h2 class="wz-h">${title}${optional ? html` <span class="hint">optional</span>` : ''}</h2><p class="hint wz-hint">${hint}</p>${body}</section>`;
+  const grid = b => html`<div class="fgrid">${b}</div>`;
+  const look = step('Make it yours', 'Add your logo and pick a look. The phone shows each change straight away.', grid(themePicker(d, { logo, collapse: true, logoUrls })));
+  if (template === 'reviews') return html`
+    ${step('The basics', 'What customers see, and where your review button goes.', grid(html`${field('business', 'Business name', d.business)}
+      ${field('message', 'Message', d.message, { placeholder: 'Thanks for visiting! We\'d love to hear what you thought.' })}
+      ${field('google_url', 'Google review link', d.google_url, { full: true, placeholder: 'https://g.page/r/…/review' })}${googleHelp()}
+      ${field('tripadvisor_url', 'Tripadvisor review link', d.tripadvisor_url, { full: true, hint: 'optional', placeholder: 'https://www.tripadvisor.co.uk/UserReviewEdit-…' })}`))}
+    ${look}
+    ${step('Anything else?', 'Skip this if you like. You can add these any time.', grid(html`${field('other_label', 'Extra button text', d.other_label, { hint: 'e.g. Gift vouchers', placeholder: 'e.g. Gift vouchers' })}
+      ${field('other_url', 'Extra button link', d.other_url, { placeholder: 'https://…' })}${wifiFields(d)}${socialFields(d)}`), { optional: true })}`;
+  if (template === 'card') return html`
+    ${step('Your details', 'What goes on your card. Skip anything you don\'t want to share.', grid(html`${field('name', 'Full name', d.name)}${field('title', 'Job title', d.title)}
+      ${field('company', 'Company', d.company)}${field('phone', 'Phone', d.phone, { type: 'tel' })}
+      ${field('email', 'Email', d.email, { type: 'email' })}${field('website', 'Website', d.website)}
+      ${field('address', 'Address', d.address, { full: true, hint: 'optional' })}${field('bio', 'Short bio', d.bio, { full: true, area: true, hint: 'optional' })}`))}
+    ${look}
+    ${step('Social links', 'Their logos show on your card.', grid(socialFields(d)), { optional: true })}`;
+  if (template === 'guide') return html`
+    ${step('The basics', 'The first thing guests see.', grid(html`${field('property', 'Property name', d.property)}${field('contact_phone', 'Host phone', d.contact_phone, { type: 'tel', hint: 'optional' })}
+      ${field('welcome', 'Welcome message', d.welcome, { full: true, area: true })}${field('contact_email', 'Host email', d.contact_email, { type: 'email', hint: 'optional' })}`))}
+    ${step('Wi-Fi and check-in', 'The things guests ask about most.', grid(html`${field('wifi_name', 'Wi-Fi network', d.wifi_name)}${field('wifi_password', 'Wi-Fi password', d.wifi_password)}${wifiPos(d)}
+      ${field('checkin', 'Check-in', d.checkin, { placeholder: 'From 3pm' })}${field('checkout', 'Check-out', d.checkout, { placeholder: 'By 11am' })}`))}
+    ${step('Sections', 'House rules, heating, bins, local tips. Use the arrows to change the order.', guideSections(d))}
+    ${look}
+    ${step('Anything else?', 'Skip this if you like. You can add these any time.', grid(html`${guideReviews(d)}${socialFields(d)}`), { optional: true })}`;
+  if (template === 'links') return html`
+    ${step('Title and buttons', 'Add a button for each place you want people to go.', html`${grid(html`${field('title', 'Title', d.title)}${field('subtitle', 'Subtitle', d.subtitle, { hint: 'optional' })}`)}${linkButtons(d)}`)}
+    ${look}
+    ${step('Anything else?', 'Skip this if you like. You can add these any time.', grid(html`${wifiFields(d)}${socialFields(d)}`), { optional: true })}`;
+  return editorFields(template, d, { logo, logoUrls });
+}
+
 function editorFields(template, d = {}, { logo = '', logoUrls = null } = {}) {
   const extras = (more = '') => html`<h3 class="f full ed-h">Optional extras <span class="hint">open any you want to use</span></h3>${more}${socialFields(d)}${themePicker(d, { logo, collapse: true, logoUrls })}`;
   const common = extras();
@@ -210,34 +268,21 @@ function editorFields(template, d = {}, { logo = '', logoUrls = null } = {}) {
     ${common}</div>`;
   }
   if (template === 'guide') {
-    const secs = (d.sections || []).length ? d.sections.slice(0, 12) : [{}];
-    const sec = (s, i) => html`<details class="box rep-item" open><summary><span class="rep-t">${s.title || 'New section'}</span><span class="rep-move"><button type="button" data-rep-up aria-label="Move this section up" title="Move up">↑</button><button type="button" data-rep-down aria-label="Move this section down" title="Move down">↓</button></span></summary><div style="margin-top:10px">
-      ${field(`sections[${i}][title]`, 'Title', s.title)}${field(`sections[${i}][body]`, 'Text', s.body, { area: true })}
-      <button type="button" class="btn sm ghost" data-rep-remove>Remove section</button></div></details>`;
     return html`<div class="fgrid">
     ${field('property', 'Property name', d.property)}${field('contact_phone', 'Host phone', d.contact_phone, { type: 'tel', hint: 'optional' })}
     ${field('welcome', 'Welcome message', d.welcome, { full: true, area: true })}
     ${field('wifi_name', 'Wi-Fi network', d.wifi_name)}${field('wifi_password', 'Wi-Fi password', d.wifi_password)}
-    <div class="f full"><span class="lbl">Where the Wi-Fi shows</span><div class="choice" role="radiogroup" aria-label="Where the Wi-Fi shows">
-      <label><input type="radio" name="wifi_pos" value="" ${d.wifi_pos === 'after' ? '' : 'checked'}> Near the top</label>
-      <label><input type="radio" name="wifi_pos" value="after" ${d.wifi_pos === 'after' ? 'checked' : ''}> After your sections</label></div></div>
+    ${wifiPos(d)}
     ${field('checkin', 'Check-in', d.checkin, { placeholder: 'From 3pm' })}${field('checkout', 'Check-out', d.checkout, { placeholder: 'By 11am' })}
     ${field('contact_email', 'Host email', d.contact_email, { type: 'email', hint: 'optional' })}
-    <details class="box f full" ${d.google_url || d.tripadvisor_url ? 'open' : ''}><summary><b>Review buttons</b> <span class="hint">${d.google_url || d.tripadvisor_url ? 'added' : 'optional'}: ask guests for a review at the end of the guide</span></summary>
-    <div class="fgrid" style="margin-top:10px">${field('google_url', 'Google review link', d.google_url, { full: true, placeholder: 'https://g.page/r/…/review' })}${googleHelp()}
-    ${field('tripadvisor_url', 'Tripadvisor review link', d.tripadvisor_url, { full: true, placeholder: 'https://www.tripadvisor.co.uk/UserReviewEdit-…' })}</div>
-    <p class="hint">Clicks count as review clicks on your dashboard. Google and Tripadvisor don't allow rewards for reviews, so every guest is invited equally.</p></details>${common}
+    ${guideReviews(d)}${common}
     </div><h3 style="margin:8px 0 10px">Sections <span class="hint">e.g. House rules, Heating, Bins, Local tips. Use the arrows to change the order.</span></h3>
-    <div class="rep" data-max="12">${secs.map(sec)}<template>${sec({}, '__i__')}</template>
-    <button type="button" class="btn sm ghost rep-add" data-rep-add>+ Add section</button><p class="hint rep-full" hidden>That's the most sections a page can have (12).</p></div>`;
+    ${guideSections(d)}`;
   }
   if (template === 'links') {
-    const links = (d.links || []).length ? d.links.slice(0, 15) : [{}];
-    const row = (l, i) => html`<div class="fgrid rep-item rep-row">${field(`links[${i}][label]`, 'Button text', l.label)}${field(`links[${i}][url]`, 'Link', l.url, { placeholder: 'https://…' })}<button type="button" class="rep-x" data-rep-remove aria-label="Remove this button" title="Remove">×</button></div>`;
     return html`<div class="fgrid">${field('title', 'Title', d.title)}${field('subtitle', 'Subtitle', d.subtitle, { hint: 'optional' })}</div>
     <h3 style="margin:8px 0 10px">Buttons <span class="hint">in the order they appear</span></h3>
-    <div class="rep" data-max="15">${links.map(row)}<template>${row({}, '__i__')}</template>
-    <button type="button" class="btn sm ghost rep-add" data-rep-add>+ Add button</button><p class="hint rep-full" hidden>That's the most buttons a page can have (15).</p></div>
+    ${linkButtons(d)}
     <div class="fgrid" style="margin-top:18px">${extras(wifiFields(d))}</div>`;
   }
   return '';
@@ -415,4 +460,4 @@ const previewPane = () => html`<div class="card livep"><div class="livep-h"><b>L
   <p class="hint livep-note">This is how it looks on a phone. Remember to save to make your changes live.</p></div>`;
 const previewToggle = () => html`<div class="seg" role="group" aria-label="Edit or preview"><button type="button" class="on" data-seg="edit">Edit</button><button type="button" data-seg="preview">Preview</button></div>`;
 
-module.exports = { savedSocials, withSavedSocials, shownSocials, typeSketch, defaultName, previewHtml, hasPreview, previewPane, previewToggle, SOCIALS, kind, typeName, dbTemplate, directUrl, REAL, hex, THEMES, themeKey, themePicker, logoMatchFields, TEMPLATES, parseForm, editorFields, renderPage, clickTarget, vcard, noticePage, publicShell };
+module.exports = { editorSteps, savedSocials, withSavedSocials, shownSocials, typeSketch, defaultName, previewHtml, hasPreview, previewPane, previewToggle, SOCIALS, kind, typeName, dbTemplate, directUrl, REAL, hex, THEMES, themeKey, themePicker, logoMatchFields, TEMPLATES, parseForm, editorFields, renderPage, clickTarget, vcard, noticePage, publicShell };

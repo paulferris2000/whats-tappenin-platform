@@ -126,7 +126,7 @@ globalThis.fetch = async (url, opts = {}) => {
 
   console.log('Pages & destinations');
   r = await cust.post('/app/pages/new', { template: 'reviews', name: 'Reviews' }, '/app/pages/new');
-  const pageId = Number(r.headers.get('location').split('/').pop());
+  const pageId = parseInt(r.headers.get('location').split('/').pop());
   r = await cust.post(`/app/pages/${pageId}`, { page_name: 'Reviews', business: 'The Corner Café', google_url: 'javascript:alert(1)' }, `/app/pages/${pageId}`);
   ok(r.status === 400, 'unsafe review link rejected');
   r = await cust.post(`/app/pages/${pageId}`, { page_name: 'Reviews', business: 'The <Corner> Café', message: 'Thanks!', google_url: 'https://g.page/r/test/review', tripadvisor_url: 'www.tripadvisor.co.uk/UserReviewEdit-g1-d2', accent: '#F7F472' }, `/app/pages/${pageId}`);
@@ -210,7 +210,7 @@ globalThis.fetch = async (url, opts = {}) => {
   r = await admin.req('/admin/pages');
   ok(r.status === 200 && r.text_.includes(`/admin/customers/${custId}/pages/${pageId}`), 'admin pages list shows customer pages with an edit link');
   r = await admin.post('/app/pages/new', { template: 'card', name: 'Admin-made card' }, '/app/pages/new');
-  const strayId = Number(r.headers.get('location').split('/').pop());
+  const strayId = parseInt(r.headers.get('location').split('/').pop());
   r = await admin.req('/admin/pages?f=admin');
   ok(r.text_.includes('Admin-made card') && r.text_.includes('Admin:'), 'pages made under an admin login are flagged as not with a customer');
   r = await admin.post(`/admin/pages/${strayId}/move`, { user_id: String(custId) }, '/admin/pages');
@@ -284,7 +284,7 @@ globalThis.fetch = async (url, opts = {}) => {
 
   console.log('Admin builds pages for a customer');
   r = await admin.post(`/admin/customers/${custId}/pages/new`, { template: 'card', name: "Sam's card" }, `/admin/customers/${custId}/pages/new`);
-  const apId = Number(r.headers.get('location').split('/').pop());
+  const apId = parseInt(r.headers.get('location').split('/').pop());
   ok(r.status === 302 && db.prepare('SELECT user_id FROM pages WHERE id=?').get(apId).user_id === custId, 'admin creates a contact card owned by the customer');
   r = await admin.req(`/admin/customers/${custId}/pages/${apId}`);
   const tok = /name="_csrf" value="([^"]+)"/.exec(r.text_)[1];
@@ -439,7 +439,7 @@ globalThis.fetch = async (url, opts = {}) => {
 
   console.log('Card page & vCard');
   r = await cust.post('/app/pages/new', { template: 'card', name: 'Card' }, '/app/pages/new');
-  const cardId = Number(r.headers.get('location').split('/').pop());
+  const cardId = parseInt(r.headers.get('location').split('/').pop());
   await cust.post(`/app/pages/${cardId}`, { page_name: 'Card', name: 'Sam Smith' }, `/app/pages/${cardId}`);
   db.prepare('UPDATE pages SET data=? WHERE id=?').run(JSON.stringify({ name: 'Sam Smith', phone: '+44 28 9000 0000', email: 'sam@cafe.test', company: 'Corner, Café' }), cardId);
   const cpid = db.prepare('SELECT public_id FROM pages WHERE id=?').get(cardId).public_id;
@@ -947,6 +947,22 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(q.text_.includes('How do I find my Google review link?') && q.text_.includes('class="linkbtn"') && !q.text_.includes('<h2>Delete page</h2>'), 'editor explains the Google link and keeps Delete as a small link');
     q = await fresh.req('/app');
     ok(/class="done"[\s\S]*Make your page/.test(q.text_), 'checklist ticks off steps as they are done');
+  }
+  console.log('Step-by-step page flow');
+  {
+    let q = await cust.post('/app/pages/new', { template: 'guide' }, '/app/pages/new');
+    const loc = q.headers.get('location'), gid = parseInt(loc.split('/').pop());
+    ok(/\?setup=1$/.test(loc), 'a new page opens in the step-by-step flow');
+    q = await cust.req(loc);
+    ok(q.text_.includes('data-wizard') && (q.text_.match(/class="wz-step"/g) || []).length === 6 && q.text_.includes('Show me everything') && q.text_.includes('data-live'), 'guest guide flow has its steps, a way out, and the live preview');
+    ok(q.text_.includes('name="socials_present"') && q.text_.includes('name="wifi_pos"'), 'the flow still includes every field, so nothing is lost on save');
+    q = await cust.req(`/app/pages/${gid}`);
+    ok(!q.text_.includes('class="wz" data-wizard') && q.text_.includes('class="savebar"'), 'going back to a page later shows the normal editor');
+    q = await cust.post(`/app/pages/${gid}`, { page_name: 'Guide', property: 'Sea View', wizard: '1' }, loc);
+    ok(q.status === 302 && decodeURIComponent(q.headers.get('location')).includes('Your page is live'), 'finishing the flow saves the page and says it is live');
+    q = await cust.post('/app/pages/new', { template: 'direct' }, '/app/pages/new');
+    ok(!/setup=1/.test(q.headers.get('location')), 'straight-to-a-link pages skip the flow');
+    for (const t of ['reviews', 'links', 'card']) { q = await cust.post('/app/pages/new', { template: t }, '/app/pages/new'); q = await cust.req(q.headers.get('location')); ok(q.status === 200 && q.text_.includes('data-wizard') && q.text_.includes('Connect your tag'), `${t} pages get the step-by-step flow`); }
   }
   console.log('Delete customer');
   r = await admin.post(`/admin/customers/${custId}/delete`, { confirm: 'sam@cafe.test' }, `/admin/customers/${custId}`);

@@ -327,22 +327,28 @@ r.post('/pages/new', (req, res) => {
   const forTag = Number(req.body.tag) ? db.prepare('SELECT id FROM tags WHERE id=? AND user_id=?').get(Number(req.body.tag), req.user.id) : null;
   if (forTag) db.prepare("UPDATE tags SET mode='page', page_id=?, target_url='' WHERE id=?").run(info.lastInsertRowid, forTag.id);
   audit(req.user.id, 'page_created', 'page', info.lastInsertRowid, template);
-  res.redirect(`/app/pages/${info.lastInsertRowid}`);
+  res.redirect(`/app/pages/${info.lastInsertRowid}${template === 'direct' ? '' : '?setup=1'}`);
 });
 
 function pageEditor(req, p, data, errors = []) {
+  const wz = !errors.length && req.query.setup === '1' && P.hasPreview(p);
+  const logoUrls = { up: `/app/pages/${p.id}/logo?_csrf=${req.session.csrf}`, rm: `/app/pages/${p.id}/logo/remove` };
   return page(req, p.name, html`<div class="top"><div><h1>${p.name}</h1><p class="sub">${P.typeName(p)}</p></div>
     <div class="row"><a class="btn ghost" href="/p/${p.public_id}" target="_blank" rel="noopener">${P.hasPreview(p) ? 'View live page' : 'Preview'}</a><a class="btn ghost" href="/app/pages">All pages</a></div></div>
     ${errors.length ? html`<div class="flash err">${errors.map(e => html`${e}<br>`)}</div>` : ''}
     ${P.hasPreview(p) ? P.previewToggle() : ''}
     <div class="grid gmain">
     <div class="edcol">
-    <div class="card"><form method="post" action="/app/pages/${p.id}" ${P.hasPreview(p) ? html`data-preview="/app/pages/${p.id}/preview"` : ''}>${csrfField(req)}
-      <div class="f"><label for="pn">Page name</label><input id="pn" name="page_name" value="${p.name}" maxlength="80"></div>
-      ${P.editorFields(P.kind(p), data, { logo: p.logo, logoUrls: { up: `/app/pages/${p.id}/logo?_csrf=${req.session.csrf}`, rm: `/app/pages/${p.id}/logo/remove` } })}
+    <div class="card"><form method="post" action="/app/pages/${p.id}" ${P.hasPreview(p) ? html`data-preview="/app/pages/${p.id}/preview"` : ''} ${wz ? html`class="wz" data-wizard` : ''}>${csrfField(req)}
+      ${wz ? html`<input type="hidden" name="wizard" value="1"><div class="wz-top"><ol class="wz-prog" aria-label="Steps"></ol><a href="#" class="wz-all" data-wz-all>Show me everything</a></div>` : ''}
+      <div class="f wz-name"><label for="pn">Page name <span class="hint">just for you</span></label><input id="pn" name="page_name" value="${p.name}" maxlength="80"></div>
+      ${wz ? P.editorSteps(P.kind(p), data, { logo: p.logo, logoUrls }) : P.editorFields(P.kind(p), data, { logo: p.logo, logoUrls })}
       ${(() => { const tags = db.prepare('SELECT * FROM tags WHERE user_id=? ORDER BY id').all(req.user.id);
-        return tags.length ? html`<input type="hidden" name="tags_present" value="1"><div class="f full" style="margin-top:6px"><span class="lbl" style="font-weight:700;font-size:14px;display:block;margin-bottom:6px">Tags that open this page</span>
-          ${tags.map(t => html`<label class="check"><input type="checkbox" name="tag" value="${t.id}" ${t.mode === 'page' && t.page_id === p.id ? 'checked' : ''}><span><b>${t.label || 'Untitled tag'}</b> <span class="mono hint">${t.code}</span></span></label>`)}</div>` : ''; })()}
+        const list = tags.length ? html`<input type="hidden" name="tags_present" value="1"><div class="f full" style="margin-top:6px"><span class="lbl" style="font-weight:700;font-size:14px;display:block;margin-bottom:6px">Tags that open this page</span>
+          ${tags.map(t => html`<label class="check"><input type="checkbox" name="tag" value="${t.id}" ${t.mode === 'page' && t.page_id === p.id ? 'checked' : ''}><span><b>${t.label || 'Untitled tag'}</b> <span class="mono hint">${t.code}</span></span></label>`)}</div>` : '';
+        return wz ? html`<section class="wz-step" data-title="Connect your tag"><h2 class="wz-h">Connect your tag</h2><p class="hint wz-hint">${tags.length ? 'Tick the tags that should open this page. Then press Save and go live.' : "You don't have any tags on your account yet. Save the page now, and you can point a tag at it once your tags arrive."}</p>${list}
+          <p class="hint" style="margin-top:12px">After saving, tap the tag with your own phone to check it opens your page.</p></section>` : list; })()}
+      ${wz ? html`<div class="wz-nav"><button type="button" class="btn ghost" data-wz-back>Back</button><button type="button" class="btn" data-wz-next>Next</button><button class="btn" data-wz-save hidden>Save and go live</button><button type="button" class="btn ghost mob-only" data-seg="preview">Preview</button></div>` : ''}
       <div class="savebar"><button class="btn">Save page</button>${P.hasPreview(p) ? html`<button type="button" class="btn ghost mob-only" data-seg="preview">Preview</button>` : html`<a class="btn ghost" href="/p/${p.public_id}" target="_blank" rel="noopener">Preview</a>`}</div></form></div>
       <details class="box card"><summary><b>Share this page online</b> <span class="hint">optional: a link for social media or messages</span></summary><div style="margin-top:12px">
       <div class="copy"><input id="pl" readonly value="${cfg.BASE_URL}/p/${p.public_id}"><button class="btn sm ghost" type="button" data-copy="pl">Copy</button></div>
@@ -364,7 +370,7 @@ r.post('/pages/:id', (req, res) => {
   db.prepare('UPDATE pages SET name=?, data=?, updated_at=? WHERE id=?').run(name, JSON.stringify(data), Date.now(), p.id);
   if (req.body.tags_present) pointTags(req.user.id, p.id, req.body.tag);
   audit(req.user.id, 'page_updated', 'page', p.id);
-  back(res, `/app/pages/${p.id}`, 'Page saved. Changes are live.');
+  back(res, `/app/pages/${p.id}`, req.body.wizard ? 'Your page is live. Tap your tag with your phone to check it. You can change anything here at any time.' : 'Page saved. Changes are live.');
 });
 // Ticked tags open this page; unticked ones that used it lose their destination.
 function pointTags(userId, pageId, ticked) {
