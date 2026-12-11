@@ -323,7 +323,7 @@ r.post('/pages/new', (req, res) => {
   if (db.prepare('SELECT COUNT(*) n FROM pages WHERE user_id=?').get(req.user.id).n >= 100) return back(res, '/app/pages', 'Page limit reached.', 'err');
   const seed = template === 'reviews' ? { business: req.user.business_name } : template === 'card' ? { name: req.user.name, company: req.user.business_name, email: req.user.email } : template === 'guide' ? {} : template === 'direct' ? { direct: true, links: [] } : { title: req.user.business_name };
   const info = db.prepare('INSERT INTO pages (public_id, user_id, template, name, data, created_at, updated_at) VALUES (?,?,?,?,?,?,?)')
-    .run(A.randomCode(10).toLowerCase(), req.user.id, P.dbTemplate(template), name, JSON.stringify(seed), Date.now(), Date.now());
+    .run(A.randomCode(10).toLowerCase(), req.user.id, P.dbTemplate(template), name, JSON.stringify(P.withSavedSocials(db, req.user.id, seed)), Date.now(), Date.now());
   const forTag = Number(req.body.tag) ? db.prepare('SELECT id FROM tags WHERE id=? AND user_id=?').get(Number(req.body.tag), req.user.id) : null;
   if (forTag) db.prepare("UPDATE tags SET mode='page', page_id=?, target_url='' WHERE id=?").run(info.lastInsertRowid, forTag.id);
   audit(req.user.id, 'page_created', 'page', info.lastInsertRowid, template);

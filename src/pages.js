@@ -69,6 +69,8 @@ function parseForm(template, b) {
     if (u === null) errors.push(`${SOCIAL_NAMES[k]} isn't a valid link or username.`);
     d.socials[k] = u || '';
   }
+  // Which saved socials are switched off on this page (only when the form shows the Show ticks).
+  d.socials_hidden = b.socials_present ? SOCIALS.filter(k => d.socials[k] && !(b.socials_show || {})[k]) : [];
   if (template === 'direct') {
     d.direct = true;
     const u = url(b.url, 'Link');
@@ -146,12 +148,29 @@ const logoBlock = (logo, { up, rm }) => html`<div class="logo-row" data-logo-box
 const logoMatchFields = () => html`<label class="check" style="margin-top:10px"><input type="checkbox" name="use_colours" value="1" checked><span>Match the page to my logo's colours <span class="logo-preview hint"></span></span></label>
   <input type="hidden" name="logo_accent"><input type="hidden" name="logo_theme"><input type="hidden" name="logo_light">`;
 
+// Socials that actually show on a page: has a link and isn't switched off.
+const shownSocials = d => { const s = d.socials || {}, off = d.socials_hidden || []; return SOCIALS.filter(k => s[k] && !off.includes(k)); };
+
 function socialFields(d = {}) {
-  const s = d.socials || {}, n = SOCIALS.filter(k => s[k]).length;
-  return html`<details class="box f full" ${n ? 'open' : ''}><summary><b>Social links</b> <span class="hint">${n ? `${n} added` : 'optional'}: their logos show on the page</span></summary>
-    <p class="hint" style="margin:10px 0">Paste a link or an @username. For WhatsApp you can type a phone number. Leave blank to hide.</p>
-    <div class="fgrid">${SOCIALS.map(k => field(`socials[${k}]`, SOCIAL_NAMES[k], s[k], { placeholder: k === 'whatsapp' ? '07… or https://wa.me/…' : k === 'linkedin' ? 'https://www.linkedin.com/company/…' : HANDLE_URL[k] ? '@username or link' : 'https://…' }))}</div></details>`;
+  const s = d.socials || {}, off = d.socials_hidden || [], n = SOCIALS.filter(k => s[k]).length, on = shownSocials(d).length;
+  const ph = k => k === 'whatsapp' ? '07… or https://wa.me/…' : k === 'linkedin' ? 'https://www.linkedin.com/company/…' : HANDLE_URL[k] ? '@username or link' : 'https://…';
+  return html`<details class="box f full" ${n ? 'open' : ''}><summary><b>Social links</b> <span class="hint" data-soc-sum>${n ? `${on} of ${n} showing` : 'optional'}: their logos show on the page</span></summary>
+    <p class="hint" style="margin:10px 0">Paste a link or an @username. For WhatsApp you can type a phone number. Untick <b>Show</b> to hide one on this page without losing it. Links you add here are filled in for you on new pages.</p>
+    <input type="hidden" name="socials_present" value="1">
+    <div class="fgrid">${SOCIALS.map(k => { const id = 'f-socials-' + k + '-'; return html`<div class="f soc-f"><div class="soc-lbl"><label for="${id}">${SOCIAL_NAMES[k]}</label><label class="soc-show"><input type="checkbox" name="socials_show[${k}]" value="1" ${off.includes(k) ? '' : 'checked'}> Show</label></div>
+      <div class="soc-in"><input id="${id}" type="text" name="socials[${k}]" value="${s[k] || ''}" placeholder="${ph(k)}"><button type="button" class="rep-x" data-soc-clear aria-label="Remove ${SOCIAL_NAMES[k]}" title="Remove" ${s[k] ? '' : 'hidden'}>×</button></div></div>`; })}</div></details>`;
 }
+
+// Social links from the customer's most recently edited page, to start a new page with.
+function savedSocials(db, userId) {
+  for (const r of db.prepare('SELECT data FROM pages WHERE user_id=? ORDER BY updated_at DESC').all(userId)) {
+    let d; try { d = JSON.parse(r.data || '{}'); } catch { continue; }
+    const s = d.socials || {}, ks = SOCIALS.filter(k => s[k]);
+    if (ks.length) return Object.fromEntries(ks.map(k => [k, s[k]]));
+  }
+  return null;
+}
+const withSavedSocials = (db, userId, seed) => { const s = savedSocials(db, userId); return s && !seed.direct ? { ...seed, socials: s } : seed; };
 
 // "How do I find this?" right under the Google review link box.
 const googleHelp = () => html`<details class="howto f full"><summary>How do I find my Google review link?</summary><ol>
@@ -281,7 +300,7 @@ function publicShell(title, accent, inner, { desc = '', theme = 'classic' } = {}
 }
 
 function socialRow(d, go, { card = true } = {}) {
-  const s = d.socials || {}, ks = SOCIALS.filter(k => s[k]);
+  const ks = shownSocials(d);
   if (!ks.length) return '';
   const row = html`<div class="soc">${ks.map(k => html`<a href="${go('social-' + k)}" aria-label="${SOCIAL_NAMES[k]}" title="${SOCIAL_NAMES[k]}" style="background:${ICONS[k].hex};color:${onColor(ICONS[k].hex)}"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="${ICONS[k].path}"/></svg></a>`)}</div>`;
   return card ? html`<div class="card follow"><h2>Follow us</h2>${row}</div>` : row;
@@ -320,7 +339,7 @@ function renderPage(page, { tagCode = '' } = {}) {
         ${d.phone ? html`<a class="b alt" href="tel:${d.phone.replace(/[^\d+]/g, '')}">Call</a>` : ''}</div>
       <div class="card">${rows.map(([l, v, h]) => html`<div class="row"><span>${l}</span><b>${h ? html`<a href="${h}">${v}</a>` : v}</b></div>`)}
         ${d.bio ? html`<p style="margin:12px 2px 0;color:#444">${d.bio}</p>` : ''}
-        ${SOCIALS.some(k => (d.socials || {})[k]) ? html`<div style="margin-top:16px">${socialRow(d, go, { card: false })}</div>` : ''}
+        ${shownSocials(d).length ? html`<div style="margin-top:16px">${socialRow(d, go, { card: false })}</div>` : ''}
       </div></div>`, { theme: d.theme });
   }
   if (page.template === 'guide') {
@@ -349,7 +368,7 @@ function renderPage(page, { tagCode = '' } = {}) {
 function clickTarget(page, target) {
   const d = JSON.parse(page.data || '{}');
   const sm = /^social-(\w+)$/.exec(target);
-  if (sm) return SOCIALS.includes(sm[1]) && d.socials ? d.socials[sm[1]] || null : null;
+  if (sm) return shownSocials(d).includes(sm[1]) ? d.socials[sm[1]] : null;
   // 'other' is the old name of the extra button: links already shared keep working.
   if (page.template === 'reviews') return ({ google: d.google_url, tripadvisor: d.tripadvisor_url, other: d.other_url, extra: d.other_url })[target] || null;
   if (page.template === 'card') {
@@ -396,4 +415,4 @@ const previewPane = () => html`<div class="card livep"><div class="livep-h"><b>L
   <p class="hint livep-note">This is how it looks on a phone. Remember to save to make your changes live.</p></div>`;
 const previewToggle = () => html`<div class="seg" role="group" aria-label="Edit or preview"><button type="button" class="on" data-seg="edit">Edit</button><button type="button" data-seg="preview">Preview</button></div>`;
 
-module.exports = { typeSketch, defaultName, previewHtml, hasPreview, previewPane, previewToggle, SOCIALS, kind, typeName, dbTemplate, directUrl, REAL, hex, THEMES, themeKey, themePicker, logoMatchFields, TEMPLATES, parseForm, editorFields, renderPage, clickTarget, vcard, noticePage, publicShell };
+module.exports = { savedSocials, withSavedSocials, shownSocials, typeSketch, defaultName, previewHtml, hasPreview, previewPane, previewToggle, SOCIALS, kind, typeName, dbTemplate, directUrl, REAL, hex, THEMES, themeKey, themePicker, logoMatchFields, TEMPLATES, parseForm, editorFields, renderPage, clickTarget, vcard, noticePage, publicShell };

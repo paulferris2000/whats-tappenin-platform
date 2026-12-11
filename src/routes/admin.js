@@ -375,7 +375,7 @@ r.post('/customers/:id/pages/new', (req, res) => {
   if (!template || !name) return back(res, `/admin/customers/${u.id}/pages/new`, 'Choose a type and give the page a name.', 'err');
   const seed = template === 'reviews' ? { business: u.business_name } : template === 'card' ? { name: u.name, company: u.business_name, email: u.email, phone: u.phone } : template === 'guide' ? {} : template === 'direct' ? { direct: true, links: [] } : { title: u.business_name };
   const info = db.prepare('INSERT INTO pages (public_id, user_id, template, name, data, created_at, updated_at) VALUES (?,?,?,?,?,?,?)')
-    .run(A.randomCode(10).toLowerCase(), u.id, P.dbTemplate(template), name, JSON.stringify(seed), Date.now(), Date.now());
+    .run(A.randomCode(10).toLowerCase(), u.id, P.dbTemplate(template), name, JSON.stringify(P.withSavedSocials(db, u.id, seed)), Date.now(), Date.now());
   audit(req.user.id, 'page_created_by_admin', 'user', u.id, `${template}: ${name}`);
   res.redirect(`/admin/customers/${u.id}/pages/${info.lastInsertRowid}`);
 });

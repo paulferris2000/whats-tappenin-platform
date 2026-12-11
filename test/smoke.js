@@ -760,7 +760,21 @@ globalThis.fetch = async (url, opts = {}) => {
     const go = await new Client().req(`/go/${pid.public_id}/social-whatsapp`, { redirect: 'manual' });
     ok(go.status === 302 && go.headers.get('location') === 'https://wa.me/447700900123', 'social logo clicks are tracked and go to the right place');
     q = await cust.req(`/app/pages/${pid.id}`);
-    ok(q.text_.includes('Social links') && q.text_.includes('2 added'), 'editor shows the social links section');
+    ok(q.text_.includes('Social links') && q.text_.includes('2 of 2 showing'), 'editor shows the social links section');
+    await cust.post(`/app/pages/${pid.id}`, { page_name: 'Reviews', business: 'The Corner Café', google_url: 'https://g.page/r/test/review', 'socials[instagram]': '@corner.cafe', 'socials[whatsapp]': '07700 900123', socials_present: '1', 'socials_show[instagram]': '1' }, `/app/pages/${pid.id}`);
+    let pub2 = await new Client().req(`/p/${pid.public_id}`);
+    const sd = JSON.parse(db.prepare('SELECT data FROM pages WHERE id=?').get(pid.id).data);
+    ok(pub2.text_.includes('aria-label="Instagram"') && !pub2.text_.includes('aria-label="WhatsApp"') && sd.socials.whatsapp, 'unticking Show hides a social on the page but keeps the link');
+    const go2 = await new Client().req(`/go/${pid.public_id}/social-whatsapp`, { redirect: 'manual' });
+    ok(go2.status !== 302 || !/wa\.me/.test(go2.headers.get('location') || ''), 'a hidden social link does not redirect');
+    q = await cust.req(`/app/pages/${pid.id}`);
+    ok(q.text_.includes('1 of 2 showing') && /name="socials_show\[whatsapp\]" value="1" >/.test(q.text_), 'editor shows which socials are switched off');
+    q = await cust.post('/app/pages/new', { template: 'links' }, '/app/pages/new');
+    const np = db.prepare('SELECT data FROM pages WHERE user_id=? ORDER BY id DESC LIMIT 1').get(custId);
+    const nd = JSON.parse(np.data);
+    ok(nd.socials && nd.socials.instagram && nd.socials.whatsapp, 'a new page starts with the socials from your other pages');
+    q = await cust.post('/app/pages/new', { template: 'direct' }, '/app/pages/new');
+    ok(!JSON.parse(db.prepare('SELECT data FROM pages WHERE user_id=? ORDER BY id DESC LIMIT 1').get(custId).data).socials, 'straight-to-a-link pages are left alone');
   }
 
   console.log('Reset stats');

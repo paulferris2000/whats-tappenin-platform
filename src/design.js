@@ -121,7 +121,7 @@ function createDesignedPage(tag, owner, body, actorId) {
     const seed = template === 'reviews' ? { business: owner.business_name } : template === 'card' ? { name: owner.name, company: owner.business_name, email: owner.email, phone: owner.phone } : template === 'guide' ? {} : { title: owner.business_name };
     const name = (tag.label ? tag.label + ' – ' : '') + P.TEMPLATES[template].name;
     pageId = db.prepare('INSERT INTO pages (public_id, user_id, template, name, data, created_at, updated_at) VALUES (?,?,?,?,?,?,?)')
-      .run(A.randomCode(10).toLowerCase(), owner.id, template, name.slice(0, 80), JSON.stringify(seed), Date.now(), Date.now()).lastInsertRowid;
+      .run(A.randomCode(10).toLowerCase(), owner.id, template, name.slice(0, 80), JSON.stringify(P.withSavedSocials(db, owner.id, seed)), Date.now(), Date.now()).lastInsertRowid;
     db.prepare("UPDATE tags SET mode='page', page_id=? WHERE id=?").run(pageId, tag.id);
     audit(actorId, 'tag_page_created', 'tag', tag.id, template);
   }
