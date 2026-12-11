@@ -8,7 +8,7 @@ const { html, num, fmtDate, fmtDateTime } = require('../html');
 const { page, csrfField } = require('../layout');
 const { barChart, change, DAY } = require('../charts');
 const stats = require('../stats');
-const { dashboardBody, wentCard, tagUrl, upload, imageExt } = require('./app');
+const { dashboardBody, wentCard, tagUrl, upload, imageExt, wantsJson } = require('./app');
 const P = require('../pages');
 const D = require('../design');
 const TT = require('../tagtypes');
@@ -390,15 +390,12 @@ function adminPageEditor(req, u, p, data, errors = []) {
     <div class="grid gmain">
     <div class="edcol"><div class="card"><form method="post" action="${base}" ${P.hasPreview(p) ? html`data-preview="${base}/preview"` : ''}>${csrfField(req)}
       <div class="f"><label for="pn">Page name</label><input id="pn" name="page_name" value="${p.name}" maxlength="80"></div>
-      ${P.editorFields(P.kind(p), data, { logo: p.logo })}<button class="btn" style="margin-top:8px">Save page</button></form></div>
+      ${P.editorFields(P.kind(p), data, { logo: p.logo, logoUrls: { up: `${base}/logo?_csrf=${req.session.csrf}`, rm: `${base}/logo/remove` } })}<button class="btn" style="margin-top:8px">Save page</button></form></div>
     
       <div class="card"><h2>Use on their tags</h2>${tags.length ? html`<form method="post" action="${base}/tags">${csrfField(req)}
         ${tags.map(t => html`<label class="check f"><input type="checkbox" name="tag" value="${t.id}" ${t.mode === 'page' && t.page_id === p.id ? 'checked' : ''}><span><b>${t.label || 'Untitled tag'}</b> <span class="mono hint">${t.code}</span></span></label>`)}
         <button class="btn sm">Update tags</button><p class="hint" style="margin-top:8px">Ticked tags open this page when tapped. Unticking a tag leaves it with no destination until you set one.</p></form>`
         : html`<p class="hint">This customer has no tags yet. Assign some from their customer page.</p>`}</div>
-      <div class="card"><h2>Your logo</h2><p class="hint" style="margin-top:-6px">Shown at the top of the page.</p>${p.logo ? html`<img src="/u/${p.logo}" alt="" style="max-width:120px;max-height:120px;border-radius:14px;margin-bottom:10px">` : html`<p class="hint">PNG, JPG or WebP, up to 2 MB.</p>`}
-        <form method="post" action="${base}/logo?_csrf=${req.session.csrf}" enctype="multipart/form-data"><input type="file" name="logo" accept="image/png,image/jpeg,image/webp" required style="margin-bottom:10px"><button class="btn sm">Upload</button>${P.logoMatchFields()}</form>
-        ${p.logo ? html`<form method="post" action="${base}/logo/remove" style="margin-top:8px">${csrfField(req)}<button class="btn sm ghost">Remove logo</button></form>` : ''}</div>
       <div class="card"><h2>Share link</h2><div class="copy"><input id="pl" readonly value="${cfg.BASE_URL}/p/${p.public_id}"><button class="btn sm ghost" type="button" data-copy="pl">Copy</button></div>
         <p class="hint" style="margin-top:8px"><b>For sharing and previews only. Don't write this onto a tag:</b> visits to it aren't counted as taps. Tags use their own link, shown on each tag's page.</p></div>
       <div class="card"><h2>Delete page</h2><form method="post" action="${base}/delete" data-confirm="Delete this page? Tags using it will show 'Coming soon' until pointed elsewhere.">${csrfField(req)}<button class="btn sm danger">Delete page</button></form></div>
@@ -450,13 +447,15 @@ r.post('/customers/:id/pages/:pid/logo', (req, res) => {
     if (!A.csrfOk(req)) return res.status(403).send('This form has expired. Refresh and try again.');
     const u = getCustomer(req), p = custPage(req); if (!u || !p) return res.status(404).send('Not found');
     const to = D.safeRet(req.query.ret) || pageBase(u, p);
-    if (err) return back(res, to, err.code === 'LIMIT_FILE_SIZE' ? 'That image is over 2 MB.' : 'Upload failed.', 'err');
+    const fail = msg => wantsJson(req) ? res.status(400).json({ ok: false, error: msg }) : back(res, to, msg, 'err');
+    if (err) return fail(err.code === 'LIMIT_FILE_SIZE' ? 'That image is over 2 MB.' : 'Upload failed.');
     const ext = req.file && imageExt(req.file.buffer);
-    if (!ext) return back(res, to, 'Please upload a PNG, JPG or WebP image.', 'err');
+    if (!ext) return fail('Please upload a PNG, JPG or WebP image.');
     const name = `${crypto.randomBytes(12).toString('hex')}.${ext}`;
     fs.writeFileSync(path.join(cfg.DATA_DIR, 'uploads', name), req.file.buffer);
     if (p.logo) fs.rm(path.join(cfg.DATA_DIR, 'uploads', p.logo), () => {});
     db.prepare('UPDATE pages SET logo=?, updated_at=? WHERE id=?').run(name, Date.now(), p.id);
+    if (wantsJson(req)) return res.json({ ok: true, logo: `/u/${name}` });
     const matched = D.matchLogoColours(p, req.body);
     back(res, to, matched ? 'Logo updated, and the page colours now match it.' : 'Logo updated.');
   });
@@ -465,6 +464,7 @@ r.post('/customers/:id/pages/:pid/logo/remove', (req, res) => {
   const u = getCustomer(req), p = custPage(req); if (!u || !p) return res.status(404).send('Not found');
   if (p.logo) fs.rm(path.join(cfg.DATA_DIR, 'uploads', p.logo), () => {});
   db.prepare('UPDATE pages SET logo=NULL WHERE id=?').run(p.id);
+  if (wantsJson(req)) return res.json({ ok: true });
   back(res, D.safeRet(req.body.ret) || pageBase(u, p), 'Logo removed.');
 });
 

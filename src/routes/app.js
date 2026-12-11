@@ -313,12 +313,9 @@ function pageEditor(req, p, data, errors = []) {
     ${P.hasPreview(p) ? P.previewToggle() : ''}
     <div class="grid gmain">
     <div class="edcol">
-    <div class="card"><h2>Your logo</h2><p class="hint" style="margin-top:-6px">Shown at the top of the page.</p>${p.logo ? html`<img src="/u/${p.logo}" alt="" style="max-width:120px;max-height:120px;border-radius:14px;margin-bottom:10px">` : html`<p class="hint">PNG, JPG or WebP, up to 2 MB.</p>`}
-      <form method="post" action="/app/pages/${p.id}/logo?_csrf=${req.session.csrf}" enctype="multipart/form-data"><input type="file" name="logo" accept="image/png,image/jpeg,image/webp" required style="margin-bottom:10px"><button class="btn sm">Upload</button>${P.logoMatchFields()}</form>
-      ${p.logo ? html`<form method="post" action="/app/pages/${p.id}/logo/remove" style="margin-top:8px">${csrfField(req)}<button class="btn sm ghost">Remove logo</button></form>` : ''}</div>
     <div class="card"><form method="post" action="/app/pages/${p.id}" ${P.hasPreview(p) ? html`data-preview="/app/pages/${p.id}/preview"` : ''}>${csrfField(req)}
       <div class="f"><label for="pn">Page name</label><input id="pn" name="page_name" value="${p.name}" maxlength="80"></div>
-      ${P.editorFields(P.kind(p), data, { logo: p.logo })}
+      ${P.editorFields(P.kind(p), data, { logo: p.logo, logoUrls: { up: `/app/pages/${p.id}/logo?_csrf=${req.session.csrf}`, rm: `/app/pages/${p.id}/logo/remove` } })}
       ${(() => { const tags = db.prepare('SELECT * FROM tags WHERE user_id=? ORDER BY id').all(req.user.id);
         return tags.length ? html`<input type="hidden" name="tags_present" value="1"><div class="f full" style="margin-top:6px"><span class="lbl" style="font-weight:700;font-size:14px;display:block;margin-bottom:6px">Tags that open this page</span>
           ${tags.map(t => html`<label class="check"><input type="checkbox" name="tag" value="${t.id}" ${t.mode === 'page' && t.page_id === p.id ? 'checked' : ''}><span><b>${t.label || 'Untitled tag'}</b> <span class="mono hint">${t.code}</span></span></label>`)}</div>` : ''; })()}
@@ -374,6 +371,7 @@ r.post('/pages/:id/delete', (req, res) => {
   back(res, '/app/pages', 'Page deleted.');
 });
 
+const wantsJson = req => /json/.test(req.get('accept') || '');
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024, files: 1 } });
 function imageExt(buf) {
   if (buf.length > 8 && buf.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'png';
@@ -387,13 +385,16 @@ r.post('/pages/:id/logo', (req, res) => {
     if (!A.csrfOk(req)) return res.status(403).send('This form has expired. Refresh and try again.');
     const p = ownPage(req); if (!p) return res.status(404).send('Not found');
     const to = D.safeRet(req.query.ret) || `/app/pages/${p.id}`;
-    if (err) return back(res, to, err.code === 'LIMIT_FILE_SIZE' ? 'That image is over 2 MB.' : 'Upload failed.', 'err');
+    const fail = msg => wantsJson(req) ? res.status(400).json({ ok: false, error: msg }) : back(res, to, msg, 'err');
+    if (err) return fail(err.code === 'LIMIT_FILE_SIZE' ? 'That image is over 2 MB.' : 'Upload failed.');
     const ext = req.file && imageExt(req.file.buffer);
-    if (!ext) return back(res, to, 'Please upload a PNG, JPG or WebP image.', 'err');
+    if (!ext) return fail('Please upload a PNG, JPG or WebP image.');
     const name = `${crypto.randomBytes(12).toString('hex')}.${ext}`;
     fs.writeFileSync(path.join(cfg.DATA_DIR, 'uploads', name), req.file.buffer);
     if (p.logo) fs.rm(path.join(cfg.DATA_DIR, 'uploads', p.logo), () => {});
     db.prepare('UPDATE pages SET logo=?, updated_at=? WHERE id=?').run(name, Date.now(), p.id);
+    audit(req.user.id, 'logo_uploaded', 'page', p.id);
+    if (wantsJson(req)) return res.json({ ok: true, logo: `/u/${name}` });
     const matched = D.matchLogoColours(p, req.body);
     back(res, to, matched ? 'Logo updated, and the page colours now match it.' : 'Logo updated.');
   });
@@ -402,6 +403,7 @@ r.post('/pages/:id/logo/remove', (req, res) => {
   const p = ownPage(req); if (!p) return res.status(404).send('Not found');
   if (p.logo) fs.rm(path.join(cfg.DATA_DIR, 'uploads', p.logo), () => {});
   db.prepare('UPDATE pages SET logo=NULL WHERE id=?').run(p.id);
+  if (wantsJson(req)) return res.json({ ok: true });
   back(res, D.safeRet(req.body.ret) || `/app/pages/${p.id}`, 'Logo removed.');
 });
 
@@ -598,4 +600,4 @@ r.post('/account/password', (req, res) => {
   back(res, '/app/account', 'Password updated.');
 });
 
-module.exports = { router: r, wentCard, dashboardBody, reviewSummary, accessBanner, tagUrl, upload, imageExt };
+module.exports = { router: r, wentCard, dashboardBody, reviewSummary, accessBanner, tagUrl, upload, imageExt, wantsJson };

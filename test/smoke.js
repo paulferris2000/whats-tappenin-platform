@@ -881,7 +881,25 @@ globalThis.fetch = async (url, opts = {}) => {
     q = await admin.post(`/admin/customers/${custId}/pages/${pg.id}/preview`, form, `/admin/customers/${custId}/pages/${pg.id}`);
     ok(q.status === 200 && q.text_.includes('Preview Only Title'), 'admin editor has the live preview too');
     const otherPage = db.prepare('SELECT id FROM pages WHERE user_id<>? LIMIT 1').get(custId);
-    if (otherPage) { q = await cust.post(`/app/pages/${otherPage.id}/preview`, form, `/app/pages/${pg.id}`); ok(q.status === 404, "customers can't preview someone else's page"); }
+    if (otherPage) { q = await cust.post(`/app/pages/${otherPage.id}/preview`, form, `/app/pages/${pg.id}`); ok(q.status === 404, "customers can't preview someone else's page"); }    q = await cust.req(`/app/pages/${pg.id}`);
+    ok(q.text_.includes('data-logo-box') && q.text_.includes('Logo, theme and colours') && !q.text_.includes('<h2>Your logo</h2>'), 'logo sits inside "Logo, theme and colours"');
+    q = await admin.req(`/admin/customers/${custId}/pages/${pg.id}`);
+    ok(q.text_.includes('data-logo-box') && !q.text_.includes('<h2>Your logo</h2>'), 'admin editor has the logo with the theme too');
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    const tok = await cust.csrf(`/app/pages/${pg.id}`);
+    const b4 = db.prepare('SELECT data FROM pages WHERE id=?').get(pg.id).data;
+    const fd = new FormData(); fd.append('logo', new Blob([png], { type: 'image/png' }), 'logo.png');
+    let res = await fetch(base + `/app/pages/${pg.id}/logo?_csrf=${encodeURIComponent(tok)}`, { method: 'POST', headers: { cookie: cust.cookie, accept: 'application/json' }, body: fd });
+    let j = await res.json();
+    ok(res.status === 200 && j.ok && /^\/u\//.test(j.logo) && db.prepare('SELECT logo FROM pages WHERE id=?').get(pg.id).logo, 'logo uploads straight away and returns its address');
+    ok(db.prepare('SELECT data FROM pages WHERE id=?').get(pg.id).data === b4, 'instant logo upload leaves the rest of the page alone');
+    const bad = new FormData(); bad.append('logo', new Blob([Buffer.from('nope')], { type: 'image/png' }), 'x.png');
+    res = await fetch(base + `/app/pages/${pg.id}/logo?_csrf=${encodeURIComponent(tok)}`, { method: 'POST', headers: { cookie: cust.cookie, accept: 'application/json' }, body: bad });
+    j = await res.json();
+    ok(res.status === 400 && !j.ok && /PNG/.test(j.error), 'a bad logo file gives a clear message');
+    res = await fetch(base + `/app/pages/${pg.id}/logo/remove`, { method: 'POST', headers: { cookie: cust.cookie, accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ _csrf: tok }) });
+    j = await res.json();
+    ok(j.ok && !db.prepare('SELECT logo FROM pages WHERE id=?').get(pg.id).logo, 'logo can be removed without leaving the editor');
   }
   console.log('Delete customer');
   r = await admin.post(`/admin/customers/${custId}/delete`, { confirm: 'sam@cafe.test' }, `/admin/customers/${custId}`);

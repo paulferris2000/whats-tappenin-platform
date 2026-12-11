@@ -104,7 +104,7 @@ function field(name, label, value, { type = 'text', hint = '', full = false, are
       : html`<input id="${id}" type="${type}" name="${name}" value="${value || ''}" placeholder="${placeholder}">`}</div>`;
 }
 
-function themePicker(d = {}, { logo = '', collapse = false } = {}) {
+function themePicker(d = {}, { logo = '', collapse = false, logoUrls = null } = {}) {
   const v = x => x === 'A' ? hex(d.accent) : x === 'ON' ? onColor(hex(d.accent)) : x;
   const body = html`${logo ? html`<div class="suggest" data-logo="/u/${logo}" hidden><b>Suggested from your logo</b><span class="sws"></span><span class="hint rec"></span><button type="button" class="btn sm" data-apply-suggest>Use my logo's colours</button></div>` : ''}
     <input type="hidden" name="logo_light" value="${d.logo_light ? '1' : ''}"><span class="lbl" style="font-weight:700;font-size:14px;display:block;margin-bottom:8px">Theme</span><div class="themes">
@@ -113,8 +113,16 @@ function themePicker(d = {}, { logo = '', collapse = false } = {}) {
       <span><b>${t.name}</b><br><span class="hint">${t.desc}</span></span></label>`)}
     </div>
     <div class="f" style="margin-top:12px"><label for="f-accent">Accent colour <span class="hint">used by most themes</span></label><input id="f-accent" type="color" name="accent" value="${hex(d.accent)}" style="width:80px;padding:4px"></div>`;
+  if (collapse && logoUrls) return html`<details class="box f full" ${logo ? '' : 'open'}><summary><b>Logo, theme and colours</b> <span class="hint"><span data-logo-hint>${logo ? 'Logo added' : 'No logo yet'}</span> · ${THEMES[themeKey(d.theme)].name}</span></summary><div style="margin-top:12px">${logoBlock(logo, logoUrls)}${body}</div></details>`;
   return collapse ? html`<details class="box f full"><summary><b>Theme and colours</b> <span class="hint">${THEMES[themeKey(d.theme)].name}</span></summary><div style="margin-top:12px">${body}</div></details>` : html`<div class="f full">${body}</div>`;
 }
+
+// Logo inside the editor: uploads as soon as a file is picked, without leaving the page (see layout.js).
+const logoBlock = (logo, { up, rm }) => html`<div class="logo-row" data-logo-box data-up="${up}" data-rm="${rm}">
+  <div class="logo-thumb">${logo ? html`<img src="/u/${logo}" alt="">` : html`<span>+</span>`}</div>
+  <div class="logo-txt"><b>Your logo</b><p class="hint" data-logo-status>PNG, JPG or WebP, up to 2 MB. It goes on straight away.</p>
+    <div class="row"><label class="btn sm ghost">${logo ? 'Change logo' : 'Choose logo'}<input type="file" accept="image/png,image/jpeg,image/webp" data-logo-file hidden></label><button type="button" class="btn sm ghost" data-logo-remove ${logo ? '' : 'hidden'}>Remove</button></div>
+    <label class="check" style="margin-top:8px"><input type="checkbox" data-logo-match checked><span>Match the page colours to my logo</span></label></div></div>`;
 
 // Extra fields for logo upload forms: lets the browser send the logo's colours with the file.
 const logoMatchFields = () => html`<label class="check" style="margin-top:10px"><input type="checkbox" name="use_colours" value="1" checked><span>Match the page to my logo's colours <span class="logo-preview hint"></span></span></label>
@@ -134,8 +142,8 @@ function wifiFields(d = {}) {
     <p class="hint">Leave both blank to hide it.</p></details>`;
 }
 
-function editorFields(template, d = {}, { logo = '' } = {}) {
-  const extras = (more = '') => html`<h3 class="f full ed-h">Optional extras <span class="hint">open any you want to use</span></h3>${more}${socialFields(d)}${themePicker(d, { logo, collapse: true })}`;
+function editorFields(template, d = {}, { logo = '', logoUrls = null } = {}) {
+  const extras = (more = '') => html`<h3 class="f full ed-h">Optional extras <span class="hint">open any you want to use</span></h3>${more}${socialFields(d)}${themePicker(d, { logo, collapse: true, logoUrls })}`;
   const common = extras();
   if (template === 'direct') return html`<div class="fgrid">${field('url', 'Web address the tag opens', ((d.links || [])[0] || {}).url, { full: true, placeholder: 'https://…', hint: 'e.g. a booking page, PDF menu or website' })}</div>
     <p class="hint">Tip: for Google or Tripadvisor reviews, a Review page works better. You'll also see how many people clicked through to review.</p>`;
