@@ -42,8 +42,7 @@ const canBuyTags = (u, subActive) => !!(stripe && cfg.STRIPE_EXTRA_TAG_PRICES.le
 function planCard(req, u, subActive) {
   const i = Plans.info(u);
   const name = i.plan ? i.plan.name : u.billing_exempt ? 'Set up by our team' : u.plan_name ? u.plan_name : 'No plan yet';
-  const qty = Math.max(1, u.plan_qty || 1);
-  const what = i.plan ? (i.plan.perUnit ? `${qty} ${i.plan.perUnit === 'property' ? (qty === 1 ? 'property' : 'properties') : (qty === 1 ? 'room' : 'rooms')}, 1 tag each` : `${i.plan.tags} tags included`) : '';
+  const what = i.plan ? (i.plan.custom ? 'Tailored to your business' : `${i.plan.tags} tag${i.plan.tags === 1 ? '' : 's'} included`) : '';
   const pct = i.limit ? Math.min(100, Math.round(i.used / i.limit * 100)) : 0;
   return html`<style>.pl-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line,#ECEBE3)}.pl-row b{font-size:18px}.pl-row.tot{border:0}.pl-row small{font-size:12.5px}</style>
   <div class="card" id="your-plan"><h2>Your plan</h2>
@@ -86,6 +85,7 @@ r.get('/app/billing', A.requireLogin, (req, res) => {
   ${!u.billing_exempt && !subActive ? html`<div class="card"><h2>Choose a plan</h2>
     ${stripe && cfg.STRIPE_PRICES.length ? html`<form method="post" action="/app/billing/checkout">${csrfField(req)}
       ${cfg.STRIPE_PRICES.map((p, i) => html`<label class="check f"><input type="radio" name="price" value="${p.id}" ${i ? '' : 'checked'}><span><b>${p.name}</b></span></label>`)}
+      <p class="hint">Need more than ${Plans.PLANS.pro_plus.tags} tags? Ask about <b>Enterprise</b>: email <a href="mailto:${cfg.SUPPORT_EMAIL}">${cfg.SUPPORT_EMAIL}</a>.</p>
       <button class="btn">Continue to secure payment</button><p class="hint" style="margin-top:10px">Payments are handled by Stripe. We never see your card details.</p></form>`
       : html`<p>Online payment isn't set up yet. Contact us${cfg.SUPPORT_EMAIL ? html` at <b>${cfg.SUPPORT_EMAIL}</b>` : ''} to activate your account.</p>`}
   </div>` : ''}</div>`));

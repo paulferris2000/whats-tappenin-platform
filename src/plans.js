@@ -6,12 +6,12 @@
 // Tags over the limit keep working; the limit only stops new tags being added.
 const { db } = require('./db');
 
-// perUnit: tags for each unit of the Stripe quantity (Airbnb per property, Hotel per room).
+// The tiers. Enterprise is agreed with you (contact us): set their tag limit on their admin page.
 const PLANS = {
-  starter: { name: 'Reviews Starter', tags: 3 },
-  pro: { name: 'Reviews Pro', tags: 10 },
-  airbnb: { name: 'Airbnb Smart Tag', tags: 1, perUnit: 'property' },
-  hotel: { name: 'Hotel Smart Tags', tags: 1, perUnit: 'room' },
+  basic: { name: 'Basic', tags: 1 },
+  pro: { name: 'Pro', tags: 3 },
+  pro_plus: { name: 'Pro+', tags: 10 },
+  enterprise: { name: 'Enterprise', tags: null, custom: true },
 };
 
 // The plan you picked for them, otherwise worked out from their Stripe plan's name.
@@ -19,17 +19,16 @@ function planKey(u) {
   if (u && u.plan_key === 'none') return '';
   if (u && PLANS[u.plan_key]) return u.plan_key;
   const n = String((u && u.plan_name) || '').toLowerCase();
-  if (/\bairbnb\b|\bproperty\b/.test(n)) return 'airbnb';
-  if (/\bhotel\b|\brooms?\b/.test(n)) return 'hotel';
+  if (/\benterprise\b/.test(n)) return 'enterprise';
+  if (/\bpro\s*(\+|plus\b)/.test(n)) return 'pro_plus';
   if (/\bpro\b/.test(n)) return 'pro';
-  if (/\bstarter\b/.test(n)) return 'starter';
+  if (/\bbasic\b/.test(n)) return 'basic';
   return '';
 }
 
 function info(u) {
   const key = planKey(u), plan = PLANS[key] || null;
-  const qty = Math.max(1, Number(u && u.plan_qty) || 1);
-  const planTags = plan ? plan.tags * (plan.perUnit ? qty : 1) : null;
+  const planTags = plan ? plan.tags : null;
   const base = u && u.tag_limit != null ? u.tag_limit : planTags;
   const extra = (Number(u && u.extra_tags) || 0) + (Number(u && u.stripe_extra_tags) || 0);
   const limit = base == null ? null : base + extra;

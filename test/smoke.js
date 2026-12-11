@@ -938,8 +938,8 @@ globalThis.fetch = async (url, opts = {}) => {
   console.log('Plans & tag limits');
   {
     const Pl = require('../src/plans'), B = require('../src/routes/billing');
-    ok(Pl.planKey({ plan_name: 'Reviews Starter – Monthly' }) === 'starter' && Pl.planKey({ plan_name: 'Reviews Pro (yearly)' }) === 'pro' && Pl.planKey({ plan_name: 'Airbnb Smart Tag' }) === 'airbnb' && Pl.planKey({ plan_name: 'Monthly' }) === '', 'plans are recognised from Stripe plan names');
-    const uid = db.prepare("INSERT INTO users (email, name, business_name, role, password_hash, plan_key, self_activation, subscription_status, created_at) VALUES ('limits@test.co.uk','Lim','Limit Café','customer',?,'starter',1,'active',?)").run(A.hashPassword('limit password 123'), Date.now()).lastInsertRowid;
+    ok(Pl.planKey({ plan_name: 'Basic – Monthly' }) === 'basic' && Pl.planKey({ plan_name: 'Pro (yearly)' }) === 'pro' && Pl.planKey({ plan_name: 'Pro+ monthly' }) === 'pro_plus' && Pl.planKey({ plan_name: 'Pro Plus yearly' }) === 'pro_plus' && Pl.planKey({ plan_name: 'Enterprise' }) === 'enterprise' && Pl.planKey({ plan_name: 'Monthly' }) === '', 'plans are recognised from Stripe plan names');
+    const uid = db.prepare("INSERT INTO users (email, name, business_name, role, password_hash, plan_key, self_activation, subscription_status, created_at) VALUES ('limits@test.co.uk','Lim','Limit Café','customer',?,'pro',1,'active',?)").run(A.hashPassword('limit password 123'), Date.now()).lastInsertRowid;
     const lc = new Client();
     await lc.req('/login', { method: 'POST', form: { email: 'limits@test.co.uk', password: 'limit password 123' } });
     await admin.post('/admin/tags/generate', { count: '5', product: 'Table tag', batch: 'LIMITS' }, '/admin/tags');
@@ -956,25 +956,31 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(!q.text_.includes('4 of 3') && /Extra tags<br>.*?<b>1<\/b>/s.test(q.text_), 'customer sees a tag past the plan as an extra tag, not "4 of 3"');
     q = await admin.req('/admin/customers');
     ok(q.text_.includes('4 of 3') && q.text_.includes('>over<'), 'customer list shows tags against the limit');
-    q = await admin.post(`/admin/customers/${uid}/plan`, { plan_key: 'starter', plan_qty: '1', tag_limit: '', extra_tags: '2' }, `/admin/customers/${uid}`);
+    q = await admin.post(`/admin/customers/${uid}/plan`, { plan_key: 'pro', tag_limit: '', extra_tags: '2' }, `/admin/customers/${uid}`);
     ok(Pl.info(db.prepare('SELECT * FROM users WHERE id=?').get(uid)).limit === 5, 'admin can add extra tags on top of the plan');
     q = await lc.post('/app/claim', { code: lt[4].code, claim: lt[4].claim_code }, '/app/claim');
     ok(db.prepare('SELECT user_id FROM tags WHERE id=?').get(lt[4].id).user_id === uid, 'extra tags let the customer activate more');
-    await admin.post(`/admin/customers/${uid}/plan`, { plan_key: 'hotel', plan_qty: '12', tag_limit: '', extra_tags: '0' }, `/admin/customers/${uid}`);
-    ok(Pl.info(db.prepare('SELECT * FROM users WHERE id=?').get(uid)).limit === 12, 'hotel limit follows the number of rooms');
-    await admin.post(`/admin/customers/${uid}/plan`, { plan_key: 'none', plan_qty: '1', tag_limit: '', extra_tags: '0' }, `/admin/customers/${uid}`);
+    await admin.post(`/admin/customers/${uid}/plan`, { plan_key: 'enterprise', tag_limit: '', extra_tags: '0' }, `/admin/customers/${uid}`);
+    ok(Pl.info(db.prepare('SELECT * FROM users WHERE id=?').get(uid)).limit === null, 'Enterprise has no limit until you set one');
+    await admin.post(`/admin/customers/${uid}/plan`, { plan_key: 'enterprise', tag_limit: '40', extra_tags: '0' }, `/admin/customers/${uid}`);
+    ok(Pl.info(db.prepare('SELECT * FROM users WHERE id=?').get(uid)).limit === 40, 'Enterprise uses the limit you set');
+    q = await lc.req('/app/billing');
+    ok(q.text_.includes('Enterprise') && q.text_.includes('Tailored to your business'), 'customer sees their Enterprise plan');
+    await admin.post(`/admin/customers/${uid}/plan`, { plan_key: 'basic', tag_limit: '', extra_tags: '0' }, `/admin/customers/${uid}`);
+    ok(Pl.info(db.prepare('SELECT * FROM users WHERE id=?').get(uid)).limit === 1, 'Basic includes 1 tag');
+    await admin.post(`/admin/customers/${uid}/plan`, { plan_key: 'none', tag_limit: '', extra_tags: '0' }, `/admin/customers/${uid}`);
     ok(Pl.info(db.prepare('SELECT * FROM users WHERE id=?').get(uid)).limit === null, 'a customer can be set to no limit');
-    await admin.post(`/admin/customers/${uid}/plan`, { plan_key: '', plan_qty: '1', tag_limit: '', extra_tags: '0' }, `/admin/customers/${uid}`);
+    await admin.post(`/admin/customers/${uid}/plan`, { plan_key: '', tag_limit: '', extra_tags: '0' }, `/admin/customers/${uid}`);
     // Stripe: the plan item and extra-tag items are read separately.
     B.applySubscription(db.prepare('SELECT * FROM users WHERE id=?').get(uid), { id: 'sub_lim', status: 'active', items: { data: [
       { id: 'si_x', quantity: 2, price: { id: 'price_xm', recurring: { interval: 'month' } } },
-      { id: 'si_p', quantity: 1, price: { id: 'price_m', nickname: 'Reviews Starter monthly', recurring: { interval: 'month' } } }] } });
+      { id: 'si_p', quantity: 1, price: { id: 'price_m', nickname: 'Pro monthly', recurring: { interval: 'month' } } }] } });
     let lu = db.prepare('SELECT * FROM users WHERE id=?').get(uid);
     ok(lu.plan_name === 'Monthly' && lu.stripe_extra_tags === 2, 'Stripe sync finds the plan and counts bought extra tags');
-    db.prepare("UPDATE users SET plan_key='starter', stripe_customer_id='cus_lim' WHERE id=?").run(uid);
+    db.prepare("UPDATE users SET plan_key='pro', stripe_customer_id='cus_lim' WHERE id=?").run(uid);
     ok(Pl.info(db.prepare('SELECT * FROM users WHERE id=?').get(uid)).limit === 5, 'bought extra tags raise the limit');
     q = await lc.req('/app/billing');
-    ok(q.text_.includes('Included tags') && q.text_.includes('Extra tags') && q.text_.includes('5 in use') && q.text_.includes('Your plan') && q.text_.includes('Reviews Starter') && q.text_.includes('action="/app/billing/extra-tags"'), 'Plan & billing shows the plan type, tags in use and Add more tags');
+    ok(q.text_.includes('Included tags') && q.text_.includes('Extra tags') && q.text_.includes('5 in use') && q.text_.includes('Your plan') && q.text_.includes('>Pro<') && q.text_.includes('action="/app/billing/extra-tags"'), 'Plan & billing shows the plan type, tags in use and Add more tags');
     // Buying extra tags (Stripe faked).
     const calls = [];
     const fake = {

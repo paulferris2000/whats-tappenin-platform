@@ -166,16 +166,15 @@ function planCard(req, u) {
     ${u.tags_to_post ? html`<div class="flash ok" style="margin:10px 0"><b>${u.tags_to_post} extra tag${u.tags_to_post === 1 ? '' : 's'} to post out.</b> They bought ${u.tags_to_post === 1 ? 'it' : 'them'} online.
       <form method="post" action="/admin/customers/${u.id}/posted" style="display:inline">${csrfField(req)}<button class="btn sm">Mark as posted</button></form></div>` : ''}
     <p style="margin:6px 0 12px">Tags in use: <b>${Pl.label(i)}</b>${i.limit == null ? html` <span class="hint">(no limit)</span>` : ''}${i.over ? html` <span class="badge b-bad">Over limit</span>` : ''}
-      ${i.limit != null ? html`<br><span class="hint">${i.base} from ${u.tag_limit != null ? 'the limit you set' : i.plan.name + (i.plan.perUnit ? ` (${Math.max(1, u.plan_qty || 1)} ${i.plan.perUnit}${(u.plan_qty || 1) > 1 ? (i.plan.perUnit === 'property' ? '' : 's') : ''})` : '')}${u.extra_tags ? ` + ${u.extra_tags} extra you added` : ''}${u.stripe_extra_tags ? ` + ${u.stripe_extra_tags} extra they bought` : ''}</span>` : ''}</p>
+      ${i.limit != null ? html`<br><span class="hint">${i.base} from ${u.tag_limit != null ? 'the limit you set' : 'their ' + i.plan.name + ' plan'}${u.extra_tags ? ` + ${u.extra_tags} extra you added` : ''}${u.stripe_extra_tags ? ` + ${u.stripe_extra_tags} extra they bought` : ''}</span>` : ''}</p>
     <form method="post" action="/admin/customers/${u.id}/plan">${csrfField(req)}<div class="fgrid">
       <div class="f"><label for="pk">Plan</label><select id="pk" name="plan_key">
         <option value="" ${!u.plan_key ? 'selected' : ''}>Match their Stripe plan${auto ? ` (${Pl.PLANS[auto].name})` : u.plan_name ? ` (${u.plan_name}: no limit)` : ' (none yet: no limit)'}</option>
-        ${Object.entries(Pl.PLANS).map(([k, p]) => html`<option value="${k}" ${u.plan_key === k ? 'selected' : ''}>${p.name}: ${p.perUnit ? `${p.tags} tag per ${p.perUnit}` : `${p.tags} tags`}</option>`)}
+        ${Object.entries(Pl.PLANS).map(([k, p]) => html`<option value="${k}" ${u.plan_key === k ? 'selected' : ''}>${p.name}: ${p.custom ? 'you set the limit' : `${p.tags} tag${p.tags === 1 ? '' : 's'}`}</option>`)}
         <option value="none" ${u.plan_key === 'none' ? 'selected' : ''}>No limit</option></select></div>
-      <div class="f"><label for="pq">Properties or rooms <span class="hint">Airbnb and Hotel only</span></label><input id="pq" name="plan_qty" type="number" min="1" max="2000" value="${Math.max(1, u.plan_qty || 1)}"></div>
-      <div class="f"><label for="tl">Your own tag limit <span class="hint">optional: replaces the plan's</span></label><input id="tl" name="tag_limit" type="number" min="0" max="5000" value="${intOr(u.tag_limit)}" placeholder="Use the plan's"></div>
+      <div class="f"><label for="tl">Your own tag limit <span class="hint">optional: replaces the plan's. Set this for Enterprise</span></label><input id="tl" name="tag_limit" type="number" min="0" max="5000" value="${intOr(u.tag_limit)}" placeholder="Use the plan's"></div>
       <div class="f"><label for="xt">Extra tags you've added <span class="hint">on top, e.g. sold in person</span></label><input id="xt" name="extra_tags" type="number" min="0" max="5000" value="${u.extra_tags || 0}"></div>
-    </div><p class="hint">Tags they already have keep working even if they're over the limit. The limit only stops new ones being added.${u.stripe_subscription_id ? ' Stripe keeps properties or rooms up to date for paying customers.' : ''}</p>
+    </div><p class="hint">Tags they already have keep working even if they're over the limit. The limit only stops new ones being added.</p>
     <button class="btn sm">Save</button></form></div>`;
 }
 r.post('/customers/:id/plan', (req, res) => {
@@ -184,8 +183,8 @@ r.post('/customers/:id/plan', (req, res) => {
   const key = b.plan_key === 'none' || Pl.PLANS[b.plan_key] ? b.plan_key : '';
   const n = (v, max) => { const x = Math.trunc(Number(v)); return Number.isFinite(x) ? Math.min(max, Math.max(0, x)) : 0; };
   const limit = String(b.tag_limit ?? '').trim() === '' ? null : n(b.tag_limit, 5000);
-  db.prepare('UPDATE users SET plan_key=?, plan_qty=?, tag_limit=?, extra_tags=? WHERE id=?').run(key, Math.max(1, n(b.plan_qty, 2000)), limit, n(b.extra_tags, 5000), u.id);
-  audit(req.user.id, 'customer_plan', 'user', u.id, `${key || 'auto'} qty=${b.plan_qty} limit=${limit ?? '-'} extra=${b.extra_tags}`);
+  db.prepare('UPDATE users SET plan_key=?, tag_limit=?, extra_tags=? WHERE id=?').run(key, limit, n(b.extra_tags, 5000), u.id);
+  audit(req.user.id, 'customer_plan', 'user', u.id, `${key || 'auto'} limit=${limit ?? '-'} extra=${b.extra_tags}`);
   const i = Pl.info(db.prepare('SELECT * FROM users WHERE id=?').get(u.id));
   back(res, `/admin/customers/${u.id}`, i.limit == null ? 'Saved. This customer has no tag limit.' : `Saved. They can have ${i.limit} tag${i.limit === 1 ? '' : 's'} and are using ${i.used}.`);
 });
