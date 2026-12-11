@@ -6,4 +6,19 @@ const slug = v => String(v || '').toLowerCase().normalize('NFKD').replace(/[\u03
 const label = s => slug(s).split('-').filter(Boolean).map(w => w[0].toUpperCase() + w.slice(1)).join(' ');
 const site = () => cfg.HOMEPAGE_URL || 'https://whatstappenin.com';
 const link = s => `${site()}/?ref=${slug(s)}#register`;
-module.exports = { slug, label, link };
+// A salesperson's name for a link code, falling back to the code made readable.
+function name(s) {
+  const code = slug(s); if (!code) return '';
+  const row = require('./db').db.prepare('SELECT name FROM salespeople WHERE slug=?').get(code);
+  return row ? row.name : label(code);
+}
+// A new, unused link code for a person: first name, then full name, then a number.
+function freshSlug(fullName) {
+  const { db } = require('./db');
+  const taken = c => !c || db.prepare('SELECT 1 FROM salespeople WHERE slug=?').get(c);
+  const first = slug(String(fullName).trim().split(/\s+/)[0]), full = slug(fullName);
+  if (!taken(first)) return first;
+  if (!taken(full)) return full;
+  for (let n = 2; ; n++) if (!taken(`${first}-${n}`)) return `${first}-${n}`;
+}
+module.exports = { slug, label, link, name, freshSlug };

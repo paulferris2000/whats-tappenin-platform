@@ -47,7 +47,7 @@ r.post('/', (req, res, next) => {
     const text = [
       `New ${e.kind === 'register' ? 'register-interest' : 'contact'} enquiry from the website`, '',
       `Name: ${e.name}`, `Email: ${e.email}`, e.phone ? `Phone: ${e.phone}` : null,
-      e.referred_by ? `Referred by: ${R.label(e.referred_by)}` : null,
+      e.referred_by ? `Referred by: ${R.name(e.referred_by)}` : null,
       e.business_name ? `Business: ${e.business_name}` : null, e.business_type ? `Business type: ${e.business_type}` : null,
       e.products ? `Interested in: ${e.products}` : null, `Marketing emails: ${e.marketing_consent ? 'yes, opted in' : 'no'}`,
       '', e.message ? `Message:\n${e.message}` : '(no message)', '',

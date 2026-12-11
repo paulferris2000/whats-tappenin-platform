@@ -4,7 +4,7 @@ const path = require('path');
 const QRCode = require('qrcode');
 const { db, audit } = require('../db');
 const A = require('../auth');
-const { html, num, fmtDate, fmtDateTime } = require('../html');
+const { html, raw, esc, num, fmtDate, fmtDateTime } = require('../html');
 const { page, csrfField } = require('../layout');
 const { barChart, change, DAY } = require('../charts');
 const stats = require('../stats');
@@ -88,11 +88,11 @@ r.get('/customers', (req, res) => {
   if (ref) rows = rows.filter(u => u.referred_by === ref);
   const tab = (k, l) => html`<a class="${f === k ? 'on' : ''}" href="/admin/customers?f=${k}${q ? '&q=' + encodeURIComponent(q) : ''}">${l}</a>`;
   res.send(adm(req, 'Customers', html`<div class="top"><div><h1>Customers</h1><p class="sub">${rows.length} shown</p></div><a class="btn" href="/admin/customers/new">Add customer</a></div>
-  ${ref ? html`<div class="flash ok">Showing customers referred by <b>${Ref.label(ref)}</b>. <a href="/admin/customers">Show everyone</a></div>` : ''}
+  ${ref ? html`<div class="flash ok">Showing customers referred by <b>${Ref.name(ref)}</b>. <a href="/admin/customers">Show everyone</a></div>` : ''}
   <form class="row" style="margin-bottom:14px" method="get"><input type="search" name="q" value="${q}" placeholder="Search name, business or email" style="max-width:360px" aria-label="Search">${f ? html`<input type="hidden" name="f" value="${f}">` : ''}${ref ? html`<input type="hidden" name="ref" value="${ref}">` : ''}<button class="btn ghost">Search</button></form>
   <nav class="tabs">${tab('', 'All')}${tab('live', 'Live')}${tab('overdue', 'Overdue / unpaid')}${tab('frozen', 'Frozen')}${tab('waiting', 'Awaiting subscription')}${tab('cancelled', 'Cancelled')}</nav>
   <div class="card">${rows.length ? html`<div class="scroll"><table><thead><tr><th>Customer</th><th>Status</th><th>Plan</th><th class="n">Tags</th><th class="n">Taps (30d)</th><th>Can activate tags</th><th class="sm-hide">Joined</th></tr></thead><tbody>
-  ${rows.map(u => html`<tr><td><a href="/admin/customers/${u.id}"><b>${u.business_name || u.name || '(no name)'}</b></a><br><span class="hint">${u.email}</span>${u.referred_by ? html`<br><span class="badge b-mute">via ${Ref.label(u.referred_by)}</span>` : ''}</td><td>${badge(u)}</td>
+  ${rows.map(u => html`<tr><td><a href="/admin/customers/${u.id}"><b>${u.business_name || u.name || '(no name)'}</b></a><br><span class="hint">${u.email}</span>${u.referred_by ? html`<br><span class="badge b-mute">via ${Ref.name(u.referred_by)}</span>` : ''}</td><td>${badge(u)}</td>
     <td>${u.billing_exempt ? 'Billed manually' : u.plan_name || (u.subscription_status ? billing.SUB_LABEL[u.subscription_status] : '–')}</td><td class="n">${u.tags}</td><td class="n">${num(u.taps30)}</td><td>${require('../settings').canActivate(u) ? html`<span class="badge b-ok">Yes</span>` : html`<span class="badge b-mute">No</span>`}${u.self_activation == null ? html` <span class="hint">default</span>` : ''}</td><td>${fmtDate(u.created_at)}</td></tr>`)}
   </tbody></table></div>` : html`<div class="empty">No customers found.</div>`}</div>`));
 });
@@ -101,13 +101,13 @@ r.get('/customers/new', (req, res) => {
   const e = req.query.enquiry ? db.prepare('SELECT * FROM enquiries WHERE id=?').get(Number(req.query.enquiry)) : null;
   const v = e || {};
   res.send(adm(req, 'Add customer', html`<div class="top"><h1>Add a customer</h1></div>
-  ${e ? html`<div class="flash ok">Filled in from ${e.name}'s enquiry${e.referred_by ? html`, referred by <b>${Ref.label(e.referred_by)}</b>` : ''}. It'll be marked "Became a customer".</div>` : ''}
+  ${e ? html`<div class="flash ok">Filled in from ${e.name}'s enquiry${e.referred_by ? html`, referred by <b>${Ref.name(e.referred_by)}</b>` : ''}. It'll be marked "Became a customer".</div>` : ''}
   <div class="card" style="max-width:640px"><form method="post" action="/admin/customers/new">${csrfField(req)}${e ? html`<input type="hidden" name="enquiry_id" value="${e.id}">` : ''}<div class="fgrid">
     <div class="f"><label for="n">Name</label><input id="n" name="name" value="${v.name || ''}" required></div>
     <div class="f"><label for="b">Business name</label><input id="b" name="business_name" value="${v.business_name || ''}" required maxlength="120"></div>
     <div class="f"><label for="e">Email</label><input id="e" type="email" name="email" value="${v.email || ''}" required></div>
     <div class="f"><label for="p">Phone <span class="hint">optional</span></label><input id="p" type="tel" name="phone" value="${v.phone || ''}"></div>
-    <div class="f"><label for="rb">Referred by <span class="hint">optional</span></label><input id="rb" name="referred_by" value="${v.referred_by ? Ref.label(v.referred_by) : ''}" placeholder="e.g. Jamie" maxlength="60"></div>
+    <div class="f"><label for="rb">Referred by <span class="hint">optional</span></label>${salesSelect('rb', v.referred_by)}</div>
     <div class="f full"><span class="lbl" style="font-weight:700;font-size:14px;display:block;margin-bottom:6px">Assign tags <span class="hint">optional: search and tick, or type codes below</span></span>${tagPicker()}
       <input id="tg" name="tags" placeholder="…or type codes, e.g. 7K3QX9B, 9PQ2M4D" style="margin-top:8px" aria-label="Tag codes"></div>
     <div class="f full"><span class="lbl" style="font-weight:700;font-size:14px;display:block;margin-bottom:2px">Review page <span class="hint">optional: add a link and we'll build their review page and point the tags above at it</span></span></div>
@@ -262,7 +262,7 @@ r.get('/customers/:id', async (req, res) => {
       <div class="f"><label for="dbn">Business name</label><input id="dbn" name="business_name" value="${u.business_name}" maxlength="120" required></div>
       <div class="f"><label for="dcn">Contact name</label><input id="dcn" name="name" value="${u.name}" maxlength="120"></div>
       <div class="f"><label for="dph">Phone</label><input id="dph" name="phone" value="${u.phone}" maxlength="40"></div>
-      <div class="f"><label for="drb">Referred by</label><input id="drb" name="referred_by" value="${u.referred_by ? Ref.label(u.referred_by) : ''}" placeholder="Nobody" maxlength="60"></div></div>
+      <div class="f"><label for="drb">Referred by</label>${salesSelect('drb', u.referred_by)}</div></div>
       <button class="btn sm">Save details</button></form></details>
   <div class="grid g3">
     <div class="card"><h2>Account status</h2>
@@ -791,7 +791,7 @@ r.get('/enquiries', (req, res) => {
     <div class="chips"><a class="chip ${!view ? 'on' : ''}" href="/admin/enquiries">All <b>${Object.values(counts).reduce((a, b) => a + b, 0)}</b></a>
       ${Object.entries(ENQ_STATUS).map(([k, [l]]) => html`<a class="chip ${view === k ? 'on' : ''}" href="/admin/enquiries?view=${k}">${l} <b>${counts[k] || 0}</b></a>`)}</div>
     <div class="card">${rows.length ? html`<div class="scroll"><table><thead><tr><th>From</th><th>Business</th><th>Interested in</th><th>Message</th><th class="sm-hide">Received</th><th>Status</th></tr></thead><tbody>
-    ${rows.map(e => html`<tr><td><b>${e.name}</b><br><a href="mailto:${e.email}">${e.email}</a>${e.phone ? html`<br><a href="tel:${e.phone}">${e.phone}</a>` : ''}${e.marketing_consent ? html`<br><span class="badge b-ok">Marketing OK</span>` : ''}${e.referred_by ? html`<br><span class="badge b-warn">Referred by ${Ref.label(e.referred_by)}</span>` : ''}</td>
+    ${rows.map(e => html`<tr><td><b>${e.name}</b><br><a href="mailto:${e.email}">${e.email}</a>${e.phone ? html`<br><a href="tel:${e.phone}">${e.phone}</a>` : ''}${e.marketing_consent ? html`<br><span class="badge b-ok">Marketing OK</span>` : ''}${e.referred_by ? html`<br><span class="badge b-warn">Referred by ${Ref.name(e.referred_by)}</span>` : ''}</td>
       <td>${e.business_name || html`<span class="hint">–</span>`}${e.business_type ? html`<br><span class="hint">${e.business_type}</span>` : ''}</td>
       <td>${e.products || html`<span class="hint">${e.kind === 'contact' ? 'General message' : '–'}</span>`}</td>
       <td style="max-width:340px;white-space:pre-wrap">${e.message || html`<span class="hint">–</span>`}</td>
@@ -808,37 +808,134 @@ r.post('/enquiries/:id', (req, res) => {
 r.get('/enquiries.csv', (req, res) => {
   const cell = v => { let x = String(v ?? ''); if (/^[=+\-@]/.test(x)) x = "'" + x; return /[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; };
   const rows = db.prepare('SELECT * FROM enquiries ORDER BY created_at DESC').all();
-  const out = ['received,name,email,phone,business,business_type,interested_in,message,marketing_consent,referred_by,status'].concat(rows.map(e => [new Date(e.created_at).toISOString(), e.name, e.email, e.phone, e.business_name, e.business_type, e.products, e.message, e.marketing_consent ? 'yes' : 'no', e.referred_by ? Ref.label(e.referred_by) : '', e.status].map(cell).join(','))).join('\r\n');
+  const out = ['received,name,email,phone,business,business_type,interested_in,message,marketing_consent,referred_by,status'].concat(rows.map(e => [new Date(e.created_at).toISOString(), e.name, e.email, e.phone, e.business_name, e.business_type, e.products, e.message, e.marketing_consent ? 'yes' : 'no', e.referred_by ? Ref.name(e.referred_by) : '', e.status].map(cell).join(','))).join('\r\n');
   res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="enquiries.csv"' });
   res.send('﻿' + out);
 });
 
-// ---------- sales referrals ----------
-r.get('/referrals', async (req, res) => {
-  const who = Ref.slug(req.query.name);
-  const qr = who ? await QRCode.toString(Ref.link(who), { type: 'svg', margin: 1, width: 260 }) : '';
-  const people = new Map();
-  const add = (s, k) => { if (!s) return; const p = people.get(s) || { enq: 0, cust: 0, live: 0, trial: 0 }; p[k]++; people.set(s, p); };
-  for (const e of db.prepare("SELECT referred_by FROM enquiries WHERE referred_by<>''").all()) add(e.referred_by, 'enq');
-  for (const u of db.prepare("SELECT * FROM users WHERE role='customer' AND referred_by<>''").all()) {
-    add(u.referred_by, 'cust');
+// ---------- sales team ----------
+// Dropdown of salespeople for "Referred by" (keeps an old code that isn't on the team yet).
+function salesSelect(id, current = '') {
+  const team = db.prepare('SELECT name, slug, active FROM salespeople ORDER BY active DESC, name').all();
+  const extra = current && !team.some(t => t.slug === current) ? [{ name: Ref.name(current), slug: current }] : [];
+  return html`<select id="${id}" name="referred_by"><option value="">Nobody</option>${[...team, ...extra].map(t => html`<option value="${t.slug}" ${t.slug === current ? 'selected' : ''}>${t.name}${t.active === 0 ? ' (inactive)' : ''}</option>`)}</select>`;
+}
+// Sign-ups, customers, trials and paying customers for one link code.
+function salesStats(code) {
+  const st = { enq: 0, cust: 0, trial: 0, live: 0, month: 0 }, since = new Date(); since.setDate(1); since.setHours(0, 0, 0, 0);
+  for (const e of db.prepare('SELECT created_at FROM enquiries WHERE referred_by=?').all(code)) { st.enq++; if (e.created_at >= since.getTime()) st.month++; }
+  for (const u of db.prepare("SELECT * FROM users WHERE role='customer' AND referred_by=?").all(code)) {
+    st.cust++;
     if (u.account_status !== 'active') continue;
-    if (!u.billing_exempt && u.subscription_status === 'active') add(u.referred_by, 'live');
-    else if (u.billing_exempt || u.subscription_status === 'trialing') add(u.referred_by, 'trial');
+    if (!u.billing_exempt && u.subscription_status === 'active') st.live++;
+    else if (u.billing_exempt || u.subscription_status === 'trialing') st.trial++;
   }
-  res.send(adm(req, 'Sales links', html`<div class="top"><div><h1>Sales links</h1><p class="sub">Give someone who sells for you their own link. Businesses that sign up through it show as referred by them.</p></div></div>
-  <div class="grid g2">
-  <div class="card"><h2>Make a link</h2>
-    <form method="get" action="/admin/referrals" class="row"><input name="name" value="${who ? Ref.label(who) : ''}" placeholder="Their name, e.g. Jamie" aria-label="Name" maxlength="60" required style="max-width:260px"><button class="btn">Make link</button></form>
-    ${who ? html`<p class="hint" style="margin-top:14px">Send this to ${Ref.label(who)}. They show the QR code on their phone, the business owner scans it and fills in the pilot form on their own phone.</p>
-      <div class="copy"><input id="rl" readonly value="${Ref.link(who)}"><button class="btn sm ghost" type="button" data-copy="rl">Copy</button></div>
-      <div class="refqr">${require('../html').raw(qr)}<p><b>Scan to start your free trial</b><br><span class="hint">What's Tappenin'? · with ${Ref.label(who)}</span></p></div>` : ''}
-  </div>
-  <div class="card"><h2>How each person is doing</h2>
-    ${people.size ? html`<div class="scroll"><table><thead><tr><th>Person</th><th class="n">Sign-ups</th><th class="n">Customers</th><th class="n">On trial / free</th><th class="n">Paying</th></tr></thead><tbody>
-    ${[...people].sort((a, b) => b[1].live - a[1].live || b[1].enq - a[1].enq).map(([s, p]) => html`<tr><td><a href="/admin/customers?ref=${s}">${Ref.label(s)}</a></td><td class="n">${p.enq}</td><td class="n">${p.cust}</td><td class="n">${p.trial}</td><td class="n"><b>${p.live}</b></td></tr>`)}
-    </tbody></table></div><p class="hint" style="margin-top:10px">Paying means their subscription is active. Click a name to see their customers and what each one pays.</p>` : html`<div class="empty">No referrals yet.</div>`}
-  </div></div>`));
+  return st;
+}
+const salesQr = (code, width = 260) => QRCode.toString(Ref.link(code), { type: 'svg', margin: 1, width });
+const getSalesperson = req => db.prepare('SELECT * FROM salespeople WHERE id=?').get(Number(req.params.id));
+
+r.get('/referrals', (req, res) => res.redirect('/admin/sales'));
+r.get('/sales', (req, res) => {
+  const team = db.prepare('SELECT * FROM salespeople ORDER BY active DESC, name').all();
+  const known = new Set(team.map(t => t.slug));
+  const loose = [...new Set([...db.prepare("SELECT DISTINCT referred_by c FROM enquiries WHERE referred_by<>''").all(), ...db.prepare("SELECT DISTINCT referred_by c FROM users WHERE referred_by<>''").all()].map(x => x.c))].filter(c => !known.has(c));
+  res.send(adm(req, 'Sales team', html`<div class="top"><div><h1>Sales team</h1><p class="sub">Add someone who sells for you and they get their own QR code. Every business that signs up by scanning it is filed under their name.</p></div></div>
+  <div class="grid g2" style="align-items:start">
+  <div class="card"><h2>Add a salesperson</h2>
+    <form method="post" action="/admin/sales">${csrfField(req)}<div class="fgrid">
+      <div class="f full"><label for="sn">Name</label><input id="sn" name="name" required maxlength="80" placeholder="e.g. Harry Biggerstaff"></div>
+      <div class="f"><label for="se">Email <span class="hint">optional</span></label><input id="se" type="email" name="email" maxlength="200"></div>
+      <div class="f"><label for="sp">Phone <span class="hint">optional</span></label><input id="sp" type="tel" name="phone" maxlength="40"></div></div>
+      <button class="btn">Add and make their QR code</button></form></div>
+  <div class="card"><h2>How it works</h2><ol style="margin:0;padding-left:20px;line-height:1.6">
+    <li>Add the person here. They get a link and a QR code with their name on it.</li>
+    <li>Send them the QR code (download it, or print a card). They show it on their phone or leave the card behind.</li>
+    <li>The business owner scans it and fills in the free-trial form on their own phone.</li>
+    <li>The sign-up appears in Enquiries marked with the salesperson's name. Press "Add as customer" and it stays credited to them.</li></ol></div></div>
+  <div class="card"><h2>Your team</h2>
+    ${team.length ? html`<div class="scroll"><table><thead><tr><th>Salesperson</th><th class="n">Sign-ups</th><th class="n sm-hide">This month</th><th class="n">Customers</th><th class="n">On trial / free</th><th class="n">Paying</th><th></th></tr></thead><tbody>
+    ${team.map(t => { const st = salesStats(t.slug); return html`<tr><td><a href="/admin/sales/${t.id}"><b>${t.name}</b></a>${t.active ? '' : html` <span class="badge b-mute">Inactive</span>`}<br><span class="mono hint">?ref=${t.slug}</span></td>
+      <td class="n">${st.enq}</td><td class="n sm-hide">${st.month}</td><td class="n">${st.cust}</td><td class="n">${st.trial}</td><td class="n"><b>${st.live}</b></td><td class="n"><a class="btn sm" href="/admin/sales/${t.id}">Open</a></td></tr>`; })}
+    </tbody></table></div><p class="hint" style="margin-top:10px">Sign-ups are forms sent through their QR code. Customers are accounts you've set up from those. Paying means their subscription is active.</p>`
+    : html`<div class="empty">No salespeople yet. Add your first one above.</div>`}</div>
+  ${loose.length ? html`<div class="card"><h2>Links used by people not on your team</h2><p class="hint">Someone signed up through a link code that doesn't belong to anyone here. Add them so their sign-ups are counted.</p>
+    ${loose.map(c => html`<form method="post" action="/admin/sales" class="row" style="margin-top:8px">${csrfField(req)}<input type="hidden" name="slug" value="${c}"><span style="flex:1"><b>${Ref.label(c)}</b> <span class="mono hint">?ref=${c}</span> · ${salesStats(c).enq} sign-ups</span><input name="name" value="${Ref.label(c)}" maxlength="80" aria-label="Name" style="max-width:220px"><button class="btn sm">Add to team</button></form>`)}</div>` : ''}`));
+});
+r.post('/sales', (req, res) => {
+  const name = A.clip(req.body.name, 80);
+  if (!name) return back(res, '/admin/sales', 'Add their name.', 'err');
+  const email = A.clip(req.body.email, 200);
+  if (email && !A.validEmail(email)) return back(res, '/admin/sales', "That email address doesn't look right.", 'err');
+  const wanted = Ref.slug(req.body.slug);
+  const code = wanted && !db.prepare('SELECT 1 FROM salespeople WHERE slug=?').get(wanted) ? wanted : Ref.freshSlug(name);
+  if (!code) return back(res, '/admin/sales', 'Use letters or numbers in their name.', 'err');
+  const id = db.prepare('INSERT INTO salespeople (name, slug, email, phone, created_at) VALUES (?,?,?,?,?)').run(name, code, email, A.clip(req.body.phone, 40), Date.now()).lastInsertRowid;
+  audit(req.user.id, 'salesperson_added', 'salesperson', id, `${name} (${code})`);
+  back(res, `/admin/sales/${id}`, `${name} has been added. Send them their QR code below.`);
+});
+r.get('/sales/:id', async (req, res) => {
+  const t = getSalesperson(req); if (!t) return res.status(404).send('Not found');
+  const st = salesStats(t.slug), link = Ref.link(t.slug);
+  const enq = db.prepare('SELECT * FROM enquiries WHERE referred_by=? ORDER BY created_at DESC').all(t.slug);
+  const cust = db.prepare("SELECT * FROM users WHERE role='customer' AND referred_by=? ORDER BY created_at DESC").all(t.slug);
+  res.send(adm(req, t.name, html`<div class="top"><div><p class="sub"><a href="/admin/sales">Sales team</a></p><h1>${t.name}${t.active ? '' : html` <span class="badge b-mute">Inactive</span>`}</h1>
+    <p class="sub">${[t.email, t.phone].filter(Boolean).join(' · ') || 'No contact details'} · added ${fmtDate(t.created_at)}</p></div></div>
+  <div class="statgrid">
+    <div class="stat"><div class="l">Sign-ups</div><div class="v">${st.enq}</div><div class="d flat">${st.month} this month</div></div>
+    <div class="stat"><div class="l">Customers</div><div class="v">${st.cust}</div></div>
+    <div class="stat"><div class="l">On trial / free</div><div class="v">${st.trial}</div></div>
+    <div class="stat"><div class="l">Paying</div><div class="v">${st.live}</div></div></div>
+  <div class="grid g2" style="align-items:start">
+  <div class="card"><h2>Their QR code</h2>
+    <div class="refqr">${raw(await salesQr(t.slug))}<p><b>Scan to start your free trial</b><br><span class="hint">What's Tappenin'? · with ${t.name}</span></p></div>
+    <div class="row" style="margin-top:14px;justify-content:center"><a class="btn sm" href="/admin/sales/${t.id}/qr.png" download="qr-${t.slug}.png">Download QR (PNG)</a><a class="btn sm ghost" href="/admin/sales/${t.id}/card" target="_blank" rel="noopener">Print a card</a></div>
+    <p class="hint" style="margin-top:14px">Or send them the link:</p><div class="copy"><input id="sl" readonly value="${link}"><button class="btn sm ghost" type="button" data-copy="sl">Copy</button></div></div>
+  <div class="card"><h2>Details</h2>
+    <form method="post" action="/admin/sales/${t.id}">${csrfField(req)}<div class="fgrid">
+      <div class="f full"><label for="sn">Name</label><input id="sn" name="name" value="${t.name}" required maxlength="80"></div>
+      <div class="f"><label for="se">Email</label><input id="se" type="email" name="email" value="${t.email}" maxlength="200"></div>
+      <div class="f"><label for="sp">Phone</label><input id="sp" type="tel" name="phone" value="${t.phone}" maxlength="40"></div>
+      <label class="check f full"><input type="checkbox" name="active" value="1" ${t.active ? 'checked' : ''}><span>Active <span class="hint">untick when they stop selling. Their QR code keeps working and sign-ups are still credited to them.</span></span></label></div>
+      <button class="btn sm">Save details</button></form>
+    <p class="hint" style="margin-top:12px">Their link code is <span class="mono">${t.slug}</span>. It stays the same if you change their name, so printed QR codes keep working.</p></div></div>
+  <div class="card"><h2>Sign-ups from their QR code</h2>
+    ${enq.length ? html`<div class="scroll"><table><thead><tr><th>Received</th><th>From</th><th>Business</th><th>Status</th><th></th></tr></thead><tbody>
+    ${enq.map(e => html`<tr><td style="white-space:nowrap">${fmtDateTime(e.created_at)}</td><td><b>${e.name}</b><br><a href="mailto:${e.email}">${e.email}</a>${e.phone ? html`<br><a href="tel:${e.phone}">${e.phone}</a>` : ''}</td>
+      <td>${e.business_name || html`<span class="hint">–</span>`}${e.business_type ? html`<br><span class="hint">${e.business_type}</span>` : ''}</td><td><span class="badge ${ENQ_STATUS[e.status] ? ENQ_STATUS[e.status][1] : 'b-mute'}">${ENQ_STATUS[e.status] ? ENQ_STATUS[e.status][0] : e.status}</span></td>
+      <td class="n">${e.kind === 'register' && e.status !== 'won' ? html`<a class="btn sm" href="/admin/customers/new?enquiry=${e.id}">Add as customer</a>` : ''}</td></tr>`)}</tbody></table></div>` : html`<div class="empty">No sign-ups yet.</div>`}</div>
+  <div class="card"><h2>Their customers</h2>
+    ${cust.length ? html`<div class="scroll"><table><thead><tr><th>Customer</th><th>Status</th><th>Plan</th><th class="sm-hide">Joined</th></tr></thead><tbody>
+    ${cust.map(u => html`<tr><td><a href="/admin/customers/${u.id}"><b>${u.business_name || u.name || '(no name)'}</b></a><br><span class="hint">${u.email}</span></td><td>${badge(u)}</td>
+      <td>${u.billing_exempt ? 'Billed manually' : u.plan_name || (u.subscription_status ? billing.SUB_LABEL[u.subscription_status] : '–')}</td><td class="sm-hide">${fmtDate(u.created_at)}</td></tr>`)}</tbody></table></div>` : html`<div class="empty">No customers yet. When you add one of their sign-ups as a customer, it shows here.</div>`}</div>`));
+});
+r.post('/sales/:id', (req, res) => {
+  const t = getSalesperson(req); if (!t) return res.status(404).send('Not found');
+  const name = A.clip(req.body.name, 80), email = A.clip(req.body.email, 200);
+  if (!name) return back(res, `/admin/sales/${t.id}`, 'Add their name.', 'err');
+  if (email && !A.validEmail(email)) return back(res, `/admin/sales/${t.id}`, "That email address doesn't look right.", 'err');
+  db.prepare('UPDATE salespeople SET name=?, email=?, phone=?, active=? WHERE id=?').run(name, email, A.clip(req.body.phone, 40), req.body.active ? 1 : 0, t.id);
+  audit(req.user.id, 'salesperson_updated', 'salesperson', t.id, name);
+  back(res, `/admin/sales/${t.id}`, 'Saved.');
+});
+r.get('/sales/:id/qr.png', async (req, res) => {
+  const t = getSalesperson(req); if (!t) return res.status(404).send('Not found');
+  res.set({ 'Content-Type': 'image/png', 'Content-Disposition': `attachment; filename="qr-${t.slug}.png"` });
+  res.send(await QRCode.toBuffer(Ref.link(t.slug), { type: 'png', margin: 2, width: 1000 }));
+});
+// A printable card: QR code, the salesperson's name and a short line for the business owner.
+r.get('/sales/:id/card', async (req, res) => {
+  const t = getSalesperson(req); if (!t) return res.status(404).send('Not found');
+  res.send(`<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>QR card · ${esc(t.name)}</title>
+<style>@page{size:A6;margin:0}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:#eee}
+.card{width:105mm;height:148mm;margin:10mm auto;background:#F7F472;color:#141414;box-sizing:border-box;padding:10mm 9mm;display:flex;flex-direction:column;align-items:center;text-align:center;border-radius:4mm}
+.card img{width:28mm;margin-bottom:6mm}.q{background:#fff;padding:4mm;border-radius:4mm;border:1mm solid #141414}.q svg{display:block;width:62mm;height:62mm}
+h1{font-size:19pt;line-height:1.1;margin:7mm 0 2mm}p{margin:0;font-size:10.5pt}.by{margin-top:auto;font-size:9.5pt;font-weight:700}
+.tip{text-align:center;font-size:13px;color:#444}@media print{body{background:none}.card{margin:0;border-radius:0}.tip{display:none}}</style></head><body>
+<p class="tip">Print on A6, or on A4 and trim. <button onclick="print()">Print</button></p>
+<div class="card"><img src="/static/wordmark.png" alt="What's Tappenin'?" onerror="this.remove()"><div class="q">${await salesQr(t.slug, 400)}</div>
+<h1>Scan for your free trial</h1><p>Tap-to-review cards for your counter and tables. Scan with your phone camera and fill in the short form.</p>
+<div class="by">Your contact: ${esc(t.name)}${t.phone ? ' · ' + esc(t.phone) : ''}</div></div></body></html>`);
 });
 
 r.get('/audit', (req, res) => {

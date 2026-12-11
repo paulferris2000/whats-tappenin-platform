@@ -148,6 +148,15 @@ CREATE TABLE IF NOT EXISTS enquiries (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS enquiries_ts ON enquiries(created_at);
+CREATE TABLE IF NOT EXISTS salespeople (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  slug TEXT NOT NULL UNIQUE,
+  email TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL
+);
 `);
 
 // Lightweight migrations for columns added after launch.

@@ -964,6 +964,38 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(!/setup=1/.test(q.headers.get('location')), 'straight-to-a-link pages skip the flow');
     for (const t of ['reviews', 'links', 'card']) { q = await cust.post('/app/pages/new', { template: t }, '/app/pages/new'); q = await cust.req(q.headers.get('location')); ok(q.status === 200 && q.text_.includes('data-wizard') && q.text_.includes('Connect your tag'), `${t} pages get the step-by-step flow`); }
   }
+  console.log('Sales team');
+  {
+    let q = await admin.post('/admin/sales', { name: 'Harry Biggerstaff', email: 'harry@sales.test', phone: '07700 900111' }, '/admin/sales');
+    const sp = db.prepare("SELECT * FROM salespeople WHERE name='Harry Biggerstaff'").get();
+    ok(q.status === 302 && sp && sp.slug === 'harry' && q.headers.get('location').startsWith(`/admin/sales/${sp.id}`), 'admin adds a salesperson and gets a short link code');
+    await admin.post('/admin/sales', { name: 'Harry Jones' }, '/admin/sales');
+    ok(db.prepare("SELECT slug FROM salespeople WHERE name='Harry Jones'").get().slug === 'harry-jones', 'a second person with the same first name gets their own code');
+    q = await admin.req(`/admin/sales/${sp.id}`);
+    ok(q.status === 200 && q.text_.includes('<svg') && q.text_.includes('?ref=harry') && q.text_.includes('qr.png'), 'salesperson page shows their QR code, link and download');
+    q = await admin.req(`/admin/sales/${sp.id}/qr.png`);
+    ok(q.status === 200 && q.headers.get('content-type') === 'image/png', 'QR code downloads as a PNG');
+    q = await admin.req(`/admin/sales/${sp.id}/card`);
+    ok(q.status === 200 && q.text_.includes('Harry Biggerstaff') && q.text_.includes('<svg'), 'a printable QR card is available');
+    const fd = new FormData();
+    for (const [k, v] of Object.entries({ full_name: 'Niamh Kelly', email: 'niamh@bakery.test', business_name: 'Kelly Bakes', business_type: 'Bakery', phone: '07700 900222', ref: 'harry' })) fd.append(k, v);
+    await fetch(base + '/api/enquiry', { method: 'POST', headers: { origin: 'https://whatstappenin.com' }, body: fd });
+    const enq = db.prepare("SELECT * FROM enquiries WHERE email='niamh@bakery.test'").get();
+    ok(enq && enq.referred_by === 'harry', 'a sign-up through their QR code is filed under them');
+    q = await admin.req(`/admin/sales/${sp.id}`);
+    ok(q.text_.includes('Niamh Kelly') && q.text_.includes(`/admin/customers/new?enquiry=${enq.id}`), 'their page lists the sign-up with Add as customer');
+    q = await admin.req(`/admin/customers/new?enquiry=${enq.id}`);
+    ok(q.text_.includes('<option value="harry" selected>Harry Biggerstaff'), 'adding the customer keeps them credited to the salesperson');
+    q = await admin.req('/admin/enquiries');
+    ok(q.text_.includes('Referred by Harry Biggerstaff'), 'enquiries show the salesperson by name');
+    q = await admin.req('/admin/sales');
+    ok(q.text_.includes('Harry Biggerstaff') && q.text_.includes('Your team'), 'sales team list shows each person');
+    await admin.post(`/admin/sales/${sp.id}`, { name: 'Harry B', email: '', phone: '' }, `/admin/sales/${sp.id}`);
+    const sp2 = db.prepare('SELECT * FROM salespeople WHERE id=?').get(sp.id);
+    ok(sp2.name === 'Harry B' && sp2.slug === 'harry' && sp2.active === 0, 'renaming keeps the link code and unticking marks them inactive');
+    q = await cust.req('/admin/sales');
+    ok(q.status === 302 || q.status === 403 || q.status === 404, "customers can't open the sales team");
+  }
   console.log('Delete customer');
   r = await admin.post(`/admin/customers/${custId}/delete`, { confirm: 'sam@cafe.test' }, `/admin/customers/${custId}`);
   ok(!db.prepare('SELECT 1 FROM users WHERE id=?').get(custId) && db.prepare('SELECT user_id FROM tags WHERE id=?').get(tags[0].id).user_id === null, 'deleting a customer removes data and returns tags to stock');
