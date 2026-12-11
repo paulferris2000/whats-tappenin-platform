@@ -308,23 +308,26 @@ r.post('/pages/new', (req, res) => {
 
 function pageEditor(req, p, data, errors = []) {
   return page(req, p.name, html`<div class="top"><div><h1>${p.name}</h1><p class="sub">${P.typeName(p)}</p></div>
-    <div class="row"><a class="btn ghost" href="/p/${p.public_id}" target="_blank" rel="noopener">Preview</a><a class="btn ghost" href="/app/pages">All pages</a></div></div>
+    <div class="row"><a class="btn ghost" href="/p/${p.public_id}" target="_blank" rel="noopener">${P.hasPreview(p) ? 'View live page' : 'Preview'}</a><a class="btn ghost" href="/app/pages">All pages</a></div></div>
     ${errors.length ? html`<div class="flash err">${errors.map(e => html`${e}<br>`)}</div>` : ''}
+    ${P.hasPreview(p) ? P.previewToggle() : ''}
     <div class="grid gmain">
-    <div class="card"><form method="post" action="/app/pages/${p.id}">${csrfField(req)}
+    <div class="edcol">
+    <div class="card"><h2>Your logo</h2><p class="hint" style="margin-top:-6px">Shown at the top of the page.</p>${p.logo ? html`<img src="/u/${p.logo}" alt="" style="max-width:120px;max-height:120px;border-radius:14px;margin-bottom:10px">` : html`<p class="hint">PNG, JPG or WebP, up to 2 MB.</p>`}
+      <form method="post" action="/app/pages/${p.id}/logo?_csrf=${req.session.csrf}" enctype="multipart/form-data"><input type="file" name="logo" accept="image/png,image/jpeg,image/webp" required style="margin-bottom:10px"><button class="btn sm">Upload</button>${P.logoMatchFields()}</form>
+      ${p.logo ? html`<form method="post" action="/app/pages/${p.id}/logo/remove" style="margin-top:8px">${csrfField(req)}<button class="btn sm ghost">Remove logo</button></form>` : ''}</div>
+    <div class="card"><form method="post" action="/app/pages/${p.id}" ${P.hasPreview(p) ? html`data-preview="/app/pages/${p.id}/preview"` : ''}>${csrfField(req)}
       <div class="f"><label for="pn">Page name</label><input id="pn" name="page_name" value="${p.name}" maxlength="80"></div>
       ${P.editorFields(P.kind(p), data, { logo: p.logo })}
       ${(() => { const tags = db.prepare('SELECT * FROM tags WHERE user_id=? ORDER BY id').all(req.user.id);
         return tags.length ? html`<input type="hidden" name="tags_present" value="1"><div class="f full" style="margin-top:6px"><span class="lbl" style="font-weight:700;font-size:14px;display:block;margin-bottom:6px">Tags that open this page</span>
           ${tags.map(t => html`<label class="check"><input type="checkbox" name="tag" value="${t.id}" ${t.mode === 'page' && t.page_id === p.id ? 'checked' : ''}><span><b>${t.label || 'Untitled tag'}</b> <span class="mono hint">${t.code}</span></span></label>`)}</div>` : ''; })()}
-      <div class="savebar"><button class="btn">Save page</button><a class="btn ghost" href="/p/${p.public_id}" target="_blank" rel="noopener">Preview</a></div></form></div>
-    <div><div class="card"><h2>Your logo</h2><p class="hint" style="margin-top:-6px">Shown at the top of the page.</p>${p.logo ? html`<img src="/u/${p.logo}" alt="" style="max-width:120px;max-height:120px;border-radius:14px;margin-bottom:10px">` : html`<p class="hint">PNG, JPG or WebP, up to 2 MB.</p>`}
-      <form method="post" action="/app/pages/${p.id}/logo?_csrf=${req.session.csrf}" enctype="multipart/form-data"><input type="file" name="logo" accept="image/png,image/jpeg,image/webp" required style="margin-bottom:10px"><button class="btn sm">Upload</button>${P.logoMatchFields()}</form>
-      ${p.logo ? html`<form method="post" action="/app/pages/${p.id}/logo/remove" style="margin-top:8px">${csrfField(req)}<button class="btn sm ghost">Remove logo</button></form>` : ''}</div>
+      <div class="savebar"><button class="btn">Save page</button>${P.hasPreview(p) ? html`<button type="button" class="btn ghost mob-only" data-seg="preview">Preview</button>` : html`<a class="btn ghost" href="/p/${p.public_id}" target="_blank" rel="noopener">Preview</a>`}</div></form></div>
       <div class="card"><h2>Share link</h2><div class="copy"><input id="pl" readonly value="${cfg.BASE_URL}/p/${p.public_id}"><button class="btn sm ghost" type="button" data-copy="pl">Copy</button></div>
       <p class="hint" style="margin-top:8px">For sharing on social media or by message. Visits to this link aren't counted as taps, so don't write it onto a tag.</p></div>
       <div class="card"><h2>Delete page</h2><form method="post" action="/app/pages/${p.id}/delete" data-confirm="Delete this page? Tags using it will show 'Coming soon' until you point them elsewhere.">${csrfField(req)}<button class="btn sm danger">Delete page</button></form></div>
-    </div></div>`);
+    </div>
+    ${P.hasPreview(p) ? html`<div class="prevcol">${P.previewPane()}</div>` : ''}</div>`);
 }
 
 r.get('/pages/:id', (req, res) => {
@@ -353,6 +356,10 @@ function pointTags(userId, pageId, ticked) {
   })();
   return n;
 }
+r.post('/pages/:id/preview', (req, res) => {
+  const p = ownPage(req); if (!p) return res.status(404).send('Not found');
+  res.set('Cache-Control', 'no-store').type('html').send(P.previewHtml(p, req.body));
+});
 r.post('/pages/:id/tags', (req, res) => {
   const p = ownPage(req); if (!p) return res.status(404).send('Not found');
   const n = pointTags(req.user.id, p.id, req.body.tag);

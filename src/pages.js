@@ -346,4 +346,17 @@ function noticePage(title, message, { status = '' } = {}) {
     <div class="wrap"><div class="card" style="text-align:center">${status}</div></div>`);
 }
 
-module.exports = { SOCIALS, kind, typeName, dbTemplate, directUrl, REAL, hex, THEMES, themeKey, themePicker, logoMatchFields, TEMPLATES, parseForm, editorFields, renderPage, clickTarget, vcard, noticePage, publicShell };
+// Live preview while editing: renders unsaved form data exactly as the public page, with links switched off.
+function previewHtml(page, body) {
+  const { data } = parseForm(kind(page), body || {});
+  return renderPage({ ...page, data: JSON.stringify(data) })
+    .replace('</head>', '<style>a,button{cursor:default}</style></head>')
+    .replace('</body>', '<script>document.addEventListener("click",function(e){var a=e.target.closest("a");if(a)e.preventDefault()},true)</script></body>');
+}
+const hasPreview = page => kind(page) !== 'direct';
+const previewPane = () => html`<div class="card livep"><div class="livep-h"><b>Live preview</b><span class="hint">updates as you type</span></div>
+  <div class="ph"><iframe title="Live preview of your page" data-live sandbox="allow-same-origin allow-scripts"></iframe></div>
+  <p class="hint livep-note">This is how it looks on a phone. Remember to save to make your changes live.</p></div>`;
+const previewToggle = () => html`<div class="seg" role="group" aria-label="Edit or preview"><button type="button" class="on" data-seg="edit">Edit</button><button type="button" data-seg="preview">Preview</button></div>`;
+
+module.exports = { previewHtml, hasPreview, previewPane, previewToggle, SOCIALS, kind, typeName, dbTemplate, directUrl, REAL, hex, THEMES, themeKey, themePicker, logoMatchFields, TEMPLATES, parseForm, editorFields, renderPage, clickTarget, vcard, noticePage, publicShell };

@@ -862,6 +862,27 @@ globalThis.fetch = async (url, opts = {}) => {
     q = await admin.req('/admin/pages/new?customer=999999');
     ok(q.status === 302 && q.headers.get('location').startsWith('/admin/pages'), 'unknown customer goes back to Pages');
   }
+  {
+    console.log('Live preview');
+    const pg = db.prepare("SELECT * FROM pages WHERE user_id=? AND template IN ('links','reviews','guide') ORDER BY id LIMIT 1").get(custId);
+    ok(!!pg, 'customer has a page to preview');
+    let q = await cust.req(`/app/pages/${pg.id}`);
+    ok(q.text_.includes(`data-preview="/app/pages/${pg.id}/preview"`) && q.text_.includes('data-live') && q.text_.includes('data-seg="preview"'), 'editor shows a live preview with Edit/Preview switch');
+    const before = db.prepare('SELECT data, updated_at FROM pages WHERE id=?').get(pg.id);
+    const form = pg.template === 'links' ? { title: 'Preview Only Title', 'links[0][label]': 'Brand new button', 'links[0][url]': 'https://example.com/x' }
+      : pg.template === 'reviews' ? { business: 'Preview Only Title', google_url: 'https://g.page/r/x/review' } : { property: 'Preview Only Title' };
+    q = await cust.post(`/app/pages/${pg.id}/preview`, form, `/app/pages/${pg.id}`);
+    ok(q.status === 200 && q.text_.includes('Preview Only Title'), 'preview renders unsaved changes');
+    ok(pg.template !== 'links' || q.text_.includes('Brand new button'), 'preview shows new buttons straight away');
+    const after = db.prepare('SELECT data, updated_at FROM pages WHERE id=?').get(pg.id);
+    ok(after.data === before.data && after.updated_at === before.updated_at, 'previewing does not save the page');
+    q = await cust.req(`/app/pages/${pg.id}/preview`, { method: 'POST', form: { title: 'x' } });
+    ok(q.status === 403 || q.status === 400, 'preview needs the form security token');
+    q = await admin.post(`/admin/customers/${custId}/pages/${pg.id}/preview`, form, `/admin/customers/${custId}/pages/${pg.id}`);
+    ok(q.status === 200 && q.text_.includes('Preview Only Title'), 'admin editor has the live preview too');
+    const otherPage = db.prepare('SELECT id FROM pages WHERE user_id<>? LIMIT 1').get(custId);
+    if (otherPage) { q = await cust.post(`/app/pages/${otherPage.id}/preview`, form, `/app/pages/${pg.id}`); ok(q.status === 404, "customers can't preview someone else's page"); }
+  }
   console.log('Delete customer');
   r = await admin.post(`/admin/customers/${custId}/delete`, { confirm: 'sam@cafe.test' }, `/admin/customers/${custId}`);
   ok(!db.prepare('SELECT 1 FROM users WHERE id=?').get(custId) && db.prepare('SELECT user_id FROM tags WHERE id=?').get(tags[0].id).user_id === null, 'deleting a customer removes data and returns tags to stock');

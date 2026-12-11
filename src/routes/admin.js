@@ -384,13 +384,14 @@ function adminPageEditor(req, u, p, data, errors = []) {
   const tags = db.prepare('SELECT * FROM tags WHERE user_id=? ORDER BY id').all(u.id);
   const base = pageBase(u, p);
   return adm(req, p.name, html`<div class="top"><div><h1>${p.name}</h1><p class="sub">${P.typeName(p)} for <a href="/admin/customers/${u.id}">${u.business_name || u.name || u.email}</a></p></div>
-    <div class="row"><a class="btn ghost" href="/p/${p.public_id}" target="_blank" rel="noopener">Preview</a><a class="btn ghost" href="/admin/customers/${u.id}">Back to customer</a></div></div>
+    <div class="row"><a class="btn ghost" href="/p/${p.public_id}" target="_blank" rel="noopener">${P.hasPreview(p) ? 'View live page' : 'Preview'}</a><a class="btn ghost" href="/admin/customers/${u.id}">Back to customer</a></div></div>
     ${errors.length ? html`<div class="flash err">${errors.map(e => html`${e}<br>`)}</div>` : ''}
+    ${P.hasPreview(p) ? P.previewToggle() : ''}
     <div class="grid gmain">
-    <div class="card"><form method="post" action="${base}">${csrfField(req)}
+    <div class="edcol"><div class="card"><form method="post" action="${base}" ${P.hasPreview(p) ? html`data-preview="${base}/preview"` : ''}>${csrfField(req)}
       <div class="f"><label for="pn">Page name</label><input id="pn" name="page_name" value="${p.name}" maxlength="80"></div>
       ${P.editorFields(P.kind(p), data, { logo: p.logo })}<button class="btn" style="margin-top:8px">Save page</button></form></div>
-    <div>
+    
       <div class="card"><h2>Use on their tags</h2>${tags.length ? html`<form method="post" action="${base}/tags">${csrfField(req)}
         ${tags.map(t => html`<label class="check f"><input type="checkbox" name="tag" value="${t.id}" ${t.mode === 'page' && t.page_id === p.id ? 'checked' : ''}><span><b>${t.label || 'Untitled tag'}</b> <span class="mono hint">${t.code}</span></span></label>`)}
         <button class="btn sm">Update tags</button><p class="hint" style="margin-top:8px">Ticked tags open this page when tapped. Unticking a tag leaves it with no destination until you set one.</p></form>`
@@ -401,7 +402,8 @@ function adminPageEditor(req, u, p, data, errors = []) {
       <div class="card"><h2>Share link</h2><div class="copy"><input id="pl" readonly value="${cfg.BASE_URL}/p/${p.public_id}"><button class="btn sm ghost" type="button" data-copy="pl">Copy</button></div>
         <p class="hint" style="margin-top:8px"><b>For sharing and previews only. Don't write this onto a tag:</b> visits to it aren't counted as taps. Tags use their own link, shown on each tag's page.</p></div>
       <div class="card"><h2>Delete page</h2><form method="post" action="${base}/delete" data-confirm="Delete this page? Tags using it will show 'Coming soon' until pointed elsewhere.">${csrfField(req)}<button class="btn sm danger">Delete page</button></form></div>
-    </div></div>`);
+    </div>
+    ${P.hasPreview(p) ? html`<div class="prevcol">${P.previewPane()}</div>` : ''}</div>`);
 }
 
 r.get('/customers/:id/pages/:pid', (req, res) => {
@@ -416,6 +418,10 @@ r.post('/customers/:id/pages/:pid', (req, res) => {
   db.prepare('UPDATE pages SET name=?, data=?, updated_at=? WHERE id=?').run(name, JSON.stringify(data), Date.now(), p.id);
   audit(req.user.id, 'page_updated_by_admin', 'user', u.id, name);
   back(res, pageBase(u, p), 'Page saved. Changes are live.');
+});
+r.post('/customers/:id/pages/:pid/preview', (req, res) => {
+  const u = getCustomer(req), p = custPage(req); if (!u || !p) return res.status(404).send('Not found');
+  res.set('Cache-Control', 'no-store').type('html').send(P.previewHtml(p, req.body));
 });
 r.post('/customers/:id/pages/:pid/tags', (req, res) => {
   const u = getCustomer(req), p = custPage(req); if (!u || !p) return res.status(404).send('Not found');
