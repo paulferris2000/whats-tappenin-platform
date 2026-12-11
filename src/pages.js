@@ -226,6 +226,14 @@ function linkButtons(d) {
     <button type="button" class="btn sm ghost rep-add" data-rep-add>+ Add button</button><p class="hint rep-full" hidden>That's the most buttons a page can have (15).</p></div>`;
 }
 
+// The review page's one extra button (e.g. Gift vouchers): hidden behind "+ Add a button" until used.
+function extraButton(d = {}) {
+  const on = !!(d.other_label || d.other_url);
+  return html`<div class="f full xb" data-xb><span class="lbl xb-h">Extra button <span class="hint">optional: e.g. gift vouchers, a menu or booking page</span></span>
+    <div class="fgrid rep-row xb-row" ${on ? '' : 'hidden'}>${field('other_label', 'Button text', d.other_label, { placeholder: 'e.g. Gift vouchers' })}${field('other_url', 'Link', d.other_url, { placeholder: 'https://…' })}<button type="button" class="rep-x" data-xb-remove aria-label="Remove the extra button" title="Remove">×</button></div>
+    <button type="button" class="btn sm ghost" data-xb-add ${on ? 'hidden' : ''}>+ Add a button</button></div>`;
+}
+
 // Step-by-step version of the editor for a brand new page: same fields, one step at a time.
 function editorSteps(template, d = {}, { logo = '', photo = '', logoUrls = null } = {}) {
   const step = (title, hint, body, { optional = false } = {}) => html`<section class="wz-step" data-title="${title}"><h2 class="wz-h">${title}${optional ? html` <span class="hint">optional</span>` : ''}</h2><p class="hint wz-hint">${hint}</p>${body}</section>`;
@@ -237,8 +245,7 @@ function editorSteps(template, d = {}, { logo = '', photo = '', logoUrls = null 
       ${field('google_url', 'Google review link', d.google_url, { full: true, placeholder: 'https://g.page/r/…/review' })}${googleHelp()}
       ${field('tripadvisor_url', 'Tripadvisor review link', d.tripadvisor_url, { full: true, hint: 'optional', placeholder: 'https://www.tripadvisor.co.uk/UserReviewEdit-…' })}`))}
     ${look}
-    ${step('Anything else?', 'Skip this if you like. You can add these any time.', grid(html`${field('other_label', 'Extra button text', d.other_label, { hint: 'e.g. Gift vouchers', placeholder: 'e.g. Gift vouchers' })}
-      ${field('other_url', 'Extra button link', d.other_url, { placeholder: 'https://…' })}${wifiFields(d)}${socialFields(d)}`), { optional: true })}`;
+    ${step('Anything else?', 'Skip this if you like. You can add these any time.', grid(html`${extraButton(d)}${wifiFields(d)}${socialFields(d)}`), { optional: true })}`;
   if (template === 'card') return html`
     ${step('Your details', 'What goes on your card. Skip anything you don\'t want to share.', grid(html`${photoBlock(photo, logoUrls || {})}${cardFields(d)}`))}
     ${look}
@@ -268,8 +275,7 @@ function editorFields(template, d = {}, { logo = '', photo = '', logoUrls = null
     ${field('message', 'Message', d.message, { placeholder: 'Thanks for visiting! We\'d love to hear what you thought.' })}
     ${field('google_url', 'Google review link', d.google_url, { full: true, placeholder: 'https://g.page/r/…/review' })}${googleHelp()}
     ${field('tripadvisor_url', 'Tripadvisor review link', d.tripadvisor_url, { full: true, placeholder: 'https://www.tripadvisor.co.uk/UserReviewEdit-…' })}
-    ${field('other_label', 'Extra button text', d.other_label, { hint: 'optional: shown exactly as typed', placeholder: 'e.g. Gift vouchers' })}
-    ${field('other_url', 'Extra button link', d.other_url, { hint: 'optional', placeholder: 'https://…' })}
+    ${extraButton(d)}
     ${extras(wifiFields(d))}</div>
     <p class="hint">Google and Tripadvisor don't allow offering rewards for reviews or only asking happy customers, so this page invites everyone equally.</p>`;
   if (template === 'card') {

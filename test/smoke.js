@@ -384,6 +384,8 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(!PGm.renderPage({ ...p2, template: 'links', data: JSON.stringify({ title: 'X', links: [] }) }).includes('<h2>Wi-Fi</h2>'), 'Wi-Fi box hidden when blank');
     { const sf = String(PGm.editorFields('reviews', { socials: { instagram: 'https://instagram.com/x' } }));
       ok(sf.includes('data-soc-add') && (sf.match(/name="socials\[\w+\]"/g) || []).length === PGm.SOCIALS.length && /data-soc="instagram" >/.test(sf) && /data-soc="tiktok" hidden/.test(sf), 'social links show only the ones added, with an Add a social link menu for the rest'); }
+    { const e0 = String(PGm.editorFields('reviews', {})), e1 = String(PGm.editorFields('reviews', { other_label: 'Gifts', other_url: 'https://x.test' }));
+      ok(/class="fgrid rep-row xb-row" hidden/.test(e0) && /data-xb-add >/.test(e0) && !/xb-row" hidden/.test(e1) && /data-xb-add hidden/.test(e1) && e0.includes('name="other_url"'), 'the extra button is behind "+ Add a button" until used, and shows when set'); }
     ok(PGm.editorFields('links', {}).toString().includes('name="wifi_password"') && PGm.editorFields('reviews', {}).toString().includes('name="wifi_name"'), 'links and review editors have Wi-Fi fields');
     ok(PGm.renderPage({ ...p2, data: JSON.stringify({ property: 'Sea View', wifi_name: 'SeaNet' }) }).includes('SeaNet'), 'guest guide still shows Wi-Fi');
     const ge = String(PGm.editorFields('guide', { property: 'X', sections: [{ title: 'Bins', body: 'Tuesday' }] }));
