@@ -45,12 +45,22 @@ function planCard(req, u, subActive) {
   const qty = Math.max(1, u.plan_qty || 1);
   const what = i.plan ? (i.plan.perUnit ? `${qty} ${i.plan.perUnit === 'property' ? (qty === 1 ? 'property' : 'properties') : (qty === 1 ? 'room' : 'rooms')}, 1 tag each` : `${i.plan.tags} tags included`) : '';
   const pct = i.limit ? Math.min(100, Math.round(i.used / i.limit * 100)) : 0;
-  return html`<div class="card" id="your-plan"><h2>Your plan</h2>
+  return html`<style>.pl-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line,#ECEBE3)}.pl-row b{font-size:18px}.pl-row.tot{border:0}.pl-row small{font-size:12.5px}</style>
+  <div class="card" id="your-plan"><h2>Your plan</h2>
     <p style="font-size:22px;font-weight:800;margin:6px 0 2px">${name}</p>
-    ${what ? html`<p class="hint" style="margin:0">${what}${u.tag_limit != null ? ` · your limit: ${u.tag_limit} tags` : ''}${i.extra ? ` · plus ${i.extra} extra` : ''}</p>` : ''}
-    <div style="margin:18px 0 6px;display:flex;justify-content:space-between;gap:10px"><b>Tags in use</b><span><b>${Plans.label(i)}</b>${i.limit == null ? html` <span class="hint">no limit</span>` : ''}</span></div>
-    ${i.limit != null ? html`<div role="img" aria-label="${Plans.label(i)} tags in use" style="height:10px;border-radius:99px;background:var(--line,#ECEBE3);overflow:hidden"><div style="height:100%;width:${pct}%;background:${i.over || i.left === 0 ? '#C2410C' : '#141414'}"></div></div>
-      ${i.left === 0 ? html`<p class="hint" style="margin-top:8px">${i.over ? "You're over your plan's limit. Your tags keep working, but you'll need more tags on your plan to add new ones." : "You're using all the tags on your plan."}</p>` : html`<p class="hint" style="margin-top:8px">You can add ${i.left} more tag${i.left === 1 ? '' : 's'}.</p>`}` : ''}
+    ${what ? html`<p class="hint" style="margin:0">${what}</p>` : ''}
+    ${i.limit == null ? html`<div class="pl-row"><span>Tags</span><b>${i.used}</b></div>` : (() => {
+      // Tags past the plan's own count are shown as extra tags, never as "4 of 3".
+      const incl = i.base, inclUsed = Math.min(i.used, incl), extraUsed = i.used - inclUsed;
+      const extra = Math.max(i.extra, extraUsed), total = incl + extra, free = total - i.used;
+      return html`<div style="margin-top:16px">
+        <div class="pl-row"><span>Included tags<br><small class="hint">part of your plan</small></span><b>${incl}</b></div>
+        <div class="pl-row"><span>Extra tags<br><small class="hint">added on top of your plan</small></span><b>${extra}</b></div>
+        <div class="pl-row tot"><span>Total tags</span><b>${total}</b></div></div>
+        <div role="img" aria-label="${i.used} of ${total} tags in use" style="display:flex;height:10px;border-radius:99px;background:var(--line,#ECEBE3);overflow:hidden;margin-top:12px">
+          <div style="width:${total ? inclUsed / total * 100 : 0}%;background:#141414"></div><div style="width:${total ? extraUsed / total * 100 : 0}%;background:#6B6B60"></div></div>
+        <p class="hint" style="margin-top:8px">${i.used} in use${free > 0 ? ` · you can add ${free} more` : " · they're all in use"}</p>`;
+    })()}
     ${i.limit == null ? '' : canBuyTags(u, subActive) ? html`<details class="box" id="add-tags" ${req.query.add ? 'open' : ''} style="margin-top:12px"><summary>Add more tags</summary>
       <form method="post" action="/app/billing/extra-tags" class="row" style="margin-top:10px;gap:10px">${csrfField(req)}
         <label for="xq">How many?</label><input id="xq" name="qty" type="number" min="1" max="20" value="1" style="width:80px" required>
