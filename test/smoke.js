@@ -1067,6 +1067,7 @@ globalThis.fetch = async (url, opts = {}) => {
     q = await cust.post('/app/pages/new', { template: 'direct' }, '/app/pages/new');
     ok(!/setup=1/.test(q.headers.get('location')), 'straight-to-a-link pages skip the flow');
     for (const t of ['reviews', 'links', 'card']) { q = await cust.post('/app/pages/new', { template: t }, '/app/pages/new'); q = await cust.req(q.headers.get('location')); ok(q.status === 200 && q.text_.includes('data-wizard') && q.text_.includes('Connect your tag'), `${t} pages get the step-by-step flow`); }
+    ok(q.text_.includes('class="wz-bar"') && q.text_.includes('Finish later'), 'the step-by-step flow has a progress bar and a way to finish later');
   }
   console.log('Sales team');
   {

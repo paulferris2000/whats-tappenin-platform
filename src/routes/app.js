@@ -344,7 +344,7 @@ function pageEditor(req, p, data, errors = []) {
     <div class="grid gmain">
     <div class="edcol">
     <div class="card"><form method="post" action="/app/pages/${p.id}" ${P.hasPreview(p) ? html`data-preview="/app/pages/${p.id}/preview"` : ''} ${wz ? html`class="wz" data-wizard` : ''}>${csrfField(req)}
-      ${wz ? html`<input type="hidden" name="wizard" value="1"><div class="wz-top"><ol class="wz-prog" aria-label="Steps"></ol><a href="#" class="wz-all" data-wz-all>Show me everything</a></div>` : ''}
+      ${wz ? html`<input type="hidden" name="wizard" value="1"><div class="wz-top"><ol class="wz-prog" aria-label="Steps"></ol><a href="#" class="wz-all" data-wz-all>Show me everything</a><a href="/app/pages" class="wz-exit">Finish later</a></div><div class="wz-bar" aria-hidden="true"><i></i></div>` : ''}
       <div class="f wz-name"><label for="pn">Page name <span class="hint">just for you</span></label><input id="pn" name="page_name" value="${p.name}" maxlength="80"></div>
       ${wz ? P.editorSteps(P.kind(p), data, { logo: p.logo, photo: p.photo, logoUrls }) : P.editorFields(P.kind(p), data, { logo: p.logo, photo: p.photo, logoUrls })}
       ${(() => { const tags = db.prepare('SELECT * FROM tags WHERE user_id=? ORDER BY id').all(req.user.id);
