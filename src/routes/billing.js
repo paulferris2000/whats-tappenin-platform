@@ -5,7 +5,9 @@ const { html, fmtDate } = require('../html');
 const { page, csrfField } = require('../layout');
 const cfg = require('../config');
 
-const stripe = cfg.STRIPE_SECRET_KEY ? require('stripe')(cfg.STRIPE_SECRET_KEY) : null;
+let stripe = cfg.STRIPE_SECRET_KEY ? require('stripe')(cfg.STRIPE_SECRET_KEY) : null;
+const Plans = require('../plans');
+const isExtra = price => !!price && cfg.STRIPE_EXTRA_TAG_PRICES.includes(price.id || price);
 const r = express.Router();
 const back = (res, to, msg, kind = 'ok') => res.redirect(`${to}?${kind}=${encodeURIComponent(msg)}`);
 
@@ -13,13 +15,15 @@ const SUB_LABEL = { active: 'Active', trialing: 'Free trial', past_due: 'Payment
 
 // Copy a Stripe subscription onto the user record.
 function applySubscription(user, sub) {
-  const item = sub.items && sub.items.data && sub.items.data[0];
+  const items = (sub.items && sub.items.data) || [];
+  const item = items.find(i => !isExtra(i.price)) || items[0];
+  const extras = items.filter(i => isExtra(i.price)).reduce((n, i) => n + (i.quantity || 0), 0);
   const periodEnd = sub.current_period_end || (item && item.current_period_end) || null;
   const price = item && item.price;
   const plan = (cfg.STRIPE_PRICES.find(p => price && p.id === price.id) || {}).name || (price && price.nickname) || '';
   const before = user.subscription_status;
-  db.prepare('UPDATE users SET stripe_subscription_id=?, subscription_status=?, current_period_end=?, plan_name=? WHERE id=?')
-    .run(sub.id, sub.status, periodEnd ? periodEnd * 1000 : null, plan, user.id);
+  db.prepare('UPDATE users SET stripe_subscription_id=?, subscription_status=?, current_period_end=?, plan_name=?, plan_qty=?, stripe_extra_tags=? WHERE id=?')
+    .run(sub.id, sub.status, periodEnd ? periodEnd * 1000 : null, plan, Math.max(1, (item && item.quantity) || 1), sub.status === 'canceled' ? 0 : extras, user.id);
   if (before !== sub.status) audit(null, 'subscription_status', 'user', user.id, `${before || 'none'} → ${sub.status}`);
 }
 
@@ -33,6 +37,20 @@ async function syncFromStripe(user) {
   return true;
 }
 
+// ---------- tags on the plan, and buying extra ones ----------
+const canBuyTags = (u, subActive) => !!(stripe && cfg.STRIPE_EXTRA_TAG_PRICES.length && subActive && u.stripe_subscription_id && !u.billing_exempt);
+function tagsBlock(req, u, subActive) {
+  const i = Plans.info(u);
+  if (i.limit == null) return '';
+  return html`<p>Tags: <b>${Plans.label(i)}</b> in use${i.extra ? html` <span class="hint">(includes ${i.extra} extra)</span>` : ''}</p>
+    ${canBuyTags(u, subActive) ? html`<details class="box" id="add-tags" ${req.query.add ? 'open' : ''}><summary>Add more tags</summary>
+      <form method="post" action="/app/billing/extra-tags" class="row" style="margin-top:10px;gap:10px">${csrfField(req)}
+        <label for="xq">How many?</label><input id="xq" name="qty" type="number" min="1" max="20" value="1" style="width:80px" required>
+        <button class="btn sm">Add to my plan</button></form>
+      <p class="hint" style="margin-top:8px">Each extra tag is added to your subscription${cfg.STRIPE_TAG_SETUP_PRICE ? ', plus a one-off charge for the tag itself' : ''}. You pay a part-month for the rest of this billing period, charged to your card on file. We'll post your new tags out.</p></details>`
+      : html`<p class="hint">Need more tags? Email <a href="mailto:${cfg.SUPPORT_EMAIL}">${cfg.SUPPORT_EMAIL}</a> and we'll add them.</p>`}`;
+}
+
 // ---------- customer billing page ----------
 r.get('/app/billing', A.requireLogin, (req, res) => {
   const u = req.user, a = A.access(u);
@@ -42,6 +60,7 @@ r.get('/app/billing', A.requireLogin, (req, res) => {
     <p><span class="badge ${a.ok ? (a.reason === 'grace' ? 'b-warn' : 'b-ok') : 'b-bad'}">${A.ACCESS_LABEL[a.reason]}</span></p>
     ${u.plan_name ? html`<p>Plan: <b>${u.plan_name}</b></p>` : ''}
     ${u.subscription_status ? html`<p>Subscription: <b>${SUB_LABEL[u.subscription_status] || u.subscription_status}</b>${u.current_period_end ? html` · ${u.subscription_status === 'canceled' ? 'ended' : 'renews'} ${fmtDate(u.current_period_end)}` : ''}</p>` : ''}
+    ${tagsBlock(req, u, subActive)}
     ${u.billing_exempt ? html`<p class="hint">Your account is billed separately by our team, so there's nothing to do here.</p>` : ''}
     ${stripe && u.stripe_customer_id ? html`<form method="post" action="/app/billing/portal">${csrfField(req)}<button class="btn">Manage card, invoices &amp; plan</button></form>` : ''}
   </div>
@@ -76,6 +95,47 @@ r.post('/app/billing/checkout', A.requireLogin, async (req, res) => {
   } catch (e) {
     console.error('Stripe checkout error:', e.message);
     back(res, '/app/billing', "We couldn't start checkout. Please try again or contact us.", 'err');
+  }
+});
+
+r.post('/app/billing/extra-tags', A.requireLogin, async (req, res) => {
+  const u = req.user;
+  const subActive = ['active', 'trialing', 'past_due', 'unpaid'].includes(u.subscription_status);
+  if (!canBuyTags(u, subActive)) return back(res, '/app/billing', `To add tags, email ${cfg.SUPPORT_EMAIL}.`, 'err');
+  const qty = Math.trunc(Number(req.body.qty));
+  if (!(qty >= 1 && qty <= 20)) return back(res, '/app/billing', 'Choose between 1 and 20 tags.', 'err');
+  try {
+    const sub = await stripe.subscriptions.retrieve(u.stripe_subscription_id);
+    const items = sub.items.data, planItem = items.find(i => !isExtra(i.price)) || items[0];
+    const interval = planItem && planItem.price && planItem.price.recurring && planItem.price.recurring.interval;
+    const existing = items.find(i => isExtra(i.price));
+    let priceId = existing && existing.price.id;
+    if (!priceId) {
+      for (const id of cfg.STRIPE_EXTRA_TAG_PRICES) {
+        const p = await stripe.prices.retrieve(id);
+        if (p.recurring && p.recurring.interval === interval) { priceId = p.id; break; }
+      }
+    }
+    if (!priceId) return back(res, '/app/billing', `Extra tags can't be added to this plan online yet. Email ${cfg.SUPPORT_EMAIL} and we'll sort it.`, 'err');
+    const updated = await stripe.subscriptions.update(sub.id, {
+      items: [existing ? { id: existing.id, quantity: (existing.quantity || 0) + qty } : { price: priceId, quantity: qty }],
+      proration_behavior: 'always_invoice',
+      payment_behavior: 'error_if_incomplete',
+      ...(cfg.STRIPE_TAG_SETUP_PRICE ? { add_invoice_items: [{ price: cfg.STRIPE_TAG_SETUP_PRICE, quantity: qty }] } : {}),
+    });
+    applySubscription(db.prepare('SELECT * FROM users WHERE id=?').get(u.id), updated);
+    db.prepare('UPDATE users SET tags_to_post=tags_to_post+? WHERE id=?').run(qty, u.id);
+    audit(u.id, 'extra_tags_bought', 'user', u.id, String(qty));
+    const mail = require('../mail');
+    if (mail.enabled()) {
+      const who = u.business_name || u.name || u.email;
+      mail.send(cfg.ENQUIRY_TO, `${who} bought ${qty} extra tag${qty > 1 ? 's' : ''}`,
+        `${who} (${u.email}) just added ${qty} extra tag${qty > 1 ? 's' : ''} to their plan.\n\nPlease post ${qty > 1 ? 'them' : 'it'} out, then mark it done on their page:\n${cfg.BASE_URL}/admin/customers/${u.id}`).catch(() => {});
+    }
+    back(res, '/app/billing', `Done! ${qty} extra tag${qty > 1 ? 's have' : ' has'} been added to your plan. We'll post ${qty > 1 ? 'them' : 'it'} out to you.`);
+  } catch (e) {
+    console.error('Stripe extra tags error:', e.message);
+    back(res, '/app/billing', "We couldn't add the tags. Your card may have been declined. Check it under Manage card, or contact us.", 'err');
   }
 });
 
@@ -143,4 +203,4 @@ async function webhook(req, res) {
   }
 }
 
-module.exports = { router: r, webhook, syncFromStripe, stripeEnabled: () => !!stripe, SUB_LABEL };
+module.exports = { router: r, webhook, syncFromStripe, applySubscription, stripeEnabled: () => !!stripe, SUB_LABEL, _setStripe: s => { stripe = s; } };

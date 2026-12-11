@@ -1,7 +1,7 @@
 // End-to-end test: node test/smoke.js   (uses a throwaway database)
 const os = require('os'), fs = require('fs'), path = require('path'), assert = require('assert');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wt-'));
-Object.assign(process.env, { DATA_DIR: dir, PORT: '0', STRIPE_SECRET_KEY: 'sk_test_dummy', STRIPE_WEBHOOK_SECRET: 'whsec_test', STRIPE_PRICES: 'Monthly:price_m,Yearly:price_y', GRACE_DAYS: '7', GOOGLE_CLIENT_ID: 'gid', GOOGLE_CLIENT_SECRET: 'gsecret', APP_SECRET: 'test-secret-1234567890', TRIPADVISOR_API_KEY: 'ta-key' });
+Object.assign(process.env, { DATA_DIR: dir, PORT: '0', STRIPE_SECRET_KEY: 'sk_test_dummy', STRIPE_WEBHOOK_SECRET: 'whsec_test', STRIPE_PRICES: 'Monthly:price_m,Yearly:price_y', STRIPE_EXTRA_TAG_PRICES: 'price_xm,price_xy', STRIPE_TAG_SETUP_PRICE: 'price_setup', GRACE_DAYS: '7', GOOGLE_CLIENT_ID: 'gid', GOOGLE_CLIENT_SECRET: 'gsecret', APP_SECRET: 'test-secret-1234567890', TRIPADVISOR_API_KEY: 'ta-key' });
 
 // Simulate Google's servers. Everything else goes to the real local server.
 const realFetch = globalThis.fetch;
@@ -934,6 +934,69 @@ globalThis.fetch = async (url, opts = {}) => {
     res = await fetch(base + `/app/pages/${pg.id}/logo/remove`, { method: 'POST', headers: { cookie: cust.cookie, accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ _csrf: tok }) });
     j = await res.json();
     ok(j.ok && !db.prepare('SELECT logo FROM pages WHERE id=?').get(pg.id).logo, 'logo can be removed without leaving the editor');
+  }
+  console.log('Plans & tag limits');
+  {
+    const Pl = require('../src/plans'), B = require('../src/routes/billing');
+    ok(Pl.planKey({ plan_name: 'Reviews Starter – Monthly' }) === 'starter' && Pl.planKey({ plan_name: 'Reviews Pro (yearly)' }) === 'pro' && Pl.planKey({ plan_name: 'Airbnb Smart Tag' }) === 'airbnb' && Pl.planKey({ plan_name: 'Monthly' }) === '', 'plans are recognised from Stripe plan names');
+    const uid = db.prepare("INSERT INTO users (email, name, business_name, role, password_hash, plan_key, self_activation, subscription_status, created_at) VALUES ('limits@test.co.uk','Lim','Limit Café','customer',?,'starter',1,'active',?)").run(A.hashPassword('limit password 123'), Date.now()).lastInsertRowid;
+    const lc = new Client();
+    await lc.req('/login', { method: 'POST', form: { email: 'limits@test.co.uk', password: 'limit password 123' } });
+    await admin.post('/admin/tags/generate', { count: '5', product: 'Table tag', batch: 'LIMITS' }, '/admin/tags');
+    const lt = db.prepare("SELECT * FROM tags WHERE batch='LIMITS' ORDER BY id").all();
+    for (const t of lt.slice(0, 3)) await lc.post('/app/claim', { code: t.code, claim: t.claim_code }, '/app/claim');
+    ok(db.prepare('SELECT COUNT(*) n FROM tags WHERE user_id=?').get(uid).n === 3, 'customer can activate up to their plan limit');
+    let q = await lc.post('/app/claim', { code: lt[3].code, claim: lt[3].claim_code }, '/app/claim');
+    ok(/includes%203%20tags/.test(q.headers.get('location')) && !db.prepare('SELECT user_id FROM tags WHERE id=?').get(lt[3].id).user_id, 'activating past the limit is refused with a clear message');
+    q = await lc.req('/app/tags');
+    ok(q.text_.includes('3 of 3') && q.text_.includes('Add more tags') && !q.text_.includes('href="/app/claim"'), 'My tags shows usage and offers more tags when full');
+    q = await admin.post(`/admin/customers/${uid}/assign`, { tags: lt[3].code }, `/admin/customers/${uid}`);
+    ok(/over%20their%20limit%20of%203/.test(q.headers.get('location')) && db.prepare('SELECT user_id FROM tags WHERE id=?').get(lt[3].id).user_id === uid, 'admin can go over the limit but is warned');
+    q = await admin.req('/admin/customers');
+    ok(q.text_.includes('4 of 3') && q.text_.includes('>over<'), 'customer list shows tags against the limit');
+    q = await admin.post(`/admin/customers/${uid}/plan`, { plan_key: 'starter', plan_qty: '1', tag_limit: '', extra_tags: '2' }, `/admin/customers/${uid}`);
+    ok(Pl.info(db.prepare('SELECT * FROM users WHERE id=?').get(uid)).limit === 5, 'admin can add extra tags on top of the plan');
+    q = await lc.post('/app/claim', { code: lt[4].code, claim: lt[4].claim_code }, '/app/claim');
+    ok(db.prepare('SELECT user_id FROM tags WHERE id=?').get(lt[4].id).user_id === uid, 'extra tags let the customer activate more');
+    await admin.post(`/admin/customers/${uid}/plan`, { plan_key: 'hotel', plan_qty: '12', tag_limit: '', extra_tags: '0' }, `/admin/customers/${uid}`);
+    ok(Pl.info(db.prepare('SELECT * FROM users WHERE id=?').get(uid)).limit === 12, 'hotel limit follows the number of rooms');
+    await admin.post(`/admin/customers/${uid}/plan`, { plan_key: 'none', plan_qty: '1', tag_limit: '', extra_tags: '0' }, `/admin/customers/${uid}`);
+    ok(Pl.info(db.prepare('SELECT * FROM users WHERE id=?').get(uid)).limit === null, 'a customer can be set to no limit');
+    await admin.post(`/admin/customers/${uid}/plan`, { plan_key: '', plan_qty: '1', tag_limit: '', extra_tags: '0' }, `/admin/customers/${uid}`);
+    // Stripe: the plan item and extra-tag items are read separately.
+    B.applySubscription(db.prepare('SELECT * FROM users WHERE id=?').get(uid), { id: 'sub_lim', status: 'active', items: { data: [
+      { id: 'si_x', quantity: 2, price: { id: 'price_xm', recurring: { interval: 'month' } } },
+      { id: 'si_p', quantity: 1, price: { id: 'price_m', nickname: 'Reviews Starter monthly', recurring: { interval: 'month' } } }] } });
+    let lu = db.prepare('SELECT * FROM users WHERE id=?').get(uid);
+    ok(lu.plan_name === 'Monthly' && lu.stripe_extra_tags === 2, 'Stripe sync finds the plan and counts bought extra tags');
+    db.prepare("UPDATE users SET plan_key='starter', stripe_customer_id='cus_lim' WHERE id=?").run(uid);
+    ok(Pl.info(db.prepare('SELECT * FROM users WHERE id=?').get(uid)).limit === 5, 'bought extra tags raise the limit');
+    q = await lc.req('/app/billing');
+    ok(q.text_.includes('5 of 5') && q.text_.includes('action="/app/billing/extra-tags"'), 'billing page shows tags and an Add more tags form');
+    // Buying extra tags (Stripe faked).
+    const calls = [];
+    const fake = {
+      subscriptions: {
+        retrieve: async () => ({ id: 'sub_lim', items: { data: [{ id: 'si_x', quantity: 2, price: { id: 'price_xm', recurring: { interval: 'month' } } }, { id: 'si_p', quantity: 1, price: { id: 'price_m', recurring: { interval: 'month' } } }] } }),
+        update: async (id, args) => { calls.push(args); return { id, status: 'active', items: { data: [{ id: 'si_x', quantity: args.items[0].quantity, price: { id: 'price_xm' } }, { id: 'si_p', quantity: 1, price: { id: 'price_m' } }] } }; },
+      },
+      prices: { retrieve: async id => ({ id, recurring: { interval: id === 'price_xy' ? 'year' : 'month' } }) },
+    };
+    B._setStripe(fake);
+    q = await lc.post('/app/billing/extra-tags', { qty: '3' }, '/app/billing');
+    lu = db.prepare('SELECT * FROM users WHERE id=?').get(uid);
+    ok(/Done/.test(decodeURIComponent(q.headers.get('location'))) && calls[0].items[0].id === 'si_x' && calls[0].items[0].quantity === 5 && calls[0].add_invoice_items[0].quantity === 3 && calls[0].proration_behavior === 'always_invoice', 'buying extra tags adds them to the Stripe subscription with the one-off tag charge');
+    ok(lu.stripe_extra_tags === 5 && lu.tags_to_post === 3 && Pl.info(lu).limit === 8, 'bought tags raise the limit straight away and are flagged to post');
+    q = await lc.post('/app/billing/extra-tags', { qty: '50' }, '/app/billing');
+    ok(/between%201%20and%2020/.test(q.headers.get('location')), 'extra tag quantity is checked');
+    fake.subscriptions.update = async () => { throw new Error('card_declined'); };
+    q = await lc.post('/app/billing/extra-tags', { qty: '1' }, '/app/billing');
+    ok(q.headers.get('location').includes('err=') && db.prepare('SELECT tags_to_post FROM users WHERE id=?').get(uid).tags_to_post === 3, 'a declined card adds nothing');
+    q = await admin.req(`/admin/customers/${uid}`);
+    ok(q.text_.includes('3 extra tags to post out') && q.text_.includes('Plan and tags'), 'admin sees tags waiting to be posted');
+    await admin.post(`/admin/customers/${uid}/posted`, {}, `/admin/customers/${uid}`);
+    ok(db.prepare('SELECT tags_to_post FROM users WHERE id=?').get(uid).tags_to_post === 0, 'admin can mark extra tags as posted');
+    B._setStripe(require('stripe')('sk_test_dummy'));
   }
   console.log('Guide order');
   {

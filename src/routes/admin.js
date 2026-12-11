@@ -93,7 +93,7 @@ r.get('/customers', (req, res) => {
   <nav class="tabs">${tab('', 'All')}${tab('live', 'Live')}${tab('overdue', 'Overdue / unpaid')}${tab('frozen', 'Frozen')}${tab('waiting', 'Awaiting subscription')}${tab('cancelled', 'Cancelled')}</nav>
   <div class="card">${rows.length ? html`<div class="scroll"><table><thead><tr><th>Customer</th><th>Status</th><th>Plan</th><th class="n">Tags</th><th class="n">Taps (30d)</th><th>Can activate tags</th><th class="sm-hide">Joined</th></tr></thead><tbody>
   ${rows.map(u => html`<tr><td><a href="/admin/customers/${u.id}"><b>${u.business_name || u.name || '(no name)'}</b></a><br><span class="hint">${u.email}</span>${u.referred_by ? html`<br><span class="badge b-mute">via ${Ref.name(u.referred_by)}</span>` : ''}</td><td>${badge(u)}</td>
-    <td>${u.billing_exempt ? 'Billed manually' : u.plan_name || (u.subscription_status ? billing.SUB_LABEL[u.subscription_status] : '–')}</td><td class="n">${u.tags}</td><td class="n">${num(u.taps30)}</td><td>${require('../settings').canActivate(u) ? html`<span class="badge b-ok">Yes</span>` : html`<span class="badge b-mute">No</span>`}${u.self_activation == null ? html` <span class="hint">default</span>` : ''}</td><td>${fmtDate(u.created_at)}</td></tr>`)}
+    <td>${u.billing_exempt ? 'Billed manually' : u.plan_name || (u.subscription_status ? billing.SUB_LABEL[u.subscription_status] : '–')}</td><td class="n">${(() => { const i = require('../plans').info(u); return html`${Plans_label(i)}${i.over ? html` <span class="badge b-bad">over</span>` : ''}${u.tags_to_post ? html` <span class="badge b-warn">to post</span>` : ''}`; })()}</td><td class="n">${num(u.taps30)}</td><td>${require('../settings').canActivate(u) ? html`<span class="badge b-ok">Yes</span>` : html`<span class="badge b-mute">No</span>`}${u.self_activation == null ? html` <span class="hint">default</span>` : ''}</td><td>${fmtDate(u.created_at)}</td></tr>`)}
   </tbody></table></div>` : html`<div class="empty">No customers found.</div>`}</div>`));
 });
 
@@ -126,6 +126,14 @@ function tagPicker() {
     <p class="hint pick-none" hidden>No tags match that search.</p></div></div>`;
 }
 
+// Admin can go over a customer's tag limit, but gets told.
+const Plans_label = i => require('../plans').label(i);
+function overNote(userId) {
+  const u = db.prepare('SELECT * FROM users WHERE id=?').get(userId); if (!u) return '';
+  const i = require('../plans').info(u);
+  return i.over ? ` Heads up: they now have ${i.used} tags, over their limit of ${i.limit}. Change it under "Plan and tags" on their page.` : '';
+}
+
 function assignCodes(userId, text, actorId, picked = []) {
   const codes = [].concat(picked || []).concat(String(text || '').split(/[\s,;]+/)).join(' ').toUpperCase().split(/[\s,;]+/).map(c => c.replace(/[^0-9A-Z]/g, '')).filter(Boolean).slice(0, 500);
   let ok = 0; const bad = [];
@@ -148,6 +156,44 @@ r.post('/customers/:id/report', async (req, res) => {
   if (!require('../mail').enabled()) return back(res, `/admin/customers/${u.id}`, "Email sending isn't switched on yet, so the report can't be emailed. Use Preview to see it.", 'err');
   const ok = await require('../report').send(u, undefined, req.user.email);
   back(res, `/admin/customers/${u.id}`, ok ? `Report sent to ${req.user.email}.` : 'Sending failed. Check the email settings.', ok ? 'ok' : 'err');
+});
+
+function planCard(req, u) {
+  const Pl = require('../plans'), i = Pl.info(u);
+  const auto = Pl.planKey({ plan_name: u.plan_name });
+  const intOr = (v, d = '') => v == null ? d : v;
+  return html`<div class="card" id="plan"><h2>Plan and tags</h2>
+    ${u.tags_to_post ? html`<div class="flash ok" style="margin:10px 0"><b>${u.tags_to_post} extra tag${u.tags_to_post === 1 ? '' : 's'} to post out.</b> They bought ${u.tags_to_post === 1 ? 'it' : 'them'} online.
+      <form method="post" action="/admin/customers/${u.id}/posted" style="display:inline">${csrfField(req)}<button class="btn sm">Mark as posted</button></form></div>` : ''}
+    <p style="margin:6px 0 12px">Tags in use: <b>${Pl.label(i)}</b>${i.limit == null ? html` <span class="hint">(no limit)</span>` : ''}${i.over ? html` <span class="badge b-bad">Over limit</span>` : ''}
+      ${i.limit != null ? html`<br><span class="hint">${i.base} from ${u.tag_limit != null ? 'the limit you set' : i.plan.name + (i.plan.perUnit ? ` (${Math.max(1, u.plan_qty || 1)} ${i.plan.perUnit}${(u.plan_qty || 1) > 1 ? (i.plan.perUnit === 'property' ? '' : 's') : ''})` : '')}${u.extra_tags ? ` + ${u.extra_tags} extra you added` : ''}${u.stripe_extra_tags ? ` + ${u.stripe_extra_tags} extra they bought` : ''}</span>` : ''}</p>
+    <form method="post" action="/admin/customers/${u.id}/plan">${csrfField(req)}<div class="fgrid">
+      <div class="f"><label for="pk">Plan</label><select id="pk" name="plan_key">
+        <option value="" ${!u.plan_key ? 'selected' : ''}>Match their Stripe plan${auto ? ` (${Pl.PLANS[auto].name})` : u.plan_name ? ` (${u.plan_name}: no limit)` : ' (none yet: no limit)'}</option>
+        ${Object.entries(Pl.PLANS).map(([k, p]) => html`<option value="${k}" ${u.plan_key === k ? 'selected' : ''}>${p.name}: ${p.perUnit ? `${p.tags} tag per ${p.perUnit}` : `${p.tags} tags`}</option>`)}
+        <option value="none" ${u.plan_key === 'none' ? 'selected' : ''}>No limit</option></select></div>
+      <div class="f"><label for="pq">Properties or rooms <span class="hint">Airbnb and Hotel only</span></label><input id="pq" name="plan_qty" type="number" min="1" max="2000" value="${Math.max(1, u.plan_qty || 1)}"></div>
+      <div class="f"><label for="tl">Your own tag limit <span class="hint">optional: replaces the plan's</span></label><input id="tl" name="tag_limit" type="number" min="0" max="5000" value="${intOr(u.tag_limit)}" placeholder="Use the plan's"></div>
+      <div class="f"><label for="xt">Extra tags you've added <span class="hint">on top, e.g. sold in person</span></label><input id="xt" name="extra_tags" type="number" min="0" max="5000" value="${u.extra_tags || 0}"></div>
+    </div><p class="hint">Tags they already have keep working even if they're over the limit. The limit only stops new ones being added.${u.stripe_subscription_id ? ' Stripe keeps properties or rooms up to date for paying customers.' : ''}</p>
+    <button class="btn sm">Save</button></form></div>`;
+}
+r.post('/customers/:id/plan', (req, res) => {
+  const u = getCustomer(req); if (!u) return res.status(404).send('Not found');
+  const Pl = require('../plans'), b = req.body;
+  const key = b.plan_key === 'none' || Pl.PLANS[b.plan_key] ? b.plan_key : '';
+  const n = (v, max) => { const x = Math.trunc(Number(v)); return Number.isFinite(x) ? Math.min(max, Math.max(0, x)) : 0; };
+  const limit = String(b.tag_limit ?? '').trim() === '' ? null : n(b.tag_limit, 5000);
+  db.prepare('UPDATE users SET plan_key=?, plan_qty=?, tag_limit=?, extra_tags=? WHERE id=?').run(key, Math.max(1, n(b.plan_qty, 2000)), limit, n(b.extra_tags, 5000), u.id);
+  audit(req.user.id, 'customer_plan', 'user', u.id, `${key || 'auto'} qty=${b.plan_qty} limit=${limit ?? '-'} extra=${b.extra_tags}`);
+  const i = Pl.info(db.prepare('SELECT * FROM users WHERE id=?').get(u.id));
+  back(res, `/admin/customers/${u.id}`, i.limit == null ? 'Saved. This customer has no tag limit.' : `Saved. They can have ${i.limit} tag${i.limit === 1 ? '' : 's'} and are using ${i.used}.`);
+});
+r.post('/customers/:id/posted', (req, res) => {
+  const u = getCustomer(req); if (!u) return res.status(404).send('Not found');
+  db.prepare('UPDATE users SET tags_to_post=0 WHERE id=?').run(u.id);
+  audit(req.user.id, 'extra_tags_posted', 'user', u.id, String(u.tags_to_post));
+  back(res, `/admin/customers/${u.id}`, 'Marked as posted.');
 });
 
 r.post('/customers/:id/activation', (req, res) => {
@@ -247,6 +293,7 @@ r.get('/customers/:id', async (req, res) => {
         <td class="n"><a class="btn sm ghost" href="/p/${p.public_id}" target="_blank" rel="noopener">View</a> <a class="btn sm" href="/admin/customers/${u.id}/pages/${p.id}">Edit</a></td></tr>`)}</tbody></table>`
         : html`<p class="hint">No pages yet. Create a contact card, review page, guest guide or links page for them.</p>`}</div>
   </div>
+  ${planCard(req, u)}
   <div class="card"><form method="post" action="/admin/customers/${u.id}/activation" class="row" style="justify-content:space-between;gap:12px">${csrfField(req)}
     <div><h2>Tag activation</h2><p class="hint" style="margin:4px 0 0">Can this customer link new tags to their account themselves, using the codes on the card?</p></div>
     <div class="row"><select name="self_activation" aria-label="Tag activation for this customer">
@@ -329,7 +376,7 @@ r.post('/customers/:id/details', (req, res) => {
 r.post('/customers/:id/assign', (req, res) => {
   const u = getCustomer(req); if (!u) return res.status(404).send('Not found');
   const { ok, bad } = assignCodes(u.id, req.body.tags, req.user.id, req.body.tag_codes);
-  back(res, `/admin/customers/${u.id}`, `${ok} tag(s) assigned.${bad.length ? ' Not assigned: ' + bad.join(', ') : ''}`, bad.length && !ok ? 'err' : 'ok');
+  back(res, `/admin/customers/${u.id}`, `${ok} tag(s) assigned.${bad.length ? ' Not assigned: ' + bad.join(', ') : ''}${ok ? overNote(u.id) : ''}`, bad.length && !ok ? 'err' : 'ok');
 });
 r.post('/customers/:id/link', async (req, res) => {
   const u = getCustomer(req); if (!u) return res.status(404).send('Not found');
@@ -629,7 +676,8 @@ r.post('/tags/bulk', (req, res) => {
   } catch (e) { if (e.user) return back(res, ret, e.message, 'err'); throw e; }
   audit(req.user.id, 'tags_bulk_' + act, 'batch', null, `${n} tag(s)${skipped ? `, ${skipped} skipped` : ''}`);
   const what = { on: 'switched on', off: 'switched off', type: 'updated', unassign: 'returned to stock', delete: 'deleted', assign: 'assigned' }[act];
-  back(res, ret, `${n} tag${n === 1 ? '' : 's'} ${what}.${skipped ? ` ${skipped} skipped (${act === 'delete' ? 'only unused stock can be deleted' : 'they belong to another customer'}).` : ''}`);
+  const ownerId = act === 'assign' && n ? (db.prepare("SELECT id FROM users WHERE role='customer' AND (id=? OR email=?)").get(Number(req.body.assign_to) || 0, A.clip(req.body.email, 200).toLowerCase()) || {}).id : null;
+  back(res, ret, `${n} tag${n === 1 ? '' : 's'} ${what}.${skipped ? ` ${skipped} skipped (${act === 'delete' ? 'only unused stock can be deleted' : 'they belong to another customer'}).` : ''}${ownerId ? overNote(ownerId) : ''}`);
 });
 
 r.get('/tags/identify', (req, res) => res.send(adm(req, 'Which tag is this?', D.identifyPage(req, { pollUrl: '/admin/tags/identify.json', back: '/admin/tags', title: 'Which tag is this?' }))));
@@ -756,7 +804,7 @@ r.post('/tags/:id', (req, res) => {
     owner ? owner.id : null, A.clip(req.body.label, 80), req.body.enabled ? 1 : 0, ownerChanged ? (owner ? Date.now() : null) : t.assigned_at, t.id);
   if (ownerChanged) db.prepare("UPDATE tags SET mode='page', page_id=NULL, target_url='' WHERE id=?").run(t.id);
   audit(req.user.id, 'tag_admin_updated', 'tag', t.id, `${t.code}${ownerChanged ? ' owner → ' + (email || 'none') : ''}`);
-  back(res, `/admin/tags/${t.id}`, 'Tag saved.');
+  back(res, `/admin/tags/${t.id}`, 'Tag saved.' + (ownerChanged && owner ? overNote(owner.id) : ''));
 });
 
 // ---------- audit ----------

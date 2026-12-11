@@ -23,6 +23,11 @@ module.exports = {
     .map(s => { const i = s.lastIndexOf(':'); return { name: s.slice(0, i).trim(), id: s.slice(i + 1).trim() }; })
     .filter(p => p.name && p.id),
 
+  // Extra tags bought on top of a plan: recurring prices (one per billing interval, e.g. monthly and yearly)
+  // "price_extra_monthly,price_extra_yearly", plus an optional one-off price for each physical tag.
+  STRIPE_EXTRA_TAG_PRICES: (env.STRIPE_EXTRA_TAG_PRICES || '').split(',').map(s => s.trim()).filter(Boolean),
+  STRIPE_TAG_SETUP_PRICE: (env.STRIPE_TAG_SETUP_PRICE || '').trim(),
+
   SMTP_URL: env.SMTP_URL || '',
   MAIL_FROM: env.MAIL_FROM || '',
 
