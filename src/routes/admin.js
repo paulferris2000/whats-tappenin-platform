@@ -445,9 +445,12 @@ function adminPageEditor(req, u, p, data, errors = []) {
     ${errors.length ? html`<div class="flash err">${errors.map(e => html`${e}<br>`)}</div>` : ''}
     ${P.hasPreview(p) ? P.previewToggle() : ''}
     <div class="grid gmain">
-    <div class="edcol"><div class="card"><form method="post" action="${base}" ${P.hasPreview(p) ? html`data-preview="${base}/preview"` : ''}>${csrfField(req)}
-      <div class="f"><label for="pn">Page name</label><input id="pn" name="page_name" value="${p.name}" maxlength="80"></div>
-      ${P.editorFields(P.kind(p), data, { logo: p.logo, photo: p.photo, logoUrls: { up: `${base}/logo?_csrf=${req.session.csrf}`, rm: `${base}/logo/remove`, photoUp: `${base}/photo?_csrf=${req.session.csrf}`, photoRm: `${base}/photo/remove` } })}<button class="btn" style="margin-top:8px">Save page</button></form></div>
+    <div class="edcol"><div class="card">${(() => { const sx = P.hasPreview(p), urls = { up: `${base}/logo?_csrf=${req.session.csrf}`, rm: `${base}/logo/remove`, photoUp: `${base}/photo?_csrf=${req.session.csrf}`, photoRm: `${base}/photo/remove` };
+      return html`<form method="post" action="${base}" ${sx ? html`data-preview="${base}/preview" class="wz" data-wizard data-mode="edit"` : ''}>${csrfField(req)}
+      ${sx ? html`<div class="wz-top"><ol class="wz-prog" aria-label="Sections"></ol></div>` : ''}
+      <div class="f wz-name"><label for="pn">Page name</label><input id="pn" name="page_name" value="${p.name}" maxlength="80"></div>
+      ${sx ? P.editorSteps(P.kind(p), data, { logo: p.logo, photo: p.photo, logoUrls: urls }) : P.editorFields(P.kind(p), data, { logo: p.logo, photo: p.photo, logoUrls: urls })}
+      ${sx ? html`<div class="wz-nav"><button type="button" class="btn ghost" data-wz-back>Back</button><button type="button" class="btn ghost" data-wz-next>Next</button><button class="btn" data-wz-save>Save page</button><button type="button" class="btn ghost mob-only" data-seg="preview">Preview</button></div>` : html`<button class="btn" style="margin-top:8px">Save page</button>`}</form>`; })()}</div>
     
       <div class="card"><h2>Use on their tags</h2>${tags.length ? html`<form method="post" action="${base}/tags">${csrfField(req)}
         ${tags.map(t => html`<label class="check f"><input type="checkbox" name="tag" value="${t.id}" ${t.mode === 'page' && t.page_id === p.id ? 'checked' : ''}><span><b>${t.label || 'Untitled tag'}</b> <span class="mono hint">${t.code}</span></span></label>`)}
@@ -471,7 +474,8 @@ r.post('/customers/:id/pages/:pid', (req, res) => {
   if (errors.length) return res.status(400).send(adminPageEditor(req, u, { ...p, name }, data, errors));
   db.prepare('UPDATE pages SET name=?, data=?, updated_at=? WHERE id=?').run(name, JSON.stringify(data), Date.now(), p.id);
   audit(req.user.id, 'page_updated_by_admin', 'user', u.id, name);
-  back(res, pageBase(u, p), 'Page saved. Changes are live.');
+  const sec = /^\d{1,2}$/.test(String(req.body.sec || '')) ? `#s${req.body.sec}` : '';
+  res.redirect(`${pageBase(u, p)}?ok=${encodeURIComponent('Page saved. Changes are live.')}${sec}`);
 });
 r.post('/customers/:id/pages/:pid/preview', (req, res) => {
   const u = getCustomer(req), p = custPage(req); if (!u || !p) return res.status(404).send('Not found');

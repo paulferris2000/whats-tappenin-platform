@@ -1058,10 +1058,15 @@ globalThis.fetch = async (url, opts = {}) => {
     const loc = q.headers.get('location'), gid = parseInt(loc.split('/').pop());
     ok(/\?setup=1$/.test(loc), 'a new page opens in the step-by-step flow');
     q = await cust.req(loc);
-    ok(q.text_.includes('data-wizard') && (q.text_.match(/class="wz-step"/g) || []).length === 6 && q.text_.includes('Show me everything') && q.text_.includes('data-live'), 'guest guide flow has its steps, a way out, and the live preview');
+    ok(q.text_.includes('data-wizard') && (q.text_.match(/class="wz-step"/g) || []).length === 6 && !q.text_.includes('Show me everything') && q.text_.includes('Finish later') && q.text_.includes('data-mode="setup"') && q.text_.includes('data-live'), 'guest guide flow has its steps, a way out, and the live preview');
     ok(q.text_.includes('name="socials_present"') && q.text_.includes('name="wifi_pos"'), 'the flow still includes every field, so nothing is lost on save');
     q = await cust.req(`/app/pages/${gid}`);
-    ok(!q.text_.includes('class="wz" data-wizard') && q.text_.includes('class="savebar"'), 'going back to a page later shows the normal editor');
+    ok(q.text_.includes('data-mode="edit"') && (q.text_.match(/class="wz-step"/g) || []).length === 6 && q.text_.includes('data-title="Tags"') && !q.text_.includes('Finish later') && !q.text_.includes('name="wizard"') && />Save page</.test(q.text_), 'editing a page later uses the same sections, with Save page always there');
+    ok(q.text_.includes('name="socials_present"') && q.text_.includes('name="page_name"'), 'editing in sections keeps every field and the page name');
+    q = await admin.req(`/admin/customers/${db.prepare('SELECT user_id FROM pages WHERE id=?').get(gid).user_id}/pages/${gid}`);
+    ok(q.text_.includes('data-mode="edit"') && (q.text_.match(/class="wz-step"/g) || []).length === 5, 'admin page editor uses the sections too');
+    q = await cust.post(`/app/pages/${gid}`, { page_name: 'Guide', property: 'Sea View', sec: '3' }, `/app/pages/${gid}`);
+    ok(q.status === 302 && /#s3$/.test(q.headers.get('location')), 'saving while editing returns to the same section');
     q = await cust.post(`/app/pages/${gid}`, { page_name: 'Guide', property: 'Sea View', wizard: '1' }, loc);
     ok(q.status === 302 && decodeURIComponent(q.headers.get('location')).includes('Your page is live'), 'finishing the flow saves the page and says it is live');
     q = await cust.post('/app/pages/new', { template: 'direct' }, '/app/pages/new');
