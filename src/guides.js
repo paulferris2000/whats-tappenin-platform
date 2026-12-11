@@ -126,10 +126,11 @@ const GUIDES = [
     ],
   },
   {
-    slug: 'billing', group: 'Account', title: 'Billing and payments', time: '2 min',
-    intro: 'Manage your subscription, card and invoices.',
+    slug: 'billing', group: 'Account', title: 'Your plan and payments', time: '2 min',
+    intro: 'See your plan and how many tags it includes, and manage your subscription, card and invoices.',
     steps: [
-      ['Open Billing', 'Click the Settings cog at the bottom of the menu, then Billing, to see your plan and status.', ['/app/billing', 'Go to Billing']],
+      ['Open Plan & billing', 'Click the Settings cog at the bottom of the menu, then Plan & billing. You\'ll see your plan, how many of its tags you\'re using, and your payment status.', ['/app/billing', 'Go to Plan & billing']],
+      ['Need more tags?', 'If your plan\'s tags are all in use, you can add more there (or email us), and we\'ll post them out.'],
       ['Update your card or download invoices', 'Click "Manage card, invoices & plan" to open the secure Stripe billing page.'],
       ['If a payment fails', 'You\'ll see a banner at the top of your portal. Your tags keep working for 7 days while you update your card.'],
       ['After 7 days unpaid', 'Tags are paused and show a neutral "not available" page. They start working again as soon as payment goes through. Nothing is lost.'],

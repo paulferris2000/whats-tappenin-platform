@@ -362,7 +362,7 @@ rm.addEventListener('click',()=>{fetch(box.dataset.rm,{method:'POST',headers:{Ac
 
 const NAV = {
   customer: [['/app', 'Dashboard'], ['/app/tags', 'My tags'], ['/app/pages', 'Pages'], ['/app/reviews', 'Reviews']],
-  settings: [['/app/account', 'Account'], ['/app/billing', 'Billing'], ['/app/guides', 'Help']],
+  settings: [['/app/account', 'Account'], ['/app/billing', 'Plan & billing'], ['/app/guides', 'Help']],
   admin: [['/admin', 'Overview'], ['/admin/customers', 'Customers'], ['/admin/pages', 'Pages'], ['/admin/tags', 'Tags'], ['/admin/enquiries', 'Enquiries'], ['/admin/sales', 'Sales team'], ['/admin/settings', 'Settings'], ['/admin/audit', 'Activity log'], ['/app', 'Preview customer portal']],
 };
 

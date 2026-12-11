@@ -39,28 +39,37 @@ async function syncFromStripe(user) {
 
 // ---------- tags on the plan, and buying extra ones ----------
 const canBuyTags = (u, subActive) => !!(stripe && cfg.STRIPE_EXTRA_TAG_PRICES.length && subActive && u.stripe_subscription_id && !u.billing_exempt);
-function tagsBlock(req, u, subActive) {
+function planCard(req, u, subActive) {
   const i = Plans.info(u);
-  if (i.limit == null) return '';
-  return html`<p>Tags: <b>${Plans.label(i)}</b> in use${i.extra ? html` <span class="hint">(includes ${i.extra} extra)</span>` : ''}</p>
-    ${canBuyTags(u, subActive) ? html`<details class="box" id="add-tags" ${req.query.add ? 'open' : ''}><summary>Add more tags</summary>
+  const name = i.plan ? i.plan.name : u.billing_exempt ? 'Set up by our team' : u.plan_name ? u.plan_name : 'No plan yet';
+  const qty = Math.max(1, u.plan_qty || 1);
+  const what = i.plan ? (i.plan.perUnit ? `${qty} ${i.plan.perUnit === 'property' ? (qty === 1 ? 'property' : 'properties') : (qty === 1 ? 'room' : 'rooms')}, 1 tag each` : `${i.plan.tags} tags included`) : '';
+  const pct = i.limit ? Math.min(100, Math.round(i.used / i.limit * 100)) : 0;
+  return html`<div class="card" id="your-plan"><h2>Your plan</h2>
+    <p style="font-size:22px;font-weight:800;margin:6px 0 2px">${name}</p>
+    ${what ? html`<p class="hint" style="margin:0">${what}${u.tag_limit != null ? ` · your limit: ${u.tag_limit} tags` : ''}${i.extra ? ` · plus ${i.extra} extra` : ''}</p>` : ''}
+    <div style="margin:18px 0 6px;display:flex;justify-content:space-between;gap:10px"><b>Tags in use</b><span><b>${Plans.label(i)}</b>${i.limit == null ? html` <span class="hint">no limit</span>` : ''}</span></div>
+    ${i.limit != null ? html`<div role="img" aria-label="${Plans.label(i)} tags in use" style="height:10px;border-radius:99px;background:var(--line,#ECEBE3);overflow:hidden"><div style="height:100%;width:${pct}%;background:${i.over || i.left === 0 ? '#C2410C' : '#141414'}"></div></div>
+      ${i.left === 0 ? html`<p class="hint" style="margin-top:8px">${i.over ? "You're over your plan's limit. Your tags keep working, but you'll need more tags on your plan to add new ones." : "You're using all the tags on your plan."}</p>` : html`<p class="hint" style="margin-top:8px">You can add ${i.left} more tag${i.left === 1 ? '' : 's'}.</p>`}` : ''}
+    ${i.limit == null ? '' : canBuyTags(u, subActive) ? html`<details class="box" id="add-tags" ${req.query.add ? 'open' : ''} style="margin-top:12px"><summary>Add more tags</summary>
       <form method="post" action="/app/billing/extra-tags" class="row" style="margin-top:10px;gap:10px">${csrfField(req)}
         <label for="xq">How many?</label><input id="xq" name="qty" type="number" min="1" max="20" value="1" style="width:80px" required>
         <button class="btn sm">Add to my plan</button></form>
       <p class="hint" style="margin-top:8px">Each extra tag is added to your subscription${cfg.STRIPE_TAG_SETUP_PRICE ? ', plus a one-off charge for the tag itself' : ''}. You pay a part-month for the rest of this billing period, charged to your card on file. We'll post your new tags out.</p></details>`
-      : html`<p class="hint">Need more tags? Email <a href="mailto:${cfg.SUPPORT_EMAIL}">${cfg.SUPPORT_EMAIL}</a> and we'll add them.</p>`}`;
+      : html`<p class="hint" style="margin-top:12px">Need more tags? Email <a href="mailto:${cfg.SUPPORT_EMAIL}">${cfg.SUPPORT_EMAIL}</a> and we'll add them.</p>`}
+  </div>`;
 }
 
-// ---------- customer billing page ----------
+// ---------- customer plan & billing page ----------
 r.get('/app/billing', A.requireLogin, (req, res) => {
   const u = req.user, a = A.access(u);
   const subActive = ['active', 'trialing', 'past_due', 'unpaid'].includes(u.subscription_status);
-  res.send(page(req, 'Billing', html`<div class="top"><div><h1>Billing</h1><p class="sub">Your subscription keeps your tags and pages live.</p></div></div>
-  <div class="grid g2"><div class="card"><h2>Status</h2>
+  res.send(page(req, 'Plan & billing', html`<div class="top"><div><h1>Plan &amp; billing</h1><p class="sub">Your plan, your tags and your payments. Your subscription keeps your tags and pages live.</p></div></div>
+  <div class="grid g2">${planCard(req, u, subActive)}
+  <div class="card"><h2>Billing</h2>
     <p><span class="badge ${a.ok ? (a.reason === 'grace' ? 'b-warn' : 'b-ok') : 'b-bad'}">${A.ACCESS_LABEL[a.reason]}</span></p>
-    ${u.plan_name ? html`<p>Plan: <b>${u.plan_name}</b></p>` : ''}
+    ${u.plan_name ? html`<p>Payment plan: <b>${u.plan_name}</b></p>` : ''}
     ${u.subscription_status ? html`<p>Subscription: <b>${SUB_LABEL[u.subscription_status] || u.subscription_status}</b>${u.current_period_end ? html` · ${u.subscription_status === 'canceled' ? 'ended' : 'renews'} ${fmtDate(u.current_period_end)}` : ''}</p>` : ''}
-    ${tagsBlock(req, u, subActive)}
     ${u.billing_exempt ? html`<p class="hint">Your account is billed separately by our team, so there's nothing to do here.</p>` : ''}
     ${stripe && u.stripe_customer_id ? html`<form method="post" action="/app/billing/portal">${csrfField(req)}<button class="btn">Manage card, invoices &amp; plan</button></form>` : ''}
   </div>

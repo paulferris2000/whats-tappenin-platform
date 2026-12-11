@@ -949,7 +949,7 @@ globalThis.fetch = async (url, opts = {}) => {
     let q = await lc.post('/app/claim', { code: lt[3].code, claim: lt[3].claim_code }, '/app/claim');
     ok(/includes%203%20tags/.test(q.headers.get('location')) && !db.prepare('SELECT user_id FROM tags WHERE id=?').get(lt[3].id).user_id, 'activating past the limit is refused with a clear message');
     q = await lc.req('/app/tags');
-    ok(q.text_.includes('3 of 3') && q.text_.includes('Add more tags') && !q.text_.includes('href="/app/claim"'), 'My tags shows usage and offers more tags when full');
+    ok(q.text_.includes('Add more tags') && !q.text_.includes('href="/app/claim"'), 'My tags offers more tags when full');
     q = await admin.post(`/admin/customers/${uid}/assign`, { tags: lt[3].code }, `/admin/customers/${uid}`);
     ok(/over%20their%20limit%20of%203/.test(q.headers.get('location')) && db.prepare('SELECT user_id FROM tags WHERE id=?').get(lt[3].id).user_id === uid, 'admin can go over the limit but is warned');
     q = await admin.req('/admin/customers');
@@ -972,7 +972,7 @@ globalThis.fetch = async (url, opts = {}) => {
     db.prepare("UPDATE users SET plan_key='starter', stripe_customer_id='cus_lim' WHERE id=?").run(uid);
     ok(Pl.info(db.prepare('SELECT * FROM users WHERE id=?').get(uid)).limit === 5, 'bought extra tags raise the limit');
     q = await lc.req('/app/billing');
-    ok(q.text_.includes('5 of 5') && q.text_.includes('action="/app/billing/extra-tags"'), 'billing page shows tags and an Add more tags form');
+    ok(q.text_.includes('5 of 5') && q.text_.includes('Your plan') && q.text_.includes('Reviews Starter') && q.text_.includes('action="/app/billing/extra-tags"'), 'Plan & billing shows the plan type, tags in use and Add more tags');
     // Buying extra tags (Stripe faked).
     const calls = [];
     const fake = {

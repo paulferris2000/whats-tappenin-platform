@@ -180,7 +180,7 @@ r.get('/tags', (req, res) => {
   const tags = all.filter(t => (!type || (t.product || 'Untyped') === type) && (!view || t.status === view));
   const qs = (o) => { const p = new URLSearchParams(); const m = { type, view, ...o }; for (const k in m) if (m[k]) p.set(k, m[k]); const s = p.toString(); return '/app/tags' + (s ? '?' + s : ''); };
   const setupN = all.filter(t => t.status === 'setup').length;
-  res.send(page(req, 'My tags', html`<div class="top"><div><h1>My tags</h1><p class="sub">Your NFC tags and how each one is doing. Open a tag to choose what it opens.${(() => { const li = require('../plans').info(req.user); return li.limit == null ? '' : html`<br>You're using <b>${require('../plans').label(li)}</b> tags on your plan. ${li.left <= 0 ? html`<a href="/app/billing?add=1#add-tags">Add more tags</a>` : ''}`; })()}</p></div><div class="row"><a class="btn ghost" href="/app/tags/identify">Which tag is this?</a>${S.canActivate(req.user) ? (require('../plans').info(req.user).left > 0 ? html`<a class="btn" href="/app/claim">Activate a tag</a>` : html`<a class="btn" href="/app/billing?add=1#add-tags">Add more tags</a>`) : ''}</div></div>
+  res.send(page(req, 'My tags', html`<div class="top"><div><h1>My tags</h1><p class="sub">Your NFC tags and how each one is doing. Open a tag to choose what it opens.</p></div><div class="row"><a class="btn ghost" href="/app/tags/identify">Which tag is this?</a>${S.canActivate(req.user) ? (require('../plans').info(req.user).left > 0 ? html`<a class="btn" href="/app/claim">Activate a tag</a>` : html`<a class="btn" href="/app/billing?add=1#add-tags">Add more tags</a>`) : ''}</div></div>
     ${accessBanner(req.user)}
     ${setupN ? html`<div class="flash warn">${setupN} tag${setupN === 1 ? ' needs' : 's need'} setting up. <a href="${qs({ view: 'setup' })}">Show ${setupN === 1 ? 'it' : 'them'}</a></div>` : ''}
     ${all.length > 1 ? html`<div class="chips">
@@ -295,7 +295,7 @@ r.post('/claim', (req, res) => {
   if (t.user_id && t.user_id !== req.user.id) return back(res, '/app/claim', 'This tag is already linked to another account. Contact us if you think this is wrong.', 'err');
   if (!t.user_id) {
     const lim = require('../plans').info(req.user);
-    if (lim.left <= 0) return back(res, '/app/claim', `Your plan includes ${lim.limit} tag${lim.limit === 1 ? '' : 's'}, and they're all in use. Add more tags under Settings, Billing, then activate this one.`, 'err');
+    if (lim.left <= 0) return back(res, '/app/claim', `Your plan includes ${lim.limit} tag${lim.limit === 1 ? '' : 's'}, and they're all in use. Add more under Settings, Plan & billing, then activate this one.`, 'err');
   }
   db.prepare('UPDATE tags SET user_id=?, assigned_at=? WHERE id=?').run(req.user.id, Date.now(), t.id);
   audit(req.user.id, 'tag_claimed', 'tag', t.id, t.code);
