@@ -240,6 +240,7 @@ input[type=color]{width:64px!important;height:44px;padding:3px!important;border-
 @media(max-width:900px){.mob-only{display:inline-flex}.seg{display:flex;background:#ECEADF;border-radius:999px;padding:4px;margin:0 0 16px;position:sticky;top:8px;z-index:6}
 .seg button{flex:1;border:0;background:transparent;font:inherit;font-weight:700;padding:9px;border-radius:999px;cursor:pointer;color:var(--ink)}.seg button.on{background:var(--k);color:var(--y)}
 body:not(.show-prev) .prevcol{display:none}body.show-prev .edcol{display:none}.livep{position:static}.ph{max-width:300px}}
+.refqr{margin-top:16px;text-align:center;border:1px solid var(--line,#e5e5e5);border-radius:14px;padding:18px;background:#fff;color:#141414}.refqr svg{width:100%;max-width:260px;height:auto}.refqr p{margin:8px 0 0}
 .opens{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}.opens .lbl{font-weight:700;font-size:14px;display:block;margin-bottom:6px}.opens select{flex:1 1 240px;width:auto;min-width:0}
 @media(max-width:600px){.period{padding:12px}.period.has-preset .period-top{display:none}.period .chips{gap:6px}.period .chip{padding:7px 11px;font-size:13.5px}}
 @media(max-width:900px){
@@ -361,7 +362,7 @@ rm.addEventListener('click',()=>{fetch(box.dataset.rm,{method:'POST',headers:{Ac
 const NAV = {
   customer: [['/app', 'Dashboard'], ['/app/tags', 'My tags'], ['/app/pages', 'Pages'], ['/app/reviews', 'Reviews']],
   settings: [['/app/account', 'Account'], ['/app/billing', 'Billing'], ['/app/guides', 'Help']],
-  admin: [['/admin', 'Overview'], ['/admin/customers', 'Customers'], ['/admin/pages', 'Pages'], ['/admin/tags', 'Tags'], ['/admin/enquiries', 'Enquiries'], ['/admin/settings', 'Settings'], ['/admin/audit', 'Activity log'], ['/app', 'Preview customer portal']],
+  admin: [['/admin', 'Overview'], ['/admin/customers', 'Customers'], ['/admin/pages', 'Pages'], ['/admin/tags', 'Tags'], ['/admin/enquiries', 'Enquiries'], ['/admin/sales', 'Sales team'], ['/admin/settings', 'Settings'], ['/admin/audit', 'Activity log'], ['/app', 'Preview customer portal']],
 };
 
 function page(req, title, body, { area = 'customer' } = {}) {
