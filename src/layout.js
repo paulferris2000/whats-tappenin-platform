@@ -317,8 +317,8 @@ rm.addEventListener('click',()=>{fetch(box.dataset.rm,{method:'POST',headers:{Ac
 }
 
 const NAV = {
-  customer: [['/app', 'Dashboard'], ['/app/tags', 'My tags'], ['/app/pages', 'Pages'], ['/app/reviews', 'Reviews'], ['/app/guides', 'Help']],
-  settings: [['/app/account', 'Account'], ['/app/billing', 'Billing']],
+  customer: [['/app', 'Dashboard'], ['/app/tags', 'My tags'], ['/app/pages', 'Pages'], ['/app/reviews', 'Reviews']],
+  settings: [['/app/account', 'Account'], ['/app/billing', 'Billing'], ['/app/guides', 'Help']],
   admin: [['/admin', 'Overview'], ['/admin/customers', 'Customers'], ['/admin/pages', 'Pages'], ['/admin/tags', 'Tags'], ['/admin/enquiries', 'Enquiries'], ['/admin/settings', 'Settings'], ['/admin/audit', 'Activity log'], ['/app', 'Preview customer portal']],
 };
 
@@ -336,7 +336,7 @@ function page(req, title, body, { area = 'customer' } = {}) {
     <div class="navs">${items.map(([h, l]) => html`<a class="nav ${isOn(h) ? 'on' : ''}" href="${h}" ${isOn(h) ? 'aria-current="page"' : ''}>${l}</a>`)}</div>
     <div class="grow"></div>
     <div class="side-foot">
-      ${area === 'admin' ? '' : html`<details class="cog ${settingsOn ? 'on' : ''}"><summary aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span>Settings</span></summary>
+      ${area === 'admin' ? '' : html`<details class="cog ${settingsOn ? 'on' : ''}"><summary aria-label="Settings and help"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span>Settings &amp; help</span></summary>
         <div class="cog-menu">${NAV.settings.map(([h, l]) => html`<a class="nav ${isOn(h) ? 'on' : ''}" href="${h}" ${isOn(h) ? 'aria-current="page"' : ''}>${l}</a>`)}</div></details>`}
       <form method="post" action="/logout"><input type="hidden" name="_csrf" value="${req.session.csrf}"><button>Sign out</button></form>
     </div>

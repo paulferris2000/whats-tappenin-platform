@@ -6,8 +6,9 @@ const GUIDES = [
     intro: 'The quickest route from a tag in the box to customers tapping it.',
     steps: [
       ['Activate your tag', 'Your tag came with a card showing a tag code and an activation code. Enter both to link the tag to your account.', ['/app/claim', 'Activate a tag']],
-      ['Choose what it opens', 'Create a page in Pages, such as a review page. Then open your tag in My tags and pick that page under "Choose what it opens".', ['/app/pages', 'Open Pages']],
-      ['Make it look like you', 'On the same screen, the Design panel asks for your logo first, then picks a matching theme and colour for you. Change them if you like, then create the page.'],
+      ['Make a page', 'Go to Pages and click New page. Pick a page type, such as a Review page, and fill it in. The phone beside the form shows what customers will see as you type.', ['/app/pages/new', 'Create a page']],
+      ['Make it look like you', 'Open "Logo, theme and colours" in the editor and choose your logo. It uploads straight away and the page colours match it. Press Save page when you\'re happy.'],
+      ['Point your tag at it', 'Under "Tags that open this page", tick your tag and save. Or open the tag in My tags and pick the page under "Choose what it opens".', ['/app/tags', 'Open My tags']],
       ['Connect your reviews', 'Paste your Google and Tripadvisor links so your dashboard shows your rating and review count.', ['/app/reviews', 'Go to Reviews']],
       ['Test it', 'Tap the tag with your own phone. If it opens the right thing, put it out for customers.'],
     ],
@@ -29,7 +30,7 @@ const GUIDES = [
     steps: [
       ['Open the tag', 'Go to My tags and click Edit next to the tag.', ['/app/tags', 'Open My tags']],
       ['Give it a name', 'Add a name that\'s just for you, like "Table 4" or "Front desk", so you can tell your tags apart.'],
-      ['Pick a destination', 'On the tag\'s screen, choose one of your pages under "Change what it opens" and click Save. To send a tag straight to a website, create a "Straight to a link" page first.', ['/app/tags', 'Open My tags']],
+      ['Pick a destination', 'On the tag\'s screen, choose one of your pages under "Choose what it opens". To send a tag straight to a website, create a "Straight to a link" page first.'],
       ['Save', 'Click Save changes. The next tap goes to the new place straight away.'],
       ['Switch it off if needed', 'Untick "Tag switched on" to pause a tag without losing its settings. Customers will see a polite "not available" page.'],
     ],
@@ -49,23 +50,44 @@ const GUIDES = [
     slug: 'create-a-page', group: 'Pages', title: 'Create a hosted page', time: '5 min',
     intro: 'Pages are mobile web pages we host for you, so customers see something branded rather than a bare link.',
     steps: [
-      ['Choose a page type', 'Go to Pages and click Create page. Pick a Review page, Digital business card, Guest guide or Links page.', ['/app/pages/new', 'Create a page']],
-      ['Fill in the details', 'Add your wording, links and contact details. For a review page, paste your Google and/or Tripadvisor review links.'],
-      ['Add your logo', 'Upload your logo in the "Your logo" box. PNG with a transparent background looks best.'],
-      ['Preview it', 'Use the Share link box to open the page and see exactly what customers will see on their phone.'],
-      ['Point a tag at it', 'Still in the page editor, tick the tags that should open it under "Tags that open this page", then Save.', ['/app/pages', 'Open Pages']],
+      ['Choose a page type', 'Go to Pages and click New page. Pick a Review page, Contact card, Guest guide or Links page.', ['/app/pages/new', 'Create a page']],
+      ['Fill in the details', 'Add your wording, links and contact details. For a review page, paste your Google and/or Tripadvisor review links (see "Find your Google review link").'],
+      ['Watch the preview', 'The phone beside the form updates as you type, so you can see exactly what customers will see. On a phone, tap Preview at the top to flip between editing and the preview.'],
+      ['Add your logo', 'Open "Logo, theme and colours" and choose your logo. It uploads straight away. A PNG with a transparent background looks best.'],
+      ['Point a tag at it and save', 'Tick the tags that should open it under "Tags that open this page", then press Save page. Nothing changes for customers until you save.', ['/app/pages', 'Open Pages']],
     ],
-    tip: 'Shortcut: on a tag with no page yet, the Design panel can create a page with your chosen look in one click.',
+    tip: 'Shortcut: on a tag with no page yet, the Design panel on the tag\'s screen can create a page with your logo and theme in one go.',
   },
   {
     slug: 'design-and-branding', group: 'Pages', title: 'Themes, colours and your logo', time: '3 min',
-    intro: 'Make your pages match your brand from the Design panel on any tag screen.',
+    intro: 'Make your pages match your brand. Everything is in one place in the page editor.',
     steps: [
-      ['Open a tag', 'Go to My tags and click Edit on a tag that opens one of your pages.', ['/app/tags', 'Open My tags']],
-      ['Upload your logo', 'In the Design panel, upload your logo. Leave "Use my logo\'s colours" ticked and we\'ll pick an accent colour and theme from it.'],
-      ['Try a theme', 'Choose Classic, Midnight, Clean, Warm or Bold. Once a logo is uploaded, you\'ll also see "Suggested from your logo" options.'],
-      ['Fine-tune the colour', 'Change the accent colour if you want a different shade, then save.'],
-      ['Check it', 'Click Preview to see the live page. Changes are live as soon as you save.'],
+      ['Open your page', 'Go to Pages and click the page you want to change.', ['/app/pages', 'Open Pages']],
+      ['Open "Logo, theme and colours"', 'It\'s under Optional extras in the editor.'],
+      ['Add your logo', 'Click Choose logo. It uploads straight away. Leave "Match the page colours to my logo" ticked and we\'ll pick a theme and accent colour from it.'],
+      ['Try a theme', 'Choose Classic, Midnight, Clean, Warm or Bold. Once you have a logo, you\'ll also see "Suggested from your logo" options.'],
+      ['Fine-tune and save', 'Change the accent colour if you want a different shade. The phone preview updates as you go. Press Save page to make it live.'],
+    ],
+  },
+  {
+    slug: 'find-google-review-link', group: 'Pages', title: 'Find your Google review link', time: '2 min',
+    intro: 'The link that opens Google\'s "write a review" box for your business, for your review page.',
+    steps: [
+      ['Easiest way: Reviews', 'If you\'ve connected Google in Reviews, click "Copy review link" there and paste it into your page.', ['/app/reviews', 'Go to Reviews']],
+      ['Or from Google', 'On a computer, search Google for your business name while signed in to the Google account that manages it. Your business panel appears at the top.'],
+      ['Ask for reviews', 'Click "Ask for reviews" (sometimes "Get more reviews") and copy the link it shows. It usually starts with https://g.page/r/'],
+      ['Paste it in', 'Paste the link into the "Google review link" box on your page and save. Tap your tag to check it opens the review box.'],
+    ],
+    tip: 'Can\'t see "Ask for reviews"? You need to be signed in as an owner or manager of the Google Business Profile. Email us and we\'ll help.',
+  },
+  {
+    slug: 'guest-guide-order', group: 'Pages', title: 'Arrange your guest guide', time: '1 min',
+    intro: 'Put the most useful information where guests will see it first.',
+    steps: [
+      ['Open your guide', 'Go to Pages and click your guest guide.', ['/app/pages', 'Open Pages']],
+      ['Move sections', 'Use the ↑ and ↓ arrows on each section (House rules, Heating, Bins and so on) to change the order.'],
+      ['Choose where the Wi-Fi shows', 'Under "Where the Wi-Fi shows", pick Near the top or After your sections.'],
+      ['Save', 'The preview shows the new order straight away. Press Save page to make it live.'],
     ],
   },
   {
@@ -106,7 +128,7 @@ const GUIDES = [
     slug: 'billing', group: 'Account', title: 'Billing and payments', time: '2 min',
     intro: 'Manage your subscription, card and invoices.',
     steps: [
-      ['Open Billing', 'Click the Settings cog in the menu, then Billing, to see your plan and status.', ['/app/billing', 'Go to Billing']],
+      ['Open Billing', 'Click the Settings cog at the bottom of the menu, then Billing, to see your plan and status.', ['/app/billing', 'Go to Billing']],
       ['Update your card or download invoices', 'Click "Manage card, invoices & plan" to open the secure Stripe billing page.'],
       ['If a payment fails', 'You\'ll see a banner at the top of your portal. Your tags keep working for 7 days while you update your card.'],
       ['After 7 days unpaid', 'Tags are paused and show a neutral "not available" page. They start working again as soon as payment goes through. Nothing is lost.'],
@@ -116,7 +138,7 @@ const GUIDES = [
     slug: 'your-account', group: 'Account', title: 'Your details and password', time: '1 min',
     intro: 'Keep your contact details and sign-in secure.',
     steps: [
-      ['Open Account', 'Click the Settings cog in the menu, then Account.', ['/app/account', 'Go to Account']],
+      ['Open Account', 'Click the Settings cog at the bottom of the menu, then Account.', ['/app/account', 'Go to Account']],
       ['Update your details', 'Change your name, business name, phone or email, then save.'],
       ['Change your password', 'Enter your current password and a new one of at least 10 characters.'],
     ],
@@ -126,7 +148,8 @@ const GUIDES = [
     intro: 'Quick checks before you get in touch.',
     steps: [
       ['Tag opens "not available"', 'The tag may be switched off, or your account may have an unpaid balance. Check My tags and the banner at the top of your portal.', ['/app/tags', 'Open My tags']],
-      ['Tag opens the wrong thing', 'Open the tag in My tags and check its destination, then save again.'],
+      ['Tag opens the wrong thing', 'Open the tag in My tags and check what it opens, then save again.', ['/app/tags', 'Open My tags']],
+      ['My changes aren\'t showing', 'The preview in the editor isn\'t live until you press Save page. Save, then tap the tag again.'],
       ['Nothing happens on tap', 'Check the phone\'s NFC is on (Android) or the screen is unlocked (iPhone), and see "Tapping tips".', ['/app/guides/tapping-tips', 'Tapping tips']],
       ['Review numbers not showing', 'In Reviews, check your Google and Tripadvisor listings show a rating. If one says it couldn\'t find the business, remove it and paste the link again.', ['/app/reviews', 'Go to Reviews']],
       ['Still stuck?', 'Email us at info@whatstappenin.com and we\'ll help.'],
@@ -136,7 +159,7 @@ const GUIDES = [
 const GROUPS = ['Start here', 'Tags', 'Pages', 'Reviews', 'Using tags', 'Account', 'Help'];
 // When customers can't activate tags themselves, tags arrive already linked to their account.
 const MANAGED_FIRST_STEP = ['Your tags are already set up', 'We link your tags to your account before they reach you, so there\'s nothing to activate. Need more tags? Email us at info@whatstappenin.com.', ['/app/tags', 'Open My tags']];
-const REVIEW_STEPS = ['Connect your reviews', 'Reviews', 'Reviews card', 'Review numbers not showing'];
+const REVIEW_STEPS = ['Connect your reviews', 'Reviews', 'Reviews card', 'Review numbers not showing', 'Easiest way: Reviews'];
 function list(selfActivation, reviewsOn = true) {
   const base = reviewsOn ? GUIDES : GUIDES.filter(g => g.slug !== 'connect-your-reviews').map(g => ({ ...g, steps: g.steps.filter(st => !REVIEW_STEPS.includes(st[0])) }));
   if (selfActivation) return base;

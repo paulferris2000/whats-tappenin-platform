@@ -267,7 +267,7 @@ globalThis.fetch = async (url, opts = {}) => {
     {
       const navs = (r.text_.match(/<div class="navs">([\s\S]*?)<\/div>/) || [])[1] || '', cog = (r.text_.match(/<details class="cog[\s\S]*?<\/details>/) || [])[0] || '';
       ok(['/app/billing', '/app/account'].every(h => !navs.includes(`href="${h}"`) && cog.includes(`href="${h}"`)), 'Billing and Account sit under the settings cog, not the main menu');
-      ok(navs.includes('href="/app/guides"') && navs.includes('>Help<'), 'Help is in the main menu');
+      ok(!navs.includes('href="/app/guides"') && cog.includes('href="/app/guides"') && cog.includes('>Help<'), 'Help sits under the settings cog');
     }
     r = await cust.req('/app/guides');
     ok(!r.text_.includes('Connect Google and Tripadvisor'), 'review guide hidden when reviews are off');
