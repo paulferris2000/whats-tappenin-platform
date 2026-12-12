@@ -876,6 +876,72 @@ r.get('/enquiries.csv', (req, res) => {
   res.send('﻿' + out);
 });
 
+// ---------- booked calls ----------
+const Bk = require('../booking');
+r.get('/bookings', (req, res) => {
+  const now = Date.now(), h = Bk.hours();
+  const up = db.prepare("SELECT * FROM bookings WHERE status='booked' AND starts_at>=? ORDER BY starts_at").all(now - Bk.SLOT);
+  const past = db.prepare("SELECT * FROM bookings WHERE status!='booked' OR starts_at<? ORDER BY starts_at DESC LIMIT 30").all(now - Bk.SLOT);
+  const blocks = db.prepare('SELECT * FROM booking_blocks WHERE ends_at>? ORDER BY starts_at').all(now);
+  const free = Bk.slots(now).reduce((n, d) => n + d.slots.length, 0);
+  const times = []; for (let m = 7 * 60; m <= 21 * 60; m += 20) times.push(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
+  const tsel = (name, v) => html`<select name="${name}" id="b-${name}">${times.map(t => html`<option ${t === v ? 'selected' : ''}>${t}</option>`)}</select>`;
+  const row = (b, live) => html`<tr><td style="white-space:nowrap"><b>${Bk.whenDay(b.starts_at)}</b><br>${Bk.whenTime(b.starts_at)}</td>
+    <td><b>${b.name}</b>${b.business_name ? html`<br><span class="hint">${b.business_name}</span>` : ''}</td>
+    <td><a href="tel:${b.phone}">${b.phone}</a><br><a href="mailto:${b.email}">${b.email}</a></td>
+    <td style="max-width:300px;white-space:pre-wrap">${b.message || html`<span class="hint">–</span>`}</td>
+    <td>${live ? html`<form method="post" action="/admin/bookings/${b.id}/cancel" onsubmit="return confirm('Cancel this call? We’ll email them to say so.')">${csrfField(req)}<button class="btn sm ghost">Cancel</button></form>` : html`<span class="badge ${b.status === 'cancelled' ? 'b-mute' : 'b-ok'}">${b.status === 'cancelled' ? 'Cancelled' : 'Done'}</span>`}</td></tr>`;
+  const table = (rows, live) => html`<div class="scroll"><table><thead><tr><th>When (UK time)</th><th>Who</th><th>Contact</th><th>Notes</th><th></th></tr></thead><tbody>${rows.map(b => row(b, live))}</tbody></table></div>`;
+  res.send(adm(req, 'Calls', html`<div class="top"><div><h1>Calls</h1><p class="sub">20-minute calls booked from whatstappenin.com. Each booking is emailed to ${cfg.ENQUIRY_TO} with a calendar invite.</p></div></div>
+    ${require('../mail').enabled() ? '' : html`<div class="flash warn">Email sending isn't switched on, so bookings are only shown here.</div>`}
+    <div class="card"><h2>Coming up</h2>${up.length ? table(up, true) : html`<div class="empty">No calls booked yet. ${h.on ? `${free} free slots over the next two weeks.` : 'Booking is switched off.'}</div>`}</div>
+    <div class="card"><h2>When people can book</h2><form method="post" action="/admin/bookings/hours">${csrfField(req)}
+      <label class="check"><input type="checkbox" name="on" value="1" ${h.on ? 'checked' : ''}> <span>Let people book calls from the website</span></label>
+      <fieldset style="border:0;padding:0;margin:14px 0"><legend class="hint">Days</legend>${[1, 2, 3, 4, 5, 6, 0].map(d => html`<label class="check" style="display:inline-flex;margin-right:12px"><input type="checkbox" name="days" value="${d}" ${h.days.includes(d) ? 'checked' : ''}> <span>${Bk.DAY_NAMES[d]}</span></label>`)}</fieldset>
+      <div class="row" style="display:flex;gap:12px;flex-wrap:wrap"><div><label for="b-from">From</label>${tsel('from', h.from)}</div><div><label for="b-to">Until</label>${tsel('to', h.to)}</div></div>
+      <p class="hint">Calls are 20 minutes, can be booked up to two weeks ahead, and need at least 3 hours' notice.</p>
+      <button class="btn">Save</button></form></div>
+    <div class="card"><h2>Block out time</h2><p class="hint">Away, busy or on holiday? Nobody can book these times.</p>
+      <form method="post" action="/admin/bookings/block" style="display:flex;gap:12px;flex-wrap:wrap;align-items:end">${csrfField(req)}
+        <div><label for="bl-date">Date</label><input id="bl-date" type="date" name="date" required></div>
+        <div><label for="bl-from">From</label><select id="bl-from" name="from"><option value="">All day</option>${times.map(t => html`<option>${t}</option>`)}</select></div>
+        <div><label for="bl-to">Until</label><select id="bl-to" name="to"><option value="">All day</option>${times.map(t => html`<option>${t}</option>`)}</select></div>
+        <div><label for="bl-note">Note <span class="hint">(optional)</span></label><input id="bl-note" name="note" maxlength="80"></div>
+        <button class="btn">Block</button></form>
+      ${blocks.length ? html`<ul style="margin-top:14px">${blocks.map(b => html`<li style="display:flex;gap:10px;align-items:center;margin:6px 0">${Bk.whenDay(b.starts_at)}, ${Bk.whenTime(b.starts_at)} to ${Bk.whenTime(b.ends_at)}${b.note ? html` <span class="hint">(${b.note})</span>` : ''}<form method="post" action="/admin/bookings/block/${b.id}/remove">${csrfField(req)}<button class="btn sm ghost">Remove</button></form></li>`)}</ul>` : ''}</div>
+    ${past.length ? html`<div class="card"><h2>Past and cancelled</h2>${table(past, false)}</div>` : ''}`));
+});
+r.post('/bookings/hours', (req, res) => {
+  const b = req.body, days = [].concat(b.days || []).flatMap(v => String(v).split(',')).filter(v => v !== '').map(Number).filter(n => n >= 0 && n <= 6);
+  const from = Bk.hm(b.from), to = Bk.hm(b.to);
+  if (!from || !to || from[0] * 60 + from[1] + 20 > to[0] * 60 + to[1]) return back(res, '/admin/bookings', 'The finish time needs to be at least 20 minutes after the start.', 'err');
+  const S = require('../settings');
+  S.set('booking_on', b.on ? '1' : '0'); S.set('booking_days', days.join(',')); S.set('booking_from', b.from); S.set('booking_to', b.to);
+  audit(req.user.id, 'booking_hours', 'settings', null, `${b.on ? 'on' : 'off'} ${days.join(',')} ${b.from}-${b.to}`);
+  back(res, '/admin/bookings', 'Booking times saved.');
+});
+r.post('/bookings/block', (req, res) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(req.body.date || '');
+  if (!m) return back(res, '/admin/bookings', 'Choose a date.', 'err');
+  const f = Bk.hm(req.body.from) || [0, 0], t = req.body.to ? Bk.hm(req.body.to) : null;
+  const s = Bk.at(+m[1], +m[2], +m[3], f[0], f[1]), e = t ? Bk.at(+m[1], +m[2], +m[3], t[0], t[1]) : Bk.at(+m[1], +m[2], +m[3], 0, 0) + 864e5;
+  if (e <= s) return back(res, '/admin/bookings', 'The end time needs to be after the start.', 'err');
+  db.prepare('INSERT INTO booking_blocks (starts_at, ends_at, note) VALUES (?,?,?)').run(s, e, String(req.body.note || '').slice(0, 80));
+  back(res, '/admin/bookings', 'Time blocked out.');
+});
+r.post('/bookings/block/:id/remove', (req, res) => {
+  db.prepare('DELETE FROM booking_blocks WHERE id=?').run(Number(req.params.id));
+  back(res, '/admin/bookings', 'Removed.');
+});
+r.post('/bookings/:id/cancel', (req, res) => {
+  const b = db.prepare("SELECT * FROM bookings WHERE id=? AND status='booked'").get(Number(req.params.id));
+  if (!b) return back(res, '/admin/bookings', 'That call was already cancelled.', 'err');
+  const c = Bk.cancel(b);
+  audit(req.user.id, 'call_cancelled', 'booking', b.id, b.email);
+  Bk.notify(c, 'cancelled', 'us').catch(e => console.error('Booking email failed:', e.message));
+  back(res, '/admin/bookings', `Cancelled. We've emailed ${b.name} to let them know.`);
+});
+
 // ---------- sales team ----------
 // Dropdown of salespeople for "Referred by" (keeps an old code that isn't on the team yet).
 function salesSelect(id, current = '') {

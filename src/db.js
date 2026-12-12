@@ -157,6 +157,25 @@ CREATE TABLE IF NOT EXISTS salespeople (
   active INTEGER NOT NULL DEFAULT 1,
   created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS bookings (
+  id INTEGER PRIMARY KEY,
+  starts_at INTEGER NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  business_name TEXT NOT NULL DEFAULT '',
+  message TEXT NOT NULL DEFAULT '',
+  token TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'booked',
+  created_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS bookings_slot ON bookings(starts_at) WHERE status='booked';
+CREATE TABLE IF NOT EXISTS booking_blocks (
+  id INTEGER PRIMARY KEY,
+  starts_at INTEGER NOT NULL,
+  ends_at INTEGER NOT NULL,
+  note TEXT NOT NULL DEFAULT ''
+);
 `);
 
 // Lightweight migrations for columns added after launch.

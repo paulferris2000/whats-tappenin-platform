@@ -566,6 +566,70 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(db.prepare('SELECT 1 FROM tags WHERE id=?').get(bt2.id), "customers can't delete tags");
   }
 
+  console.log('Booking a call');
+  {
+    const O = { origin: 'https://whatstappenin.com' };
+    let x = await fetch(base + '/api/booking', { headers: O });
+    let j = await x.json();
+    ok(x.status === 200 && x.headers.get('access-control-allow-origin') === 'https://whatstappenin.com' && j.days.length > 0 && j.days[0].slots.length > 0, 'website can list free call slots');
+    const slot = j.days[0].slots[0].ts;
+    ok(j.days.every(d => d.slots.every(s => s.ts >= Date.now() + 3 * 3600e3)), 'slots need 3 hours notice');
+    const form = o => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.append(k, String(v)); return f; };
+    const who = { full_name: 'Ciara Doyle', email: 'Ciara@Bakery.test', phone: '07700 900123', business_name: 'Doyle Bakery', message: 'Mornings are best', starts_at: slot };
+    x = await fetch(base + '/api/booking', { method: 'POST', headers: O, body: form(who) });
+    j = await x.json();
+    ok(x.status === 200 && j.ok && /at/.test(j.when), 'visitor can book a call');
+    const bk = db.prepare("SELECT * FROM bookings WHERE email='ciara@bakery.test'").get();
+    ok(bk && bk.starts_at === slot && bk.status === 'booked', 'booking saved');
+    ok(db.prepare("SELECT 1 FROM enquiries WHERE email='ciara@bakery.test' AND products LIKE 'Booked a call%'").get(), 'booking also listed in Enquiries');
+    x = await fetch(base + '/api/booking', { headers: O }); j = await x.json();
+    ok(!j.days.some(d => d.slots.some(s => s.ts === slot)), 'a booked slot is no longer offered');
+    x = await fetch(base + '/api/booking', { method: 'POST', headers: O, body: form({ ...who, email: 'other@x.test' }) });
+    ok(x.status === 409 && (await x.json()).error === 'taken', 'cannot double-book a slot');
+    x = await fetch(base + '/api/booking', { method: 'POST', headers: O, body: form({ ...who, starts_at: j.days[0].slots[0].ts }) });
+    ok(x.status === 409 && (await x.json()).error === 'already', 'one upcoming call per email');
+    x = await fetch(base + '/api/booking', { method: 'POST', headers: O, body: form({ ...who, email: 'odd@x.test', starts_at: slot + 7 * 60e3 }) });
+    ok(x.status === 409, 'only real slot times can be booked');
+    x = await fetch(base + '/api/booking', { method: 'POST', headers: O, body: form({ ...who, email: 'nophone@x.test', phone: '', starts_at: j.days[0].slots[1].ts }) });
+    ok(x.status === 400, 'phone number required');
+    x = await fetch(base + '/api/booking', { method: 'POST', headers: { origin: 'https://evil.test' }, body: form({ ...who, email: 'e@x.test' }) });
+    ok(x.status === 403, 'other websites cannot book');
+    const B = require('../src/booking');
+    const ics = B.ics(bk);
+    ok(ics.includes('METHOD:REQUEST') && ics.includes('DTSTART:') && ics.includes('Doyle Bakery') && ics.includes('mailto:ciara@bakery.test'), 'calendar invite built');
+    x = await admin.req('/admin/bookings');
+    ok(x.status === 200 && x.text_.includes('Ciara Doyle') && x.text_.includes('07700 900123'), 'admin sees booked calls');
+    x = await cust.req('/admin/bookings');
+    ok(x.status !== 200 || !x.text_.includes('Ciara Doyle'), "customers can't see booked calls");
+    x = await fetch(base + '/book/cancel/' + bk.token);
+    ok(x.status === 200 && (await x.text()).includes('Cancel your call?'), 'cancel link shows the call');
+    x = await fetch(base + '/book/cancel/' + bk.token, { method: 'POST', body: new URLSearchParams({}) });
+    ok(x.status === 200 && db.prepare('SELECT status FROM bookings WHERE id=?').get(bk.id).status === 'cancelled', 'visitor can cancel from the email link');
+    x = await fetch(base + '/api/booking', { headers: O }); j = await x.json();
+    ok(j.days.some(d => d.slots.some(s => s.ts === slot)), 'cancelled slot is free again');
+    x = await fetch(base + '/book/cancel/not-a-real-token-1234567890');
+    ok(x.status === 404, 'unknown cancel link');
+    // Admin: hours, blocks, cancelling.
+    await admin.post('/admin/bookings/hours', { on: '1', days: '3', from: '09:00', to: '10:00' }, '/admin/bookings');
+    x = await fetch(base + '/api/booking', { headers: O }); j = await x.json();
+    ok(j.days.length >= 1 && j.days.every(d => /^Wednesday/.test(d.label) && d.slots.length <= 3), 'admin sets days and hours');
+    const wed = j.days[j.days.length - 1];
+    const dt = wed.date;
+    await admin.post('/admin/bookings/block', { date: dt, from: '', to: '', note: 'Away' }, '/admin/bookings');
+    x = await fetch(base + '/api/booking', { headers: O }); j = await x.json();
+    ok(!j.days.some(d => d.date === dt), 'admin can block out a day');
+    await admin.post('/admin/bookings/hours', { from: '09:00', to: '10:00', days: '3' }, '/admin/bookings');
+    x = await fetch(base + '/api/booking', { headers: O }); j = await x.json();
+    ok(j.days.length === 0, 'admin can switch booking off');
+    await admin.post('/admin/bookings/hours', { on: '1', days: ['1', '2', '3', '4', '5'], from: '10:00', to: '17:00' }, '/admin/bookings');
+    x = await fetch(base + '/api/booking', { headers: O }); j = await x.json();
+    const s2 = j.days[0].slots[0].ts;
+    await fetch(base + '/api/booking', { method: 'POST', headers: O, body: form({ ...who, email: 'two@bakery.test', starts_at: s2 }) });
+    const bk2 = db.prepare("SELECT * FROM bookings WHERE email='two@bakery.test'").get();
+    await admin.post(`/admin/bookings/${bk2.id}/cancel`, {}, '/admin/bookings');
+    ok(db.prepare('SELECT status FROM bookings WHERE id=?').get(bk2.id).status === 'cancelled', 'admin can cancel a call');
+  }
+
   console.log('Website enquiries');
   {
     const fd = new FormData();

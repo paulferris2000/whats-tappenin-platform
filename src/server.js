@@ -39,6 +39,9 @@ app.post('/stripe/webhook', express.raw({ type: 'application/json', limit: '1mb'
 
 // Website enquiry forms (cross-origin, no session): before the CSRF check.
 app.use('/api/enquiry', require('./routes/enquiry'));
+const booking = require('./routes/booking');
+app.use('/api/booking', booking.api);
+app.use('/book', express.urlencoded({ extended: false, limit: '2kb' }), booking.web);
 
 app.use('/static', express.static(path.join(__dirname, '..', 'public'), { maxAge: '7d' }));
 app.use(express.urlencoded({ extended: true, limit: '200kb', parameterLimit: 500 }));
