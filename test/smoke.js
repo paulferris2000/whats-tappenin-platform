@@ -1062,13 +1062,13 @@ globalThis.fetch = async (url, opts = {}) => {
     const loc = q.headers.get('location'), gid = parseInt(loc.split('/').pop());
     ok(/\?setup=1$/.test(loc), 'a new page opens in the step-by-step flow');
     q = await cust.req(loc);
-    ok(q.text_.includes('data-wizard') && (q.text_.match(/class="wz-step"/g) || []).length === 6 && !q.text_.includes('Show me everything') && q.text_.includes('Finish later') && q.text_.includes('data-mode="setup"') && q.text_.includes('data-live'), 'guest guide flow has its steps, a way out, and the live preview');
+    ok(q.text_.includes('data-wizard') && (q.text_.match(/class="wz-step"/g) || []).length === 7 && !q.text_.includes('Show me everything') && q.text_.includes('Finish later') && q.text_.includes('data-mode="setup"') && q.text_.includes('data-live'), 'guest guide flow has its steps, a way out, and the live preview');
     ok(q.text_.includes('name="socials_present"') && q.text_.includes('name="wifi_pos"'), 'the flow still includes every field, so nothing is lost on save');
     q = await cust.req(`/app/pages/${gid}`);
-    ok(q.text_.includes('data-mode="edit"') && (q.text_.match(/class="wz-step"/g) || []).length === 6 && q.text_.includes('data-title="Tags"') && !q.text_.includes('Finish later') && !q.text_.includes('name="wizard"') && />Save page</.test(q.text_), 'editing a page later uses the same sections, with Save page always there');
+    ok(q.text_.includes('data-mode="edit"') && (q.text_.match(/class="wz-step"/g) || []).length === 7 && q.text_.includes('data-title="Tags"') && !q.text_.includes('Finish later') && !q.text_.includes('name="wizard"') && />Save page</.test(q.text_), 'editing a page later uses the same sections, with Save page always there');
     ok(q.text_.includes('name="socials_present"') && q.text_.includes('name="page_name"'), 'editing in sections keeps every field and the page name');
     q = await admin.req(`/admin/customers/${db.prepare('SELECT user_id FROM pages WHERE id=?').get(gid).user_id}/pages/${gid}`);
-    ok(q.text_.includes('data-mode="edit"') && (q.text_.match(/class="wz-step"/g) || []).length === 5, 'admin page editor uses the sections too');
+    ok(q.text_.includes('data-mode="edit"') && (q.text_.match(/class="wz-step"/g) || []).length === 6, 'admin page editor uses the sections too');
     q = await cust.post(`/app/pages/${gid}`, { page_name: 'Guide', property: 'Sea View', sec: '3' }, `/app/pages/${gid}`);
     ok(q.status === 302 && /#s3$/.test(q.headers.get('location')), 'saving while editing returns to the same section');
     q = await cust.post(`/app/pages/${gid}`, { page_name: 'Guide', property: 'Sea View', wizard: '1' }, loc);
@@ -1147,6 +1147,13 @@ globalThis.fetch = async (url, opts = {}) => {
     const sd = JSON.parse(db.prepare('SELECT data FROM pages WHERE id=?').get(mp.id).data).menu_rows;
     ok(JSON.stringify(sd.map(r => r.h || r.name)) === JSON.stringify(['Drinks', 'Latte', 'Mains', 'Ulster fry']) && sd[3].desc === 'The works', 'menu sections save with their dishes, skipping empty ones');
     q = await cust.req(`/app/pages/${mp.id}`);
+    {
+      const big = { menu_rows: [{ t: 'h', h: 'Drinks' }, ...Array.from({ length: 12 }, (_, i) => ({ name: 'Drink ' + i, price: '2' })), { t: 'h', h: 'Food' }, { name: 'Toast', price: '3' }] };
+      const st = String(PGm.editorSteps('reviews', big));
+      ok(st.includes('data-title="Menu"') && (st.match(/class="mb-sec shut"/g) || []).length === 2 && st.includes('>12 dishes<') && st.includes('>1 dish<') && st.includes('Open all sections'), 'the menu has its own tab, and a long menu opens folded to one line per section with a dish count');
+      const small = String(PGm.editorSteps('reviews', { menu_rows: [{ t: 'h', h: 'Drinks' }, { name: 'Tea', price: '2' }] }));
+      ok(!small.includes('mb-sec shut') && !/data-title="Anything else\?"[\s\S]*data-mb[\s>]/.test(small), 'a short menu stays open, and the menu is no longer under Anything else?');
+    }
     ok((q.text_.match(/class="mb-sec"/g) || []).length === 3 && q.text_.includes('value="Ulster fry"') && q.text_.includes('value="The works"'), 'editor shows a box per section (plus the blank one to copy) with the saved dishes');
     await cust.post(`/app/pages/${mp.id}`, { ...secForm, menu_label: 'Food & drink' }, `/app/pages/${mp.id}`);
     q = await new Client().req(`/p/${mp.public_id}`);

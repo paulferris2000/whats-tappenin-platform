@@ -262,23 +262,26 @@ function menuSections(d) {
   return secs.length ? secs : [{ h: '', items: [{}] }];
 }
 function menuBuilder(d) {
+  const secs = menuSections(d), dishes = secs.reduce((a, x) => a + x.items.filter(r => r.name).length, 0);
+  const fold = secs.length > 1 && dishes > 8; // a long menu opens folded, one line per section
+  const count = x => { const n = x.items.filter(r => r.name).length; return n === 1 ? '1 dish' : `${n} dishes`; };
   const item = (r, si, ki) => {
     const n = f => si === null ? '' : `menu[${si}][items][${ki}][${f}]`, more = !!(r.desc || r.diet);
-    return html`<div class="mb-it"><input type="text" class="mb-n" data-f="name" name="${n('name')}" value="${r.name || ''}" placeholder="Dish or drink, e.g. Latte" aria-label="Dish or drink"><input type="text" class="mb-p" data-f="price" name="${n('price')}" value="${r.price || ''}" placeholder="Price" aria-label="Price"><button type="button" class="mb-x" data-mb-del aria-label="Remove this dish" title="Remove this dish">×</button>
-      <button type="button" class="mb-link" data-mb-details ${more ? 'hidden' : ''}>+ Description or dietary info</button>
+    return html`<div class="mb-it"><input type="text" class="mb-n" data-f="name" name="${n('name')}" value="${r.name || ''}" placeholder="Dish or drink" aria-label="Dish or drink"><input type="text" class="mb-p" data-f="price" name="${n('price')}" value="${r.price || ''}" placeholder="Price" aria-label="Price" inputmode="decimal"><button type="button" class="${more ? 'mb-d on' : 'mb-d'}" data-mb-details aria-expanded="${more ? 'true' : 'false'}" aria-label="Description or dietary info" title="Description or dietary info">i</button><button type="button" class="mb-x" data-mb-del aria-label="Remove this dish" title="Remove this dish">×</button>
       <div class="mb-more" ${more ? '' : 'hidden'}><input type="text" data-f="desc" name="${n('desc')}" value="${r.desc || ''}" placeholder="Description, e.g. With wheaten bread" aria-label="Description"><input type="text" data-f="diet" name="${n('diet')}" value="${r.diet || ''}" placeholder="V, VG, GF" aria-label="Dietary"></div></div>`;
   };
-  const section = (x, si) => html`<div class="mb-sec"><div class="mb-sh"><input type="text" class="mb-h" name="${si === null ? '' : `menu[${si}][h]`}" value="${x.h || ''}" placeholder="Section name, e.g. Drinks" aria-label="Section name"><button type="button" class="mb-ib" data-mb-up aria-label="Move this section up" title="Move section up">↑</button><button type="button" class="mb-ib" data-mb-down aria-label="Move this section down" title="Move section down">↓</button></div>
-    <div class="mb-items">${x.items.map((r, ki) => item(r, si, ki))}</div>
-    <div class="mb-sf"><button type="button" class="btn sm ghost" data-mb-additem>+ Add dish</button><button type="button" class="mb-link mb-rm" data-mb-delsec>Remove section</button></div></div>`;
-  return html`<div class="mb" data-mb><div class="mb-secs">${menuSections(d).map(section)}</div>
-    <template data-sec>${section({ h: '', items: [{}] }, null)}</template><template data-it>${item({}, null, null)}</template>
+  const section = (x, si, shut) => html`<div class="${shut ? 'mb-sec shut' : 'mb-sec'}"><div class="mb-sh"><button type="button" class="mb-tg" data-mb-toggle aria-expanded="${shut ? 'false' : 'true'}" aria-label="Show or hide this section's dishes" title="Show or hide dishes">▾</button><input type="text" class="mb-h" name="${si === null ? '' : `menu[${si}][h]`}" value="${x.h || ''}" placeholder="Section name, e.g. Drinks" aria-label="Section name"><button type="button" class="mb-ct" data-mb-toggle tabindex="-1">${count(x)}</button><button type="button" class="mb-ib" data-mb-up aria-label="Move this section up" title="Move section up">↑</button><button type="button" class="mb-ib" data-mb-down aria-label="Move this section down" title="Move section down">↓</button><button type="button" class="mb-x" data-mb-delsec aria-label="Remove this section" title="Remove section">×</button></div>
+    <div class="mb-body"><div class="mb-items">${x.items.map((r, ki) => item(r, si, ki))}</div><button type="button" class="mb-add" data-mb-additem>+ Add dish</button></div></div>`;
+  return html`<div class="mb" data-mb><div class="mb-top" ${secs.length > 1 ? '' : 'hidden'}><button type="button" class="mb-link" data-mb-all>${fold ? 'Open all sections' : 'Fold all sections'}</button></div><div class="mb-secs">${secs.map((x, si) => section(x, si, fold))}</div>
+    <template data-sec>${section({ h: '', items: [{}] }, null, false)}</template><template data-it>${item({}, null, null)}</template>
     <button type="button" class="btn sm mb-addsec" data-mb-addsec>+ Add a section</button></div>`;
 }
-const menuField = d => html`<details class="box f full menu-box" ${hasMenu(d) ? 'open' : ''}><summary><b>Menu</b> <span class="hint">${hasMenu(d) ? 'added' : 'optional'}: adds a "${d.menu_label || 'See our menu'}" button</span></summary>
-  <p class="hint" style="margin:10px 0 12px">Make a section for each part of your menu, like Drinks or Mains, then add what's in it. Press <b>Enter</b> after a dish to add the next one. Customers tap between your sections.</p>
-  <div class="fgrid">${field('menu_label', 'Button text', d.menu_label, { hint: 'optional', placeholder: 'See our menu' })}</div>
-  ${menuBuilder(d)}<div class="fgrid" style="margin-top:14px">${field('menu_note', 'Note under the menu', d.menu_note, { full: true, hint: 'optional', placeholder: 'e.g. Please tell us about any allergies before you order.' })}</div></details>`;
+const menuIntro = html`<p class="hint" style="margin:0 0 12px">A section for each part of your menu, like Drinks or Mains. Press <b>Enter</b> after a dish to add the next one. Tap <b>i</b> to add a description or dietary info. Customers tap between your sections.</p>`;
+const menuInner = d => html`<div class="fgrid">${field('menu_label', 'Button text', d.menu_label, { hint: 'optional', placeholder: 'See our menu' })}</div>
+  ${menuBuilder(d)}<div class="fgrid" style="margin-top:14px">${field('menu_note', 'Note under the menu', d.menu_note, { full: true, hint: 'optional', placeholder: 'e.g. Please tell us about any allergies before you order.' })}</div>`;
+// In the step-by-step editor the menu has its own tab; in the one-page editor it folds away like the other extras.
+const menuField = (d, { step = false } = {}) => step ? html`<div class="f full menu-box">${menuIntro}${menuInner(d)}</div>`
+  : html`<details class="box f full menu-box" ${hasMenu(d) ? 'open' : ''}><summary><b>Menu</b> <span class="hint">${hasMenu(d) ? 'added' : 'optional'}: adds a "${d.menu_label || 'See our menu'}" button</span></summary>${menuIntro}${menuInner(d)}</details>`;
 
 // Optional mini game on the public page, for customers waiting for their order.
 const gameField = d => html`<label class="check f full game-opt"><input type="checkbox" name="game" value="1" ${d.game ? 'checked' : ''}><span><b>Mini game</b> <span class="hint">adds a "Bored? Play a quick game" button: a simple match-the-pairs game for customers while they wait</span></span></label>`;
@@ -295,6 +298,7 @@ function extraButton(d = {}) {
 function editorSteps(template, d = {}, { logo = '', photo = '', logoUrls = null } = {}) {
   const step = (title, hint, body, { optional = false } = {}) => html`<section class="wz-step" data-title="${title}"><h2 class="wz-h">${title}${optional ? html` <span class="hint">optional</span>` : ''}</h2><p class="hint wz-hint">${hint}</p>${body}</section>`;
   const grid = b => html`<div class="fgrid">${b}</div>`;
+  const menuStep = step('Menu', 'Add your menu and customers get a "See our menu" button. Skip this if you don\'t need one.', grid(menuField(d, { step: true })), { optional: true });
   const look = step('Make it yours', 'Add your logo and pick a look. The phone shows each change straight away.', grid(themePicker(d, { logo, collapse: true, logoUrls })));
   if (template === 'reviews') return html`
     ${step('The basics', 'What customers see, and where your review button goes.', grid(html`${field('business', 'Business name', d.business)}
@@ -302,11 +306,13 @@ function editorSteps(template, d = {}, { logo = '', photo = '', logoUrls = null 
       ${field('google_url', 'Google review link', d.google_url, { full: true, placeholder: 'https://g.page/r/…/review' })}${googleHelp()}
       ${field('tripadvisor_url', 'Tripadvisor review link', d.tripadvisor_url, { full: true, hint: 'optional', placeholder: 'https://www.tripadvisor.co.uk/UserReviewEdit-…' })}`))}
     ${look}
-    ${step('Anything else?', 'Skip this if you like. You can add these any time.', grid(html`${extraButton(d)}${menuField(d)}${wifiFields(d)}${socialFields(d)}${gameField(d)}`), { optional: true })}`;
+    ${menuStep}
+    ${step('Anything else?', 'Skip this if you like. You can add these any time.', grid(html`${extraButton(d)}${wifiFields(d)}${socialFields(d)}${gameField(d)}`), { optional: true })}`;
   if (template === 'card') return html`
     ${step('Your details', 'What goes on your card. Skip anything you don\'t want to share.', grid(html`${photoBlock(photo, logoUrls || {})}${cardFields(d)}`))}
     ${look}
-    ${step('Anything else?', 'Social links show as logos on your card.', grid(html`${socialFields(d)}${menuField(d)}${gameField(d)}`), { optional: true })}`;
+    ${menuStep}
+    ${step('Anything else?', 'Social links show as logos on your card.', grid(html`${socialFields(d)}${gameField(d)}`), { optional: true })}`;
   if (template === 'guide') return html`
     ${step('The basics', 'The first thing guests see.', grid(html`${field('property', 'Property name', d.property)}${field('contact_phone', 'Host phone', d.contact_phone, { type: 'tel', hint: 'optional' })}
       ${field('welcome', 'Welcome message', d.welcome, { full: true, area: true })}${field('contact_email', 'Host email', d.contact_email, { type: 'email', hint: 'optional' })}`))}
@@ -314,11 +320,13 @@ function editorSteps(template, d = {}, { logo = '', photo = '', logoUrls = null 
       ${field('checkin', 'Check-in', d.checkin, { placeholder: 'From 3pm' })}${field('checkout', 'Check-out', d.checkout, { placeholder: 'By 11am' })}`))}
     ${step('Sections', 'House rules, heating, bins, local tips. Use the arrows to change the order.', guideSections(d))}
     ${look}
-    ${step('Anything else?', 'Skip this if you like. You can add these any time.', grid(html`${guideReviews(d)}${menuField(d)}${socialFields(d)}${gameField(d)}`), { optional: true })}`;
+    ${menuStep}
+    ${step('Anything else?', 'Skip this if you like. You can add these any time.', grid(html`${guideReviews(d)}${socialFields(d)}${gameField(d)}`), { optional: true })}`;
   if (template === 'links') return html`
     ${step('Title and buttons', 'Add a button for each place you want people to go.', html`${grid(html`${field('title', 'Title', d.title)}${field('subtitle', 'Subtitle', d.subtitle, { hint: 'optional' })}`)}${linkButtons(d)}`)}
     ${look}
-    ${step('Anything else?', 'Skip this if you like. You can add these any time.', grid(html`${menuField(d)}${wifiFields(d)}${socialFields(d)}${gameField(d)}`), { optional: true })}`;
+    ${menuStep}
+    ${step('Anything else?', 'Skip this if you like. You can add these any time.', grid(html`${wifiFields(d)}${socialFields(d)}${gameField(d)}`), { optional: true })}`;
   return editorFields(template, d, { logo, logoUrls });
 }
 
