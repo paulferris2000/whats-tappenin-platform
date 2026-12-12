@@ -1167,7 +1167,9 @@ globalThis.fetch = async (url, opts = {}) => {
     const pub2 = await new Client().req(`/p/${mp.public_id}`);
     ok(!pub2.text_.includes('data-open=') && !pub2.text_.includes('id="mn"') && !pub2.text_.includes('id="gm"'), 'menu and game removed: nothing extra on the page');
     const one = PGm.renderPage({ ...mp, data: JSON.stringify({ ...off, menu_rows: [{ name: 'Tea', price: '2' }] }) });
-    ok(one.includes('See our menu') && !one.includes('role="tab"') && one.includes('£2'), 'a menu with no headings shows as one list');
+    ok(one.includes('See our menu') && !one.includes('role="tab"') && one.includes('£2.00'), 'a menu with no headings shows as one list');
+    const pr = PGm.renderPage({ ...mp, data: JSON.stringify({ ...off, menu_rows: [{ name: 'Steak', price: '26' }, { name: 'Colour', price: 'from £55' }, { name: 'Fish', price: '£4 / £6' }] }) });
+    ok(pr.includes('£26.00') && pr.includes('from £55.00') && pr.includes('£4 / £6'), 'menu prices always show two decimal places');
     for (const t of ['card', 'guide', 'links']) { const h = PGm.renderPage({ ...mp, template: t, data: JSON.stringify({ name: 'A', property: 'B', title: 'C', game: true, menu_rows: [{ name: 'Tea' }], socials: { instagram: 'https://instagram.com/x' } }) }); ok(h.includes('Bored? Play a quick game') && h.indexOf('data-open="gm"') < h.indexOf('aria-label="Instagram"'), `${t} pages can have the menu and game too, above the socials`); }
     ok(PGm.previewHtml(mp, { ...off, menu_rows: [{ t: 'i', name: 'Flat white' }] }).includes('Flat white'), 'live preview shows the menu');
     ok(PGm.renderPage({ ...mp, data: JSON.stringify({ ...off, menu_rows: [{ name: '<script>alert(1)</script>' }] }) }).includes('&lt;script&gt;alert(1)'), 'menu text is escaped');

@@ -473,8 +473,12 @@ const ICON = {
 };
 const STAR = raw('<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/></svg>');
 
-// "5.5" shows as £5.50; anything else (e.g. "£4 / £6", "Market price") shows as typed.
-const menuPrice = v => { const m = /^£?\s*(\d+)(?:\.(\d{1,2}))?$/.exec(String(v).trim()); return m ? `£${m[1]}${m[2] ? '.' + m[2].padEnd(2, '0') : ''}` : v; };
+// Prices always show two decimal places: "5.5" shows as £5.50, "26" as £26.00, "from £55" as from £55.00.
+// Anything else (e.g. "£4 / £6", "Market price") shows as typed.
+const menuPrice = v => {
+  const s = String(v).trim(), m = /^(from\s+)?£?\s*(\d+)(?:\.(\d{1,2}))?$/i.exec(s);
+  return m ? `${m[1] || ''}£${m[2]}.${(m[3] || '').padEnd(2, '0')}` : s;
+};
 function menuGroups(d) {
   const groups = [];
   for (const r of d.menu_rows || []) {
