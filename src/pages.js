@@ -420,7 +420,8 @@ h2{font-size:18px;margin:0 0 6px;font-stretch:108%}
 .gm{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:16px}
 .gm-box{background:var(--card);color:var(--ink);border-radius:22px;padding:18px;width:100%;max-width:400px;box-shadow:0 30px 60px -20px rgba(0,0,0,.5)}
 .gm-top{display:flex;align-items:center;justify-content:space-between;gap:10px}.gm-top h2{margin:0;font-size:20px}
-.gm-sub{margin:4px 0 14px;color:var(--muted);font-size:14px}.gm-sub b{color:var(--ink)}
+.gm-stats{display:flex;justify-content:space-between;gap:10px;margin:0 0 12px;padding:8px 12px;border-radius:12px;background:var(--soft);font-size:14px;color:var(--muted)}.gm-stats b{color:var(--ink);font-size:16px;margin-left:4px;font-variant-numeric:tabular-nums}
+.gm-sub{margin:4px 0 10px;color:var(--muted);font-size:14px}.gm-sub b{color:var(--ink)}
 .gm-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .gm-c{position:relative;aspect-ratio:1;border-radius:14px;border:0;background:var(--btn);color:var(--btnink);cursor:pointer;display:grid;place-items:center;padding:0;font-family:inherit;transition:transform .18s,background .18s}
 .gm-c::after{content:"?";font-size:24px;font-weight:800;opacity:.8}.gm-c:active{transform:scale(.94)}
@@ -486,7 +487,8 @@ function menuSheet(d) {
 }
 const gameDialog = () => html`<div class="gm ov" id="gm" role="dialog" aria-modal="true" aria-labelledby="gm-h" hidden><div class="gm-box">
   <div class="gm-top"><h2 id="gm-h">Match the pairs</h2><button type="button" class="ov-x" data-close aria-label="Close the game">×</button></div>
-  <p class="gm-sub">Turn over two cards at a time and find all 6 pairs. Moves: <b data-gm-moves>0</b></p>
+  <p class="gm-sub">Turn over two cards at a time and find all 6 pairs.</p>
+  <div class="gm-stats"><span>Time <b data-gm-time>0:00</b></span><span>Moves <b data-gm-moves>0</b></span></div>
   <div class="gm-grid"></div><p class="gm-msg" role="status" hidden></p>
   <button type="button" class="b alt" data-gm-again>New game</button></div></div>`;
 // "See our menu" and "Play a game" buttons, plus what they open. Nothing at all when neither is switched on.
@@ -510,12 +512,14 @@ document.querySelectorAll('[data-open]').forEach(function(b){b.addEventListener(
 document.querySelectorAll('.ov').forEach(function(o){o.addEventListener('click',function(e){if(e.target.closest('[data-close]')||(e.target===o&&o.classList.contains('gm')))close(o)})});
 document.addEventListener('keydown',function(e){if(e.key==='Escape')document.querySelectorAll('.ov:not([hidden])').forEach(close)});
 var mn=document.getElementById('mn');if(mn){var tabs=[].slice.call(mn.querySelectorAll('[data-tab]'));tabs.forEach(function(t){t.addEventListener('click',function(){tabs.forEach(function(x){var on=x===t;x.setAttribute('aria-selected',on?'true':'false');document.getElementById('mp'+x.getAttribute('data-tab')).hidden=!on});t.scrollIntoView({block:'nearest',inline:'center'});mn.scrollTop=0})})}
-var o=document.getElementById('gm');if(!o)return;var g=o.querySelector('.gm-grid'),mv=o.querySelector('[data-gm-moves]'),msg=o.querySelector('.gm-msg'),E=['🍕','🍩','🍓','☕','🍔','🧁','🍦','🥐','🍉','🌮','🍪','🥨'],first=null,lock=false,moves=0,found=0;
+var o=document.getElementById('gm');if(!o)return;var g=o.querySelector('.gm-grid'),mv=o.querySelector('[data-gm-moves]'),msg=o.querySelector('.gm-msg'),E=['🍕','🍩','🍓','☕','🍔','🧁','🍦','🥐','🍉','🌮','🍪','🥨'],first=null,lock=false,moves=0,found=0,t0=0,tick=null,tm=o.querySelector('[data-gm-time]');
+function fmt(ms){var s=Math.floor(ms/1000);return Math.floor(s/60)+':'+('0'+s%60).slice(-2)}
+function stop(){clearInterval(tick);tick=null}
 function mix(a){for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)),t=a[i];a[i]=a[j];a[j]=t}return a}
-function deal(){g.innerHTML='';first=null;lock=false;moves=0;found=0;mv.textContent='0';msg.hidden=true;var p=mix(E.slice()).slice(0,6);mix(p.concat(p)).forEach(function(e){var b=document.createElement('button');b.type='button';b.className='gm-c';b.setAttribute('aria-label','Hidden card');b.setAttribute('data-e',e);b.innerHTML='<span class="gm-f">'+e+'</span>';g.appendChild(b)})}
+function deal(){stop();t0=0;tm.textContent='0:00';g.innerHTML='';first=null;lock=false;moves=0;found=0;mv.textContent='0';msg.hidden=true;var p=mix(E.slice()).slice(0,6);mix(p.concat(p)).forEach(function(e){var b=document.createElement('button');b.type='button';b.className='gm-c';b.setAttribute('aria-label','Hidden card');b.setAttribute('data-e',e);b.innerHTML='<span class="gm-f">'+e+'</span>';g.appendChild(b)})}
 function hide(b){b.classList.remove('up');b.setAttribute('aria-label','Hidden card')}
-g.addEventListener('click',function(ev){var b=ev.target.closest('.gm-c');if(!b||lock||b.classList.contains('up'))return;b.classList.add('up');b.setAttribute('aria-label',b.getAttribute('data-e'));if(!first){first=b;return}moves++;mv.textContent=moves;if(first.getAttribute('data-e')===b.getAttribute('data-e')){first.classList.add('ok');b.classList.add('ok');first=null;if(++found===6)win();return}lock=true;var a=first;first=null;setTimeout(function(){hide(a);hide(b);lock=false},800)});
-function win(){var best=0;try{best=+localStorage.getItem('wt-game-best')||0;if(!best||moves<best){localStorage.setItem('wt-game-best',String(moves));best=moves}}catch(e){best=0}msg.textContent='You found them all in '+moves+' moves!'+(best&&best<moves?' Your best is '+best+'.':best===moves?' Your best yet!':'');msg.hidden=false}
+g.addEventListener('click',function(ev){var b=ev.target.closest('.gm-c');if(!b||lock||b.classList.contains('up'))return;if(!t0){t0=Date.now();tick=setInterval(function(){tm.textContent=fmt(Date.now()-t0)},250)}b.classList.add('up');b.setAttribute('aria-label',b.getAttribute('data-e'));if(!first){first=b;return}moves++;mv.textContent=moves;if(first.getAttribute('data-e')===b.getAttribute('data-e')){first.classList.add('ok');b.classList.add('ok');first=null;if(++found===6)win();return}lock=true;var a=first;first=null;setTimeout(function(){hide(a);hide(b);lock=false},800)});
+function win(){stop();var ms=Date.now()-t0,best=0;tm.textContent=fmt(ms);try{best=+localStorage.getItem('wt-game-best-ms')||0;if(!best||ms<best){localStorage.setItem('wt-game-best-ms',String(ms));best=ms}}catch(e){best=0}msg.textContent='You found them all in '+fmt(ms)+' ('+moves+' moves)!'+(best&&best<ms?' Your best time is '+fmt(best)+'.':best===ms?' Your fastest yet!':'');msg.hidden=false}
 o.addEventListener('wt-open',deal);o.querySelector('[data-gm-again]').addEventListener('click',deal)})();`;
 
 function publicShell(title, accent, inner, { desc = '', theme = 'classic', extras = null } = {}) {
