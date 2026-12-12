@@ -1110,6 +1110,43 @@ globalThis.fetch = async (url, opts = {}) => {
     q = await cust.req('/admin/sales');
     ok(q.status === 302 || q.status === 403 || q.status === 404, "customers can't open the sales team");
   }
+  console.log('Menu button and mini game');
+  {
+    const PGm = require('../src/pages');
+    ok(!PGm.TEMPLATES.menu, 'the menu is a button on a page, not a page type');
+    let q = await cust.post('/app/pages/new', { template: 'reviews', name: 'Cafe table' }, '/app/pages/new');
+    const mp = db.prepare('SELECT * FROM pages WHERE user_id=? ORDER BY id DESC LIMIT 1').get(custId);
+    q = await cust.req(`/app/pages/${mp.id}`);
+    ok(q.status === 200 && q.text_.includes('+ Add dish') && q.text_.includes('+ Add heading') && q.text_.includes('name="game"'), 'editor has the menu builder and the game switch');
+    const names = h => new Set([...String(h).matchAll(/name="([^"]+)"/g)].map(m => m[1]));
+    for (const t of ['reviews', 'card', 'guide', 'links']) {
+      const a = names(PGm.editorSteps(t, {})), b = names(PGm.editorFields(t, {}));
+      ok(a.size === b.size && [...a].every(n => b.has(n)) && a.has('game') && a.has('menu_rows[1][name]'), `${t}: step-by-step and full editor have the same fields, menu and game included`);
+    }
+    const form = { business: 'Willow Café', google_url: 'https://g.page/r/abc/review', menu_note: 'Tell us about any allergies.', game: '1',
+      'menu_rows[0][t]': 'h', 'menu_rows[0][h]': 'Drinks', 'menu_rows[1][t]': 'i', 'menu_rows[1][name]': 'Flat white', 'menu_rows[1][price]': '3.2',
+      'menu_rows[2][t]': 'h', 'menu_rows[2][h]': 'Mains', 'menu_rows[3][t]': 'i', 'menu_rows[3][name]': 'Soup of the day', 'menu_rows[3][price]': '5.5', 'menu_rows[3][desc]': 'With wheaten bread', 'menu_rows[3][diet]': 'V',
+      'menu_rows[4][t]': 'i', 'menu_rows[4][name]': 'Fish of the day', 'menu_rows[4][price]': 'Market price', 'menu_rows[5][t]': 'h', 'menu_rows[5][h]': '' };
+    await cust.post(`/app/pages/${mp.id}`, form, `/app/pages/${mp.id}`);
+    const md = JSON.parse(db.prepare('SELECT data FROM pages WHERE id=?').get(mp.id).data);
+    ok(md.menu_rows.length === 5 && md.menu_rows[0].h === 'Drinks' && md.menu_rows[3].diet === 'V' && md.game === true, 'menu saves headings and dishes in order, dropping blank rows');
+    const pub = await new Client().req(`/p/${mp.public_id}`);
+    ok(pub.status === 200 && pub.text_.includes('data-open="mn">See our menu') && pub.text_.includes('Review us on Google'), 'page keeps its own buttons and adds See our menu');
+    ok(pub.text_.includes('£3.20') && pub.text_.includes('£5.50') && pub.text_.includes('Market price') && pub.text_.includes('With wheaten bread') && pub.text_.includes('Tell us about any allergies.'), 'menu shows dishes, tidy prices and the note');
+    ok(/role="tab"[^>]*aria-selected="true" data-tab="0">Drinks/.test(pub.text_) && /data-tab="1">Mains/.test(pub.text_) && /id="mp1" role="tabpanel" aria-labelledby="mt1" hidden/.test(pub.text_), 'each heading is a tab, one section shows at a time');
+    ok(pub.text_.includes('data-open="gm"') && pub.text_.includes('Match the pairs'), 'game switched on: page shows the play button');
+    q = await cust.post(`/app/pages/${mp.id}`, { ...form, 'menu_rows[3][name]': '' }, `/app/pages/${mp.id}`);
+    ok(JSON.parse(db.prepare('SELECT data FROM pages WHERE id=?').get(mp.id).data).menu_rows.length === 5 && /Every dish on the menu needs a name/.test(decodeURIComponent(q.headers.get('location') || '') + (q.text_ || '')), 'a dish with a price but no name is refused');
+    const off = { business: 'Willow Café', google_url: 'https://g.page/r/abc/review' };
+    await cust.post(`/app/pages/${mp.id}`, off, `/app/pages/${mp.id}`);
+    const pub2 = await new Client().req(`/p/${mp.public_id}`);
+    ok(!pub2.text_.includes('data-open=') && !pub2.text_.includes('id="mn"') && !pub2.text_.includes('id="gm"'), 'menu and game removed: nothing extra on the page');
+    const one = PGm.renderPage({ ...mp, data: JSON.stringify({ ...off, menu_rows: [{ name: 'Tea', price: '2' }] }) });
+    ok(one.includes('See our menu') && !one.includes('role="tab"') && one.includes('£2'), 'a menu with no headings shows as one list');
+    for (const t of ['card', 'guide', 'links']) ok(PGm.renderPage({ ...mp, template: t, data: JSON.stringify({ name: 'A', property: 'B', title: 'C', game: true, menu_rows: [{ name: 'Tea' }] }) }).includes('Bored? Play a quick game'), `${t} pages can have the menu and game too`);
+    ok(PGm.previewHtml(mp, { ...off, menu_rows: [{ t: 'i', name: 'Flat white' }] }).includes('Flat white'), 'live preview shows the menu');
+    ok(PGm.renderPage({ ...mp, data: JSON.stringify({ ...off, menu_rows: [{ name: '<script>alert(1)</script>' }] }) }).includes('&lt;script&gt;alert(1)'), 'menu text is escaped');
+  }
   console.log('Delete customer');
   r = await admin.post(`/admin/customers/${custId}/delete`, { confirm: 'sam@cafe.test' }, `/admin/customers/${custId}`);
   ok(!db.prepare('SELECT 1 FROM users WHERE id=?').get(custId) && db.prepare('SELECT user_id FROM tags WHERE id=?').get(tags[0].id).user_id === null, 'deleting a customer removes data and returns tags to stock');

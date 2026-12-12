@@ -54,6 +54,16 @@ const asList = v => Array.isArray(v) ? v : v && typeof v === 'object' ? Object.v
 // Optional Wi-Fi box on review and links pages (e.g. a café's guest Wi-Fi).
 function parseWifi(d, b) { d.wifi_name = clip(b.wifi_name, 120); d.wifi_password = clip(b.wifi_password, 120); }
 
+// Optional menu behind a "See our menu" button: one list of headings and dishes, in order.
+function parseMenu(d, b, errors) {
+  d.menu_rows = asList(b.menu_rows).map(r => (r && r.t === 'h') ? { t: 'h', h: clip(r.h, 40) }
+    : { name: clip(r && r.name, 80), price: clip(r && r.price, 20), desc: clip(r && r.desc, 300), diet: clip(r && r.diet, 40) })
+    .filter(r => r.t === 'h' ? r.h : r.name || r.price || r.desc || r.diet).slice(0, 120);
+  d.menu_note = clip(b.menu_note, 300);
+  if (d.menu_rows.some(r => r.t !== 'h' && !r.name)) errors.push('Every dish on the menu needs a name.');
+}
+const hasMenu = d => (d.menu_rows || []).some(r => r.t !== 'h');
+
 // Returns { data, errors[] }
 function parseForm(template, b) {
   const errors = [];
@@ -78,6 +88,8 @@ function parseForm(template, b) {
     d.links = u ? [{ label: 'Open', url: u }] : [];
     return { data: d, errors };
   }
+  d.game = b.game === '1';
+  parseMenu(d, b, errors);
   if (template === 'reviews') {
     d.business = clip(b.business, 80);
     d.message = clip(b.message, 300);
@@ -226,6 +238,24 @@ function linkButtons(d) {
     <button type="button" class="btn sm ghost rep-add" data-rep-add>+ Add button</button><p class="hint rep-full" hidden>That's the most buttons a page can have (15).</p></div>`;
 }
 
+// Menu builder: headings (Drinks, Mains…) and dishes in one list, moved with the arrows.
+function menuRows(d) {
+  const rows = (d.menu_rows || []).length ? d.menu_rows.slice(0, 120) : [{ t: 'h' }, {}];
+  const tools = what => html`<span class="mtools"><span class="rep-move"><button type="button" data-rep-up aria-label="Move this ${what} up" title="Move up">↑</button><button type="button" data-rep-down aria-label="Move this ${what} down" title="Move down">↓</button></span><button type="button" class="rep-x" data-rep-remove aria-label="Remove this ${what}" title="Remove">×</button></span>`;
+  const row = (r, i) => r.t === 'h'
+    ? html`<div class="rep-item mrow mhead"><input type="hidden" name="menu_rows[${i}][t]" value="h">${field(`menu_rows[${i}][h]`, 'Heading', r.h, { placeholder: 'e.g. Drinks, Starters, Mains' })}${tools('heading')}</div>`
+    : html`<div class="rep-item mrow"><input type="hidden" name="menu_rows[${i}][t]" value="i"><div class="fgrid">${field(`menu_rows[${i}][name]`, 'Dish or drink', r.name, { placeholder: 'e.g. Soup of the day' })}${field(`menu_rows[${i}][price]`, 'Price', r.price, { placeholder: 'e.g. 5.50', hint: 'optional' })}
+      ${field(`menu_rows[${i}][desc]`, 'Description', r.desc, { full: true, hint: 'optional', placeholder: 'e.g. With wheaten bread and butter' })}${field(`menu_rows[${i}][diet]`, 'Dietary', r.diet, { hint: 'optional', placeholder: 'e.g. V, VG, GF' })}</div>${tools('dish')}</div>`;
+  return html`<div class="rep menu-rep" data-max="120">${rows.map(row)}<template data-t="i">${row({}, '__i__')}</template><template data-t="h">${row({ t: 'h' }, '__i__')}</template>
+    <div class="row rep-adds"><button type="button" class="btn sm ghost rep-add" data-rep-add="i">+ Add dish</button><button type="button" class="btn sm ghost rep-add" data-rep-add="h">+ Add heading</button></div><p class="hint rep-full" hidden>That's the most a menu can hold (120 lines).</p></div>`;
+}
+const menuField = d => html`<details class="box f full menu-box" ${hasMenu(d) ? 'open' : ''}><summary><b>Menu</b> <span class="hint">${hasMenu(d) ? 'added' : 'optional'}: adds a "See our menu" button. Customers tap between your headings, like Drinks and Mains</span></summary>
+  <p class="hint" style="margin:10px 0 12px">Add a heading, then the dishes under it. Each heading becomes a tab on the menu. Use the arrows to change the order.</p>
+  ${menuRows(d)}<div class="fgrid">${field('menu_note', 'Note under the menu', d.menu_note, { full: true, hint: 'optional', placeholder: 'e.g. Please tell us about any allergies before you order.' })}</div></details>`;
+
+// Optional mini game on the public page, for customers waiting for their order.
+const gameField = d => html`<label class="check f full game-opt"><input type="checkbox" name="game" value="1" ${d.game ? 'checked' : ''}><span><b>Mini game</b> <span class="hint">adds a "Bored? Play a quick game" button: a simple match-the-pairs game for customers while they wait</span></span></label>`;
+
 // The review page's one extra button (e.g. Gift vouchers): hidden behind "+ Add a button" until used.
 function extraButton(d = {}) {
   const on = !!(d.other_label || d.other_url);
@@ -245,11 +275,11 @@ function editorSteps(template, d = {}, { logo = '', photo = '', logoUrls = null 
       ${field('google_url', 'Google review link', d.google_url, { full: true, placeholder: 'https://g.page/r/…/review' })}${googleHelp()}
       ${field('tripadvisor_url', 'Tripadvisor review link', d.tripadvisor_url, { full: true, hint: 'optional', placeholder: 'https://www.tripadvisor.co.uk/UserReviewEdit-…' })}`))}
     ${look}
-    ${step('Anything else?', 'Skip this if you like. You can add these any time.', grid(html`${extraButton(d)}${wifiFields(d)}${socialFields(d)}`), { optional: true })}`;
+    ${step('Anything else?', 'Skip this if you like. You can add these any time.', grid(html`${extraButton(d)}${menuField(d)}${wifiFields(d)}${socialFields(d)}${gameField(d)}`), { optional: true })}`;
   if (template === 'card') return html`
     ${step('Your details', 'What goes on your card. Skip anything you don\'t want to share.', grid(html`${photoBlock(photo, logoUrls || {})}${cardFields(d)}`))}
     ${look}
-    ${step('Social links', 'Their logos show on your card.', grid(socialFields(d)), { optional: true })}`;
+    ${step('Anything else?', 'Social links show as logos on your card.', grid(html`${socialFields(d)}${menuField(d)}${gameField(d)}`), { optional: true })}`;
   if (template === 'guide') return html`
     ${step('The basics', 'The first thing guests see.', grid(html`${field('property', 'Property name', d.property)}${field('contact_phone', 'Host phone', d.contact_phone, { type: 'tel', hint: 'optional' })}
       ${field('welcome', 'Welcome message', d.welcome, { full: true, area: true })}${field('contact_email', 'Host email', d.contact_email, { type: 'email', hint: 'optional' })}`))}
@@ -257,16 +287,16 @@ function editorSteps(template, d = {}, { logo = '', photo = '', logoUrls = null 
       ${field('checkin', 'Check-in', d.checkin, { placeholder: 'From 3pm' })}${field('checkout', 'Check-out', d.checkout, { placeholder: 'By 11am' })}`))}
     ${step('Sections', 'House rules, heating, bins, local tips. Use the arrows to change the order.', guideSections(d))}
     ${look}
-    ${step('Anything else?', 'Skip this if you like. You can add these any time.', grid(html`${guideReviews(d)}${socialFields(d)}`), { optional: true })}`;
+    ${step('Anything else?', 'Skip this if you like. You can add these any time.', grid(html`${guideReviews(d)}${menuField(d)}${socialFields(d)}${gameField(d)}`), { optional: true })}`;
   if (template === 'links') return html`
     ${step('Title and buttons', 'Add a button for each place you want people to go.', html`${grid(html`${field('title', 'Title', d.title)}${field('subtitle', 'Subtitle', d.subtitle, { hint: 'optional' })}`)}${linkButtons(d)}`)}
     ${look}
-    ${step('Anything else?', 'Skip this if you like. You can add these any time.', grid(html`${wifiFields(d)}${socialFields(d)}`), { optional: true })}`;
+    ${step('Anything else?', 'Skip this if you like. You can add these any time.', grid(html`${menuField(d)}${wifiFields(d)}${socialFields(d)}${gameField(d)}`), { optional: true })}`;
   return editorFields(template, d, { logo, logoUrls });
 }
 
 function editorFields(template, d = {}, { logo = '', photo = '', logoUrls = null } = {}) {
-  const extras = (more = '') => html`<h3 class="f full ed-h">Optional extras <span class="hint">open any you want to use</span></h3>${more}${socialFields(d)}${themePicker(d, { logo, collapse: true, logoUrls })}`;
+  const extras = (more = '') => html`<h3 class="f full ed-h">Optional extras <span class="hint">open any you want to use</span></h3>${more}${menuField(d)}${socialFields(d)}${gameField(d)}${themePicker(d, { logo, collapse: true, logoUrls })}`;
   const common = extras();
   if (template === 'direct') return html`<div class="fgrid">${field('url', 'Web address the tag opens', ((d.links || [])[0] || {}).url, { full: true, placeholder: 'https://…', hint: 'e.g. a booking page, PDF menu or website' })}</div>
     <p class="hint">Tip: for Google or Tripadvisor reviews, a Review page works better. You'll also see how many people clicked through to review.</p>`;
@@ -346,6 +376,32 @@ h2{font-size:18px;margin:0 0 6px;font-stretch:108%}
 .bc-row>span:last-child{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere;font-weight:600}.bc-row small{font-weight:500;color:var(--muted);font-size:12.5px}
 .bc-ic{flex:0 0 40px;height:40px;border-radius:12px;display:grid;place-items:center;background:var(--soft);color:var(--ink)}
 .bc-bio{margin:0;white-space:pre-line;opacity:.85}
+.px-w{margin-top:-40px}.px{margin-top:14px!important}
+.ov[hidden]{display:none!important}
+.mn{position:fixed;inset:0;z-index:50;background:var(--bg);overflow-y:auto;-webkit-overflow-scrolling:touch}
+.mn-top{position:sticky;top:0;z-index:2;background:var(--hero);color:var(--heroink);padding:14px 18px 0}
+.mn-bar{max-width:520px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:10px}.mn-bar h2{margin:0;font-size:22px;color:var(--heroink)}
+.mn-tabs{max-width:520px;margin:0 auto;display:flex;gap:8px;overflow-x:auto;padding:12px 0 14px;scrollbar-width:none}.mn-tabs::-webkit-scrollbar{display:none}
+.mn-tabs button{flex:0 0 auto;padding:9px 16px;border-radius:999px;border:2px solid var(--heroink);background:transparent;color:var(--heroink);font:inherit;font-weight:700;font-size:15px;cursor:pointer}
+.mn-tabs button[aria-selected=true]{background:var(--heroink);color:var(--hero)}
+.mn .wrap{padding-top:16px}.mn .card{margin-top:0}.mn .card+.card{margin-top:14px}.mn-p[hidden]{display:none}
+.mn h3{font-size:19px;margin:0 0 2px;font-stretch:108%}
+.mi{padding:12px 0;border-bottom:1px solid var(--line)}.mi:last-child{border:0;padding-bottom:2px}
+.mi-top{display:flex;justify-content:space-between;align-items:baseline;gap:12px}.mi-top b{font-size:16.5px}.mi-p{font-weight:800;white-space:nowrap}
+.mi p{margin:3px 0 0;color:var(--muted);font-size:14.5px}.mi-d{display:inline-block;margin-top:6px;font-size:12px;font-weight:700;letter-spacing:.02em;padding:2px 8px;border-radius:999px;background:var(--soft);color:var(--ink)}
+.mnote{color:var(--muted);font-size:14.5px;text-align:center;margin:0}
+.ov-x{flex:0 0 40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--soft);color:var(--ink);font-size:22px;line-height:1;cursor:pointer;font-family:inherit}
+.gm{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:16px}
+.gm-box{background:var(--card);color:var(--ink);border-radius:22px;padding:18px;width:100%;max-width:400px;box-shadow:0 30px 60px -20px rgba(0,0,0,.5)}
+.gm-top{display:flex;align-items:center;justify-content:space-between;gap:10px}.gm-top h2{margin:0;font-size:20px}
+.gm-sub{margin:4px 0 14px;color:var(--muted);font-size:14px}.gm-sub b{color:var(--ink)}
+.gm-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.gm-c{position:relative;aspect-ratio:1;border-radius:14px;border:0;background:var(--btn);color:var(--btnink);cursor:pointer;display:grid;place-items:center;padding:0;font-family:inherit;transition:transform .18s,background .18s}
+.gm-c::after{content:"?";font-size:24px;font-weight:800;opacity:.8}.gm-c:active{transform:scale(.94)}
+.gm-c .gm-f{display:none;font-size:32px;line-height:1}.gm-c.up{background:var(--soft)}.gm-c.up::after{content:none}.gm-c.up .gm-f{display:block}
+.gm-c.ok{box-shadow:inset 0 0 0 3px #3BB273;cursor:default}
+.gm-msg{margin:14px 0 0;text-align:center;font-weight:800;font-size:17px}.gm-msg[hidden]{display:none}
+.gm-box .b{margin-top:14px}
 .foot{text-align:center;font-size:12.5px;color:var(--muted);margin-top:26px}.foot a{color:var(--muted)}
 `;
 
@@ -382,11 +438,59 @@ const ICON = {
 };
 const STAR = raw('<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/></svg>');
 
-function publicShell(title, accent, inner, { desc = '', theme = 'classic' } = {}) {
+// "5.5" shows as £5.50; anything else (e.g. "£4 / £6", "Market price") shows as typed.
+const menuPrice = v => { const m = /^£?\s*(\d+)(?:\.(\d{1,2}))?$/.exec(String(v).trim()); return m ? `£${m[1]}${m[2] ? '.' + m[2].padEnd(2, '0') : ''}` : v; };
+function menuGroups(d) {
+  const groups = [];
+  for (const r of d.menu_rows || []) {
+    if (r.t === 'h') groups.push({ h: r.h, items: [] });
+    else { if (!groups.length) groups.push({ h: '', items: [] }); groups[groups.length - 1].items.push(r); }
+  }
+  return groups.filter(g => g.items.length);
+}
+// The menu opens over the page. Each heading is a tab; one shows at a time.
+function menuSheet(d) {
+  const groups = menuGroups(d), tabs = groups.length > 1;
+  const item = it => html`<div class="mi"><div class="mi-top"><b>${it.name}</b>${it.price ? html`<span class="mi-p">${menuPrice(it.price)}</span>` : ''}</div>${it.desc ? html`<p>${it.desc}</p>` : ''}${it.diet ? html`<span class="mi-d">${it.diet}</span>` : ''}</div>`;
+  return html`<div class="mn ov" id="mn" role="dialog" aria-modal="true" aria-labelledby="mn-h" hidden>
+  <div class="mn-top"><div class="mn-bar"><h2 id="mn-h">Menu</h2><button type="button" class="ov-x" data-close aria-label="Close the menu">×</button></div>
+    ${tabs ? html`<div class="mn-tabs" role="tablist" aria-label="Menu sections">${groups.map((g, i) => html`<button type="button" role="tab" id="mt${i}" aria-controls="mp${i}" aria-selected="${i ? 'false' : 'true'}" data-tab="${i}">${g.h || 'More'}</button>`)}</div>` : html`<div style="height:14px"></div>`}</div>
+  <div class="wrap">${groups.map((g, i) => html`<div class="card mn-p" id="mp${i}" ${tabs ? html`role="tabpanel" aria-labelledby="mt${i}"` : ''} ${i && tabs ? 'hidden' : ''}>${!tabs && g.h ? html`<h3>${g.h}</h3>` : ''}${g.items.map(item)}</div>`)}
+  ${d.menu_note ? html`<div class="card"><p class="mnote">${d.menu_note}</p></div>` : ''}</div></div>`;
+}
+const gameDialog = () => html`<div class="gm ov" id="gm" role="dialog" aria-modal="true" aria-labelledby="gm-h" hidden><div class="gm-box">
+  <div class="gm-top"><h2 id="gm-h">Match the pairs</h2><button type="button" class="ov-x" data-close aria-label="Close the game">×</button></div>
+  <p class="gm-sub">Turn over two cards at a time and find all 6 pairs. Moves: <b data-gm-moves>0</b></p>
+  <div class="gm-grid"></div><p class="gm-msg" role="status" hidden></p>
+  <button type="button" class="b alt" data-gm-again>New game</button></div></div>`;
+// "See our menu" and "Play a game" buttons, plus what they open. Nothing at all when neither is switched on.
+function pageExtras(d = {}) {
+  const menu = hasMenu(d), game = !!d.game;
+  if (!menu && !game) return '';
+  return html`<div class="wrap px-w"><div class="card px">${menu ? html`<button type="button" class="b" data-open="mn">See our menu</button>` : ''}${game ? html`<button type="button" class="b alt" data-open="gm">Bored? Play a quick game</button>` : ''}</div></div>
+${menu ? menuSheet(d) : ''}${game ? gameDialog() : ''}<script>${raw(EXTRAS_JS)}</script>`;
+}
+// Opening and closing, menu tabs, and an original match-the-pairs game (no prizes, nothing to win).
+const EXTRAS_JS = `(function(){var last=null;
+function open(id,b){var o=document.getElementById(id);if(!o)return;last=b;o.hidden=false;o.scrollTop=0;document.body.style.overflow='hidden';o.dispatchEvent(new Event('wt-open'));var c=o.querySelector('[data-close]');if(c)c.focus()}
+function close(o){o.hidden=true;document.body.style.overflow='';if(last)last.focus()}
+document.querySelectorAll('[data-open]').forEach(function(b){b.addEventListener('click',function(){open(b.getAttribute('data-open'),b)})});
+document.querySelectorAll('.ov').forEach(function(o){o.addEventListener('click',function(e){if(e.target.closest('[data-close]')||(e.target===o&&o.classList.contains('gm')))close(o)})});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')document.querySelectorAll('.ov:not([hidden])').forEach(close)});
+var mn=document.getElementById('mn');if(mn){var tabs=[].slice.call(mn.querySelectorAll('[data-tab]'));tabs.forEach(function(t){t.addEventListener('click',function(){tabs.forEach(function(x){var on=x===t;x.setAttribute('aria-selected',on?'true':'false');document.getElementById('mp'+x.getAttribute('data-tab')).hidden=!on});t.scrollIntoView({block:'nearest',inline:'center'});mn.scrollTop=0})})}
+var o=document.getElementById('gm');if(!o)return;var g=o.querySelector('.gm-grid'),mv=o.querySelector('[data-gm-moves]'),msg=o.querySelector('.gm-msg'),E=['🍕','🍩','🍓','☕','🍔','🧁','🍦','🥐','🍉','🌮','🍪','🥨'],first=null,lock=false,moves=0,found=0;
+function mix(a){for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)),t=a[i];a[i]=a[j];a[j]=t}return a}
+function deal(){g.innerHTML='';first=null;lock=false;moves=0;found=0;mv.textContent='0';msg.hidden=true;var p=mix(E.slice()).slice(0,6);mix(p.concat(p)).forEach(function(e){var b=document.createElement('button');b.type='button';b.className='gm-c';b.setAttribute('aria-label','Hidden card');b.setAttribute('data-e',e);b.innerHTML='<span class="gm-f">'+e+'</span>';g.appendChild(b)})}
+function hide(b){b.classList.remove('up');b.setAttribute('aria-label','Hidden card')}
+g.addEventListener('click',function(ev){var b=ev.target.closest('.gm-c');if(!b||lock||b.classList.contains('up'))return;b.classList.add('up');b.setAttribute('aria-label',b.getAttribute('data-e'));if(!first){first=b;return}moves++;mv.textContent=moves;if(first.getAttribute('data-e')===b.getAttribute('data-e')){first.classList.add('ok');b.classList.add('ok');first=null;if(++found===6)win();return}lock=true;var a=first;first=null;setTimeout(function(){hide(a);hide(b);lock=false},800)});
+function win(){var best=0;try{best=+localStorage.getItem('wt-game-best')||0;if(!best||moves<best){localStorage.setItem('wt-game-best',String(moves));best=moves}}catch(e){best=0}msg.textContent='You found them all in '+moves+' moves!'+(best&&best<moves?' Your best is '+best+'.':best===moves?' Your best yet!':'');msg.hidden=false}
+o.addEventListener('wt-open',deal);o.querySelector('[data-gm-again]').addEventListener('click',deal)})();`;
+
+function publicShell(title, accent, inner, { desc = '', theme = 'classic', extras = null } = {}) {
   return String(html`<!DOCTYPE html><html lang="en-GB"><head><meta charset="utf-8"><meta name="format-detection" content="telephone=no, email=no, address=no, date=no"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>${title}</title>${desc ? html`<meta name="description" content="${desc}">` : ''}
 <link rel="icon" href="/static/icon-32.png"><style>${raw(PUB_CSS)}:root{${raw(themeVars(theme, accent))}}</style></head>
-<body>${inner}<p class="foot">Powered by <a href="${cfg.BASE_URL}">${cfg.BRAND}</a> · <a href="/privacy">Privacy</a></p>
+<body>${inner}${extras ? pageExtras(extras) : ''}<p class="foot">Powered by <a href="${cfg.BASE_URL}">${cfg.BRAND}</a> · <a href="/privacy">Privacy</a></p>
 <script>document.querySelectorAll('[data-copytext]').forEach(b=>b.addEventListener('click',()=>{navigator.clipboard&&navigator.clipboard.writeText(b.dataset.copytext);b.textContent='Copied!';setTimeout(()=>b.textContent='Copy',1500)}))</script></body></html>`);
 }
 
@@ -411,7 +515,7 @@ function renderPage(page, { tagCode = '' } = {}) {
   if (kind(page) === 'direct') {
     const u = directUrl(page);
     return publicShell(page.name, d.accent, html`<div class="hero"><h1>${page.name}</h1><p>This tag opens a web address.</p></div>
-      <div class="wrap"><div class="card">${u ? html`<a class="b" href="${go('link-0')}">Continue</a>` : html`<p>Not set up yet.</p>`}</div></div>`, { theme: d.theme });
+      <div class="wrap"><div class="card">${u ? html`<a class="b" href="${go('link-0')}">Continue</a>` : html`<p>Not set up yet.</p>`}</div></div>`, { extras: d, theme: d.theme });
   }
   if (page.template === 'reviews') {
     const btns = [];
@@ -420,7 +524,7 @@ function renderPage(page, { tagCode = '' } = {}) {
     if (d.other_url) btns.push(html`<a class="b alt" href="${go('extra')}">${d.other_label || 'Find out more'}</a>`);
     return publicShell(`Review ${d.business || ''}`, d.accent, html`
       <div class="hero">${logo}<h1>${d.business || 'Thanks for visiting'}</h1><p>${d.message || "We'd love to hear about your visit."}</p></div>
-      <div class="wrap"><div class="card"><div class="stars">${STAR}${STAR}${STAR}${STAR}${STAR}</div>${btns}</div>${wifiCard(d)}${socialRow(d, go)}</div>`, { theme: d.theme });
+      <div class="wrap"><div class="card"><div class="stars">${STAR}${STAR}${STAR}${STAR}${STAR}</div>${btns}</div>${wifiCard(d)}${socialRow(d, go)}</div>`, { extras: d, theme: d.theme });
   }
   if (page.template === 'card') {
     const tel = v => 'tel:' + String(v).replace(/[^\d+]/g, '');
@@ -444,7 +548,7 @@ function renderPage(page, { tagCode = '' } = {}) {
       ${rows.length ? html`<div class="card bc-rows">${rows.map(([i, l, v, h]) => html`<a class="bc-row" href="${h}" ${i === 'pin' || i === 'globe' ? html`target="_blank" rel="noopener"` : ''}><span class="bc-ic">${ICON[i]}</span><span><small>${l}</small>${v}</span></a>`)}</div>` : ''}
       ${d.bio ? html`<div class="card"><h2>About</h2><p class="bc-bio">${d.bio}</p></div>` : ''}
       ${shownSocials(d).length ? html`<div class="card follow"><h2>Connect</h2>${socialRow(d, go, { card: false })}</div>` : ''}
-      </div>`, { theme: d.theme, desc: [d.title, d.company].filter(Boolean).join(' · ') });
+      </div>`, { extras: d, theme: d.theme, desc: [d.title, d.company].filter(Boolean).join(' · ') });
   }
   if (page.template === 'guide') {
     return publicShell(d.property || 'Guest guide', d.accent, html`
@@ -460,12 +564,12 @@ function renderPage(page, { tagCode = '' } = {}) {
       ${d.google_url || d.tripadvisor_url ? html`<div class="card"><h2>Enjoyed your stay?</h2><p style="margin:0 0 12px;color:var(--muted)">We'd love to hear what you thought.</p>
         ${d.google_url ? html`<a class="b" href="${go('google')}">Review us on Google</a>` : ''}
         ${d.tripadvisor_url ? html`<a class="b ${d.google_url ? 'alt' : ''}" href="${go('tripadvisor')}">Review us on Tripadvisor</a>` : ''}</div>` : ''}
-      ${socialRow(d, go)}</div>`, { theme: d.theme });
+      ${socialRow(d, go)}</div>`, { extras: d, theme: d.theme });
   }
   // links
   return publicShell(d.title || 'Links', d.accent, html`
     <div class="hero">${logo}<h1>${d.title}</h1>${d.subtitle ? html`<p>${d.subtitle}</p>` : ''}</div>
-    <div class="wrap"><div class="card">${(d.links || []).map((l, i) => html`<a class="b ${i ? 'alt' : ''}" href="${go('link-' + i)}">${l.label}</a>`)}</div>${wifiCard(d)}${socialRow(d, go)}</div>`, { theme: d.theme });
+    <div class="wrap"><div class="card">${(d.links || []).map((l, i) => html`<a class="b ${i ? 'alt' : ''}" href="${go('link-' + i)}">${l.label}</a>`)}</div>${wifiCard(d)}${socialRow(d, go)}</div>`, { extras: d, theme: d.theme });
 }
 
 // Where a /go/ click should land. Returns URL or null.
