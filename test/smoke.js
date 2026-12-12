@@ -1123,7 +1123,7 @@ globalThis.fetch = async (url, opts = {}) => {
       const a = names(PGm.editorSteps(t, {})), b = names(PGm.editorFields(t, {}));
       ok(a.size === b.size && [...a].every(n => b.has(n)) && a.has('game') && a.has('menu_rows[1][name]'), `${t}: step-by-step and full editor have the same fields, menu and game included`);
     }
-    const form = { business: 'Willow Café', google_url: 'https://g.page/r/abc/review', menu_note: 'Tell us about any allergies.', game: '1',
+    const form = { business: 'Willow Café', google_url: 'https://g.page/r/abc/review', 'socials[instagram]': 'https://instagram.com/willow', menu_note: 'Tell us about any allergies.', game: '1',
       'menu_rows[0][t]': 'h', 'menu_rows[0][h]': 'Drinks', 'menu_rows[1][t]': 'i', 'menu_rows[1][name]': 'Flat white', 'menu_rows[1][price]': '3.2',
       'menu_rows[2][t]': 'h', 'menu_rows[2][h]': 'Mains', 'menu_rows[3][t]': 'i', 'menu_rows[3][name]': 'Soup of the day', 'menu_rows[3][price]': '5.5', 'menu_rows[3][desc]': 'With wheaten bread', 'menu_rows[3][diet]': 'V',
       'menu_rows[4][t]': 'i', 'menu_rows[4][name]': 'Fish of the day', 'menu_rows[4][price]': 'Market price', 'menu_rows[5][t]': 'h', 'menu_rows[5][h]': '' };
@@ -1135,6 +1135,7 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(pub.text_.includes('£3.20') && pub.text_.includes('£5.50') && pub.text_.includes('Market price') && pub.text_.includes('With wheaten bread') && pub.text_.includes('Tell us about any allergies.'), 'menu shows dishes, tidy prices and the note');
     ok(/role="tab"[^>]*aria-selected="true" data-tab="0">Drinks/.test(pub.text_) && /data-tab="1">Mains/.test(pub.text_) && /id="mp1" role="tabpanel" aria-labelledby="mt1" hidden/.test(pub.text_), 'each heading is a tab, one section shows at a time');
     ok(pub.text_.includes('data-open="gm"') && pub.text_.includes('Match the pairs'), 'game switched on: page shows the play button');
+    ok(pub.text_.indexOf('data-open="mn"') < pub.text_.indexOf('class="card follow"') && pub.text_.indexOf('class="card follow"') > 0, 'menu and game buttons sit above the social links');
     q = await cust.post(`/app/pages/${mp.id}`, { ...form, 'menu_rows[3][name]': '' }, `/app/pages/${mp.id}`);
     ok(JSON.parse(db.prepare('SELECT data FROM pages WHERE id=?').get(mp.id).data).menu_rows.length === 5 && /Every dish on the menu needs a name/.test(decodeURIComponent(q.headers.get('location') || '') + (q.text_ || '')), 'a dish with a price but no name is refused');
     const off = { business: 'Willow Café', google_url: 'https://g.page/r/abc/review' };
@@ -1143,7 +1144,7 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(!pub2.text_.includes('data-open=') && !pub2.text_.includes('id="mn"') && !pub2.text_.includes('id="gm"'), 'menu and game removed: nothing extra on the page');
     const one = PGm.renderPage({ ...mp, data: JSON.stringify({ ...off, menu_rows: [{ name: 'Tea', price: '2' }] }) });
     ok(one.includes('See our menu') && !one.includes('role="tab"') && one.includes('£2'), 'a menu with no headings shows as one list');
-    for (const t of ['card', 'guide', 'links']) ok(PGm.renderPage({ ...mp, template: t, data: JSON.stringify({ name: 'A', property: 'B', title: 'C', game: true, menu_rows: [{ name: 'Tea' }] }) }).includes('Bored? Play a quick game'), `${t} pages can have the menu and game too`);
+    for (const t of ['card', 'guide', 'links']) { const h = PGm.renderPage({ ...mp, template: t, data: JSON.stringify({ name: 'A', property: 'B', title: 'C', game: true, menu_rows: [{ name: 'Tea' }], socials: { instagram: 'https://instagram.com/x' } }) }); ok(h.includes('Bored? Play a quick game') && h.indexOf('data-open="gm"') < h.indexOf('aria-label="Instagram"'), `${t} pages can have the menu and game too, above the socials`); }
     ok(PGm.previewHtml(mp, { ...off, menu_rows: [{ t: 'i', name: 'Flat white' }] }).includes('Flat white'), 'live preview shows the menu');
     ok(PGm.renderPage({ ...mp, data: JSON.stringify({ ...off, menu_rows: [{ name: '<script>alert(1)</script>' }] }) }).includes('&lt;script&gt;alert(1)'), 'menu text is escaped');
   }

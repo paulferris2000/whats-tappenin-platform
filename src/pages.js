@@ -376,7 +376,6 @@ h2{font-size:18px;margin:0 0 6px;font-stretch:108%}
 .bc-row>span:last-child{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere;font-weight:600}.bc-row small{font-weight:500;color:var(--muted);font-size:12.5px}
 .bc-ic{flex:0 0 40px;height:40px;border-radius:12px;display:grid;place-items:center;background:var(--soft);color:var(--ink)}
 .bc-bio{margin:0;white-space:pre-line;opacity:.85}
-.px-w{margin-top:-40px}.px{margin-top:14px!important}
 .ov[hidden]{display:none!important}
 .mn{position:fixed;inset:0;z-index:50;background:var(--bg);overflow-y:auto;-webkit-overflow-scrolling:touch}
 .mn-top{position:sticky;top:0;z-index:2;background:var(--hero);color:var(--heroink);padding:14px 18px 0}
@@ -464,11 +463,14 @@ const gameDialog = () => html`<div class="gm ov" id="gm" role="dialog" aria-moda
   <div class="gm-grid"></div><p class="gm-msg" role="status" hidden></p>
   <button type="button" class="b alt" data-gm-again>New game</button></div></div>`;
 // "See our menu" and "Play a game" buttons, plus what they open. Nothing at all when neither is switched on.
+const extraBtns = d => {
+  const menu = hasMenu(d), game = !!d.game;
+  return menu || game ? html`<div class="card px">${menu ? html`<button type="button" class="b" data-open="mn">See our menu</button>` : ''}${game ? html`<button type="button" class="b alt" data-open="gm">Bored? Play a quick game</button>` : ''}</div>` : '';
+};
 function pageExtras(d = {}) {
   const menu = hasMenu(d), game = !!d.game;
   if (!menu && !game) return '';
-  return html`<div class="wrap px-w"><div class="card px">${menu ? html`<button type="button" class="b" data-open="mn">See our menu</button>` : ''}${game ? html`<button type="button" class="b alt" data-open="gm">Bored? Play a quick game</button>` : ''}</div></div>
-${menu ? menuSheet(d) : ''}${game ? gameDialog() : ''}<script>${raw(EXTRAS_JS)}</script>`;
+  return html`${menu ? menuSheet(d) : ''}${game ? gameDialog() : ''}<script>${raw(EXTRAS_JS)}</script>`;
 }
 // Opening and closing, menu tabs, and an original match-the-pairs game (no prizes, nothing to win).
 const EXTRAS_JS = `(function(){var last=null;
@@ -524,7 +526,7 @@ function renderPage(page, { tagCode = '' } = {}) {
     if (d.other_url) btns.push(html`<a class="b alt" href="${go('extra')}">${d.other_label || 'Find out more'}</a>`);
     return publicShell(`Review ${d.business || ''}`, d.accent, html`
       <div class="hero">${logo}<h1>${d.business || 'Thanks for visiting'}</h1><p>${d.message || "We'd love to hear about your visit."}</p></div>
-      <div class="wrap"><div class="card"><div class="stars">${STAR}${STAR}${STAR}${STAR}${STAR}</div>${btns}</div>${wifiCard(d)}${socialRow(d, go)}</div>`, { extras: d, theme: d.theme });
+      <div class="wrap"><div class="card"><div class="stars">${STAR}${STAR}${STAR}${STAR}${STAR}</div>${btns}</div>${wifiCard(d)}${extraBtns(d)}${socialRow(d, go)}</div>`, { extras: d, theme: d.theme });
   }
   if (page.template === 'card') {
     const tel = v => 'tel:' + String(v).replace(/[^\d+]/g, '');
@@ -547,6 +549,7 @@ function renderPage(page, { tagCode = '' } = {}) {
       </div>
       ${rows.length ? html`<div class="card bc-rows">${rows.map(([i, l, v, h]) => html`<a class="bc-row" href="${h}" ${i === 'pin' || i === 'globe' ? html`target="_blank" rel="noopener"` : ''}><span class="bc-ic">${ICON[i]}</span><span><small>${l}</small>${v}</span></a>`)}</div>` : ''}
       ${d.bio ? html`<div class="card"><h2>About</h2><p class="bc-bio">${d.bio}</p></div>` : ''}
+      ${extraBtns(d)}
       ${shownSocials(d).length ? html`<div class="card follow"><h2>Connect</h2>${socialRow(d, go, { card: false })}</div>` : ''}
       </div>`, { extras: d, theme: d.theme, desc: [d.title, d.company].filter(Boolean).join(' · ') });
   }
@@ -564,12 +567,12 @@ function renderPage(page, { tagCode = '' } = {}) {
       ${d.google_url || d.tripadvisor_url ? html`<div class="card"><h2>Enjoyed your stay?</h2><p style="margin:0 0 12px;color:var(--muted)">We'd love to hear what you thought.</p>
         ${d.google_url ? html`<a class="b" href="${go('google')}">Review us on Google</a>` : ''}
         ${d.tripadvisor_url ? html`<a class="b ${d.google_url ? 'alt' : ''}" href="${go('tripadvisor')}">Review us on Tripadvisor</a>` : ''}</div>` : ''}
-      ${socialRow(d, go)}</div>`, { extras: d, theme: d.theme });
+      ${extraBtns(d)}${socialRow(d, go)}</div>`, { extras: d, theme: d.theme });
   }
   // links
   return publicShell(d.title || 'Links', d.accent, html`
     <div class="hero">${logo}<h1>${d.title}</h1>${d.subtitle ? html`<p>${d.subtitle}</p>` : ''}</div>
-    <div class="wrap"><div class="card">${(d.links || []).map((l, i) => html`<a class="b ${i ? 'alt' : ''}" href="${go('link-' + i)}">${l.label}</a>`)}</div>${wifiCard(d)}${socialRow(d, go)}</div>`, { extras: d, theme: d.theme });
+    <div class="wrap"><div class="card">${(d.links || []).map((l, i) => html`<a class="b ${i ? 'alt' : ''}" href="${go('link-' + i)}">${l.label}</a>`)}</div>${wifiCard(d)}${extraBtns(d)}${socialRow(d, go)}</div>`, { extras: d, theme: d.theme });
 }
 
 // Where a /go/ click should land. Returns URL or null.
