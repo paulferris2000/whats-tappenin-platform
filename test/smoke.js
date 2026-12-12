@@ -1117,11 +1117,11 @@ globalThis.fetch = async (url, opts = {}) => {
     let q = await cust.post('/app/pages/new', { template: 'reviews', name: 'Cafe table' }, '/app/pages/new');
     const mp = db.prepare('SELECT * FROM pages WHERE user_id=? ORDER BY id DESC LIMIT 1').get(custId);
     q = await cust.req(`/app/pages/${mp.id}`);
-    ok(q.status === 200 && q.text_.includes('+ Add dish') && q.text_.includes('+ Add heading') && q.text_.includes('name="game"'), 'editor has the menu builder and the game switch');
+    ok(q.status === 200 && q.text_.includes('+ Add dish') && q.text_.includes('+ Add a section') && q.text_.includes('name="game"'), 'editor has the menu builder and the game switch');
     const names = h => new Set([...String(h).matchAll(/name="([^"]+)"/g)].map(m => m[1]));
     for (const t of ['reviews', 'card', 'guide', 'links']) {
       const a = names(PGm.editorSteps(t, {})), b = names(PGm.editorFields(t, {}));
-      ok(a.size === b.size && [...a].every(n => b.has(n)) && a.has('game') && a.has('menu_rows[1][name]'), `${t}: step-by-step and full editor have the same fields, menu and game included`);
+      ok(a.size === b.size && [...a].every(n => b.has(n)) && a.has('game') && a.has('menu[0][items][0][name]') && a.has('menu[0][h]'), `${t}: step-by-step and full editor have the same fields, menu and game included`);
     }
     const form = { business: 'Willow Café', google_url: 'https://g.page/r/abc/review', 'socials[instagram]': 'https://instagram.com/willow', menu_note: 'Tell us about any allergies.', game: '1',
       'menu_rows[0][t]': 'h', 'menu_rows[0][h]': 'Drinks', 'menu_rows[1][t]': 'i', 'menu_rows[1][name]': 'Flat white', 'menu_rows[1][price]': '3.2',
@@ -1138,6 +1138,15 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(/Review us on Google<\/a><button type="button" class="b alt" data-open="mn">See our menu/.test(pub.text_) && pub.text_.indexOf('data-open="gm"') < pub.text_.indexOf('class="card follow"'), 'menu and game buttons sit with the review buttons at the top');
     q = await cust.post(`/app/pages/${mp.id}`, { ...form, 'menu_rows[3][name]': '' }, `/app/pages/${mp.id}`);
     ok(JSON.parse(db.prepare('SELECT data FROM pages WHERE id=?').get(mp.id).data).menu_rows.length === 5 && /Every dish on the menu needs a name/.test(decodeURIComponent(q.headers.get('location') || '') + (q.text_ || '')), 'a dish with a price but no name is refused');
+    const secForm = { business: 'Willow Café', google_url: 'https://g.page/r/abc/review',
+      'menu[0][h]': 'Drinks', 'menu[0][items][0][name]': 'Latte', 'menu[0][items][0][price]': '3.5', 'menu[0][items][1][name]': '', 'menu[0][items][1][price]': '',
+      'menu[1][h]': 'Mains', 'menu[1][items][0][name]': 'Ulster fry', 'menu[1][items][0][price]': '9.5', 'menu[1][items][0][desc]': 'The works', 'menu[1][items][0][diet]': '',
+      'menu[2][h]': '', 'menu[2][items][0][name]': '' };
+    await cust.post(`/app/pages/${mp.id}`, secForm, `/app/pages/${mp.id}`);
+    const sd = JSON.parse(db.prepare('SELECT data FROM pages WHERE id=?').get(mp.id).data).menu_rows;
+    ok(JSON.stringify(sd.map(r => r.h || r.name)) === JSON.stringify(['Drinks', 'Latte', 'Mains', 'Ulster fry']) && sd[3].desc === 'The works', 'menu sections save with their dishes, skipping empty ones');
+    q = await cust.req(`/app/pages/${mp.id}`);
+    ok((q.text_.match(/class="mb-sec"/g) || []).length === 3 && q.text_.includes('value="Ulster fry"') && q.text_.includes('value="The works"'), 'editor shows a box per section (plus the blank one to copy) with the saved dishes');
     const off = { business: 'Willow Café', google_url: 'https://g.page/r/abc/review' };
     await cust.post(`/app/pages/${mp.id}`, off, `/app/pages/${mp.id}`);
     const pub2 = await new Client().req(`/p/${mp.public_id}`);

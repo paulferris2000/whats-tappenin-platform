@@ -56,9 +56,21 @@ function parseWifi(d, b) { d.wifi_name = clip(b.wifi_name, 120); d.wifi_password
 
 // Optional menu behind a "See our menu" button: one list of headings and dishes, in order.
 function parseMenu(d, b, errors) {
-  d.menu_rows = asList(b.menu_rows).map(r => (r && r.t === 'h') ? { t: 'h', h: clip(r.h, 40) }
-    : { name: clip(r && r.name, 80), price: clip(r && r.price, 20), desc: clip(r && r.desc, 300), diet: clip(r && r.diet, 40) })
-    .filter(r => r.t === 'h' ? r.h : r.name || r.price || r.desc || r.diet).slice(0, 120);
+  const dish = r => ({ name: clip(r && r.name, 80), price: clip(r && r.price, 20), desc: clip(r && r.desc, 300), diet: clip(r && r.diet, 40) });
+  const filled = r => r.name || r.price || r.desc || r.diet;
+  let rows = [];
+  if (b.menu) {
+    // The editor sends sections, each with its dishes: menu[0][h], menu[0][items][0][name]…
+    asList(b.menu).slice(0, 30).forEach(sec => {
+      const h = clip(sec && sec.h, 40), items = asList(sec && sec.items).map(dish).filter(filled);
+      if (!h && !items.length) return;
+      if (h || rows.length) rows.push({ t: 'h', h: h || 'More' });
+      rows.push(...items);
+    });
+  } else {
+    rows = asList(b.menu_rows).map(r => (r && r.t === 'h') ? { t: 'h', h: clip(r.h, 40) } : dish(r)).filter(r => r.t === 'h' ? r.h : filled(r));
+  }
+  d.menu_rows = rows.slice(0, 150);
   d.menu_note = clip(b.menu_note, 300);
   if (d.menu_rows.some(r => r.t !== 'h' && !r.name)) errors.push('Every dish on the menu needs a name.');
 }
@@ -238,20 +250,33 @@ function linkButtons(d) {
     <button type="button" class="btn sm ghost rep-add" data-rep-add>+ Add button</button><p class="hint rep-full" hidden>That's the most buttons a page can have (15).</p></div>`;
 }
 
-// Menu builder: headings (Drinks, Mains…) and dishes in one list, moved with the arrows.
-function menuRows(d) {
-  const rows = (d.menu_rows || []).length ? d.menu_rows.slice(0, 120) : [{ t: 'h' }, {}];
-  const inp = (name, value, label, ph, cls) => html`<input type="text" class="${cls}" name="${name}" value="${value || ''}" placeholder="${ph}" aria-label="${label}">`;
-  const tools = what => html`<span class="mtools"><button type="button" data-rep-up aria-label="Move this ${what} up" title="Move up">↑</button><button type="button" data-rep-down aria-label="Move this ${what} down" title="Move down">↓</button><button type="button" class="mx" data-rep-remove aria-label="Remove this ${what}" title="Remove">×</button></span>`;
-  const row = (r, i) => r.t === 'h'
-    ? html`<div class="rep-item mrow mhead"><input type="hidden" name="menu_rows[${i}][t]" value="h">${inp(`menu_rows[${i}][h]`, r.h, 'Heading', 'Heading, e.g. Drinks', 'm-h')}${tools('heading')}</div>`
-    : html`<div class="rep-item mrow mdish"><input type="hidden" name="menu_rows[${i}][t]" value="i">${inp(`menu_rows[${i}][name]`, r.name, 'Dish or drink', 'Dish or drink', 'm-n')}${inp(`menu_rows[${i}][price]`, r.price, 'Price', 'Price', 'm-p')}${inp(`menu_rows[${i}][diet]`, r.diet, 'Dietary, e.g. V, GF', 'V, GF…', 'm-d')}${inp(`menu_rows[${i}][desc]`, r.desc, 'Description', 'Description (optional)', 'm-s')}${tools('dish')}</div>`;
-  return html`<div class="rep menu-rep" data-max="120">${rows.map(row)}<template data-t="i">${row({}, '__i__')}</template><template data-t="h">${row({ t: 'h' }, '__i__')}</template>
-    <div class="row rep-adds"><button type="button" class="btn sm ghost rep-add" data-rep-add="i">+ Add dish</button><button type="button" class="btn sm ghost rep-add" data-rep-add="h">+ Add heading</button></div><p class="hint rep-full" hidden>That's the most a menu can hold (120 lines).</p></div>`;
+// Menu builder: a box for each section (Drinks, Mains…) holding its dishes. Names are renumbered by layout.js.
+function menuSections(d) {
+  const secs = [];
+  for (const r of d.menu_rows || []) {
+    if (r.t === 'h') secs.push({ h: r.h, items: [] });
+    else { if (!secs.length) secs.push({ h: '', items: [] }); secs[secs.length - 1].items.push(r); }
+  }
+  secs.forEach(x => { if (!x.items.length) x.items.push({}); });
+  return secs.length ? secs : [{ h: '', items: [{}] }];
 }
-const menuField = d => html`<details class="box f full menu-box" ${hasMenu(d) ? 'open' : ''}><summary><b>Menu</b> <span class="hint">${hasMenu(d) ? 'added' : 'optional'}: adds a "See our menu" button. Customers tap between your headings, like Drinks and Mains</span></summary>
-  <p class="hint" style="margin:10px 0 12px">Type a heading, then the dishes under it. Press <b>Enter</b> to go to the next line: a new dish appears under the one you're on. Each heading becomes a tab customers can tap.</p>
-  ${menuRows(d)}<div class="fgrid">${field('menu_note', 'Note under the menu', d.menu_note, { full: true, hint: 'optional', placeholder: 'e.g. Please tell us about any allergies before you order.' })}</div></details>`;
+function menuBuilder(d) {
+  const item = (r, si, ki) => {
+    const n = f => si === null ? '' : `menu[${si}][items][${ki}][${f}]`, more = !!(r.desc || r.diet);
+    return html`<div class="mb-it"><input type="text" class="mb-n" data-f="name" name="${n('name')}" value="${r.name || ''}" placeholder="Dish or drink, e.g. Latte" aria-label="Dish or drink"><input type="text" class="mb-p" data-f="price" name="${n('price')}" value="${r.price || ''}" placeholder="Price" aria-label="Price"><button type="button" class="mb-x" data-mb-del aria-label="Remove this dish" title="Remove this dish">×</button>
+      <button type="button" class="mb-link" data-mb-details ${more ? 'hidden' : ''}>+ Description or dietary info</button>
+      <div class="mb-more" ${more ? '' : 'hidden'}><input type="text" data-f="desc" name="${n('desc')}" value="${r.desc || ''}" placeholder="Description, e.g. With wheaten bread" aria-label="Description"><input type="text" data-f="diet" name="${n('diet')}" value="${r.diet || ''}" placeholder="V, VG, GF" aria-label="Dietary"></div></div>`;
+  };
+  const section = (x, si) => html`<div class="mb-sec"><div class="mb-sh"><input type="text" class="mb-h" name="${si === null ? '' : `menu[${si}][h]`}" value="${x.h || ''}" placeholder="Section name, e.g. Drinks" aria-label="Section name"><button type="button" class="mb-ib" data-mb-up aria-label="Move this section up" title="Move section up">↑</button><button type="button" class="mb-ib" data-mb-down aria-label="Move this section down" title="Move section down">↓</button></div>
+    <div class="mb-items">${x.items.map((r, ki) => item(r, si, ki))}</div>
+    <div class="mb-sf"><button type="button" class="btn sm ghost" data-mb-additem>+ Add dish</button><button type="button" class="mb-link mb-rm" data-mb-delsec>Remove section</button></div></div>`;
+  return html`<div class="mb" data-mb><div class="mb-secs">${menuSections(d).map(section)}</div>
+    <template data-sec>${section({ h: '', items: [{}] }, null)}</template><template data-it>${item({}, null, null)}</template>
+    <button type="button" class="btn sm mb-addsec" data-mb-addsec>+ Add a section</button></div>`;
+}
+const menuField = d => html`<details class="box f full menu-box" ${hasMenu(d) ? 'open' : ''}><summary><b>Menu</b> <span class="hint">${hasMenu(d) ? 'added' : 'optional'}: adds a "See our menu" button</span></summary>
+  <p class="hint" style="margin:10px 0 12px">Make a section for each part of your menu, like Drinks or Mains, then add what's in it. Press <b>Enter</b> after a dish to add the next one. Customers tap between your sections.</p>
+  ${menuBuilder(d)}<div class="fgrid" style="margin-top:14px">${field('menu_note', 'Note under the menu', d.menu_note, { full: true, hint: 'optional', placeholder: 'e.g. Please tell us about any allergies before you order.' })}</div></details>`;
 
 // Optional mini game on the public page, for customers waiting for their order.
 const gameField = d => html`<label class="check f full game-opt"><input type="checkbox" name="game" value="1" ${d.game ? 'checked' : ''}><span><b>Mini game</b> <span class="hint">adds a "Bored? Play a quick game" button: a simple match-the-pairs game for customers while they wait</span></span></label>`;
