@@ -463,9 +463,12 @@ const gameDialog = () => html`<div class="gm ov" id="gm" role="dialog" aria-moda
   <div class="gm-grid"></div><p class="gm-msg" role="status" hidden></p>
   <button type="button" class="b alt" data-gm-again>New game</button></div></div>`;
 // "See our menu" and "Play a game" buttons, plus what they open. Nothing at all when neither is switched on.
-const extraBtns = d => {
+// Menu and game buttons: added to the page's main buttons at the top (or their own card on a guest guide).
+const extraBtns = (d, { card = false } = {}) => {
   const menu = hasMenu(d), game = !!d.game;
-  return menu || game ? html`<div class="card px">${menu ? html`<button type="button" class="b" data-open="mn">See our menu</button>` : ''}${game ? html`<button type="button" class="b alt" data-open="gm">Bored? Play a quick game</button>` : ''}</div>` : '';
+  if (!menu && !game) return '';
+  const b = html`${menu ? html`<button type="button" class="b alt" data-open="mn">See our menu</button>` : ''}${game ? html`<button type="button" class="b alt" data-open="gm">Bored? Play a quick game</button>` : ''}`;
+  return card ? html`<div class="card">${b}</div>` : b;
 };
 function pageExtras(d = {}) {
   const menu = hasMenu(d), game = !!d.game;
@@ -526,7 +529,7 @@ function renderPage(page, { tagCode = '' } = {}) {
     if (d.other_url) btns.push(html`<a class="b alt" href="${go('extra')}">${d.other_label || 'Find out more'}</a>`);
     return publicShell(`Review ${d.business || ''}`, d.accent, html`
       <div class="hero">${logo}<h1>${d.business || 'Thanks for visiting'}</h1><p>${d.message || "We'd love to hear about your visit."}</p></div>
-      <div class="wrap"><div class="card"><div class="stars">${STAR}${STAR}${STAR}${STAR}${STAR}</div>${btns}</div>${wifiCard(d)}${extraBtns(d)}${socialRow(d, go)}</div>`, { extras: d, theme: d.theme });
+      <div class="wrap"><div class="card"><div class="stars">${STAR}${STAR}${STAR}${STAR}${STAR}</div>${btns}${extraBtns(d)}</div>${wifiCard(d)}${socialRow(d, go)}</div>`, { extras: d, theme: d.theme });
   }
   if (page.template === 'card') {
     const tel = v => 'tel:' + String(v).replace(/[^\d+]/g, '');
@@ -545,11 +548,10 @@ function renderPage(page, { tagCode = '' } = {}) {
         <h1 class="bc-name">${d.name}</h1>
         ${d.title ? html`<p class="bc-role">${d.title}</p>` : ''}${d.company ? html`<p class="bc-co">${d.company}</p>` : ''}
         ${quick.length ? html`<div class="bc-quick">${quick.map(([l, h, i]) => html`<a href="${h}" ${i === 'pin' || i === 'globe' ? html`target="_blank" rel="noopener"` : ''}><span>${ICON[i]}</span>${l}</a>`)}</div>` : ''}
-        <a class="b" href="/p/${page.public_id}/contact.vcf">${ICON.save}Save contact</a>
+        <a class="b" href="/p/${page.public_id}/contact.vcf">${ICON.save}Save contact</a>${extraBtns(d)}
       </div>
       ${rows.length ? html`<div class="card bc-rows">${rows.map(([i, l, v, h]) => html`<a class="bc-row" href="${h}" ${i === 'pin' || i === 'globe' ? html`target="_blank" rel="noopener"` : ''}><span class="bc-ic">${ICON[i]}</span><span><small>${l}</small>${v}</span></a>`)}</div>` : ''}
       ${d.bio ? html`<div class="card"><h2>About</h2><p class="bc-bio">${d.bio}</p></div>` : ''}
-      ${extraBtns(d)}
       ${shownSocials(d).length ? html`<div class="card follow"><h2>Connect</h2>${socialRow(d, go, { card: false })}</div>` : ''}
       </div>`, { extras: d, theme: d.theme, desc: [d.title, d.company].filter(Boolean).join(' · ') });
   }
@@ -557,6 +559,7 @@ function renderPage(page, { tagCode = '' } = {}) {
     return publicShell(d.property || 'Guest guide', d.accent, html`
       <div class="hero">${logo}<h1>${d.property}</h1><p>${d.welcome}</p></div>
       <div class="wrap">
+      ${extraBtns(d, { card: true })}
       ${d.wifi_pos === 'after' ? '' : wifiCard(d)}
       ${d.checkin || d.checkout ? html`<div class="card">${d.checkin ? html`<div class="row"><span>Check-in</span><b>${d.checkin}</b></div>` : ''}${d.checkout ? html`<div class="row"><span>Check-out</span><b>${d.checkout}</b></div>` : ''}</div>` : ''}
       ${(d.sections || []).map(s => html`<div class="card sec"><h2>${s.title}</h2><p>${s.body}</p></div>`)}
@@ -567,12 +570,12 @@ function renderPage(page, { tagCode = '' } = {}) {
       ${d.google_url || d.tripadvisor_url ? html`<div class="card"><h2>Enjoyed your stay?</h2><p style="margin:0 0 12px;color:var(--muted)">We'd love to hear what you thought.</p>
         ${d.google_url ? html`<a class="b" href="${go('google')}">Review us on Google</a>` : ''}
         ${d.tripadvisor_url ? html`<a class="b ${d.google_url ? 'alt' : ''}" href="${go('tripadvisor')}">Review us on Tripadvisor</a>` : ''}</div>` : ''}
-      ${extraBtns(d)}${socialRow(d, go)}</div>`, { extras: d, theme: d.theme });
+      ${socialRow(d, go)}</div>`, { extras: d, theme: d.theme });
   }
   // links
   return publicShell(d.title || 'Links', d.accent, html`
     <div class="hero">${logo}<h1>${d.title}</h1>${d.subtitle ? html`<p>${d.subtitle}</p>` : ''}</div>
-    <div class="wrap"><div class="card">${(d.links || []).map((l, i) => html`<a class="b ${i ? 'alt' : ''}" href="${go('link-' + i)}">${l.label}</a>`)}</div>${wifiCard(d)}${extraBtns(d)}${socialRow(d, go)}</div>`, { extras: d, theme: d.theme });
+    <div class="wrap"><div class="card">${(d.links || []).map((l, i) => html`<a class="b ${i ? 'alt' : ''}" href="${go('link-' + i)}">${l.label}</a>`)}${extraBtns(d)}</div>${wifiCard(d)}${socialRow(d, go)}</div>`, { extras: d, theme: d.theme });
 }
 
 // Where a /go/ click should land. Returns URL or null.

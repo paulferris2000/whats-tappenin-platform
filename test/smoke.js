@@ -1135,7 +1135,7 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(pub.text_.includes('£3.20') && pub.text_.includes('£5.50') && pub.text_.includes('Market price') && pub.text_.includes('With wheaten bread') && pub.text_.includes('Tell us about any allergies.'), 'menu shows dishes, tidy prices and the note');
     ok(/role="tab"[^>]*aria-selected="true" data-tab="0">Drinks/.test(pub.text_) && /data-tab="1">Mains/.test(pub.text_) && /id="mp1" role="tabpanel" aria-labelledby="mt1" hidden/.test(pub.text_), 'each heading is a tab, one section shows at a time');
     ok(pub.text_.includes('data-open="gm"') && pub.text_.includes('Match the pairs'), 'game switched on: page shows the play button');
-    ok(pub.text_.indexOf('data-open="mn"') < pub.text_.indexOf('class="card follow"') && pub.text_.indexOf('class="card follow"') > 0, 'menu and game buttons sit above the social links');
+    ok(/Review us on Google<\/a><button type="button" class="b alt" data-open="mn">See our menu/.test(pub.text_) && pub.text_.indexOf('data-open="gm"') < pub.text_.indexOf('class="card follow"'), 'menu and game buttons sit with the review buttons at the top');
     q = await cust.post(`/app/pages/${mp.id}`, { ...form, 'menu_rows[3][name]': '' }, `/app/pages/${mp.id}`);
     ok(JSON.parse(db.prepare('SELECT data FROM pages WHERE id=?').get(mp.id).data).menu_rows.length === 5 && /Every dish on the menu needs a name/.test(decodeURIComponent(q.headers.get('location') || '') + (q.text_ || '')), 'a dish with a price but no name is refused');
     const off = { business: 'Willow Café', google_url: 'https://g.page/r/abc/review' };
