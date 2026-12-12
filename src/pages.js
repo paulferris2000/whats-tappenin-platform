@@ -72,6 +72,7 @@ function parseMenu(d, b, errors) {
   }
   d.menu_rows = rows.slice(0, 150);
   d.menu_note = clip(b.menu_note, 300);
+  d.menu_label = clip(b.menu_label, 40);
   if (d.menu_rows.some(r => r.t !== 'h' && !r.name)) errors.push('Every dish on the menu needs a name.');
 }
 const hasMenu = d => (d.menu_rows || []).some(r => r.t !== 'h');
@@ -274,8 +275,9 @@ function menuBuilder(d) {
     <template data-sec>${section({ h: '', items: [{}] }, null)}</template><template data-it>${item({}, null, null)}</template>
     <button type="button" class="btn sm mb-addsec" data-mb-addsec>+ Add a section</button></div>`;
 }
-const menuField = d => html`<details class="box f full menu-box" ${hasMenu(d) ? 'open' : ''}><summary><b>Menu</b> <span class="hint">${hasMenu(d) ? 'added' : 'optional'}: adds a "See our menu" button</span></summary>
+const menuField = d => html`<details class="box f full menu-box" ${hasMenu(d) ? 'open' : ''}><summary><b>Menu</b> <span class="hint">${hasMenu(d) ? 'added' : 'optional'}: adds a "${d.menu_label || 'See our menu'}" button</span></summary>
   <p class="hint" style="margin:10px 0 12px">Make a section for each part of your menu, like Drinks or Mains, then add what's in it. Press <b>Enter</b> after a dish to add the next one. Customers tap between your sections.</p>
+  <div class="fgrid">${field('menu_label', 'Button text', d.menu_label, { hint: 'optional', placeholder: 'See our menu' })}</div>
   ${menuBuilder(d)}<div class="fgrid" style="margin-top:14px">${field('menu_note', 'Note under the menu', d.menu_note, { full: true, hint: 'optional', placeholder: 'e.g. Please tell us about any allergies before you order.' })}</div></details>`;
 
 // Optional mini game on the public page, for customers waiting for their order.
@@ -492,7 +494,7 @@ const gameDialog = () => html`<div class="gm ov" id="gm" role="dialog" aria-moda
 const extraBtns = (d, { card = false } = {}) => {
   const menu = hasMenu(d), game = !!d.game;
   if (!menu && !game) return '';
-  const b = html`${menu ? html`<button type="button" class="b alt" data-open="mn">See our menu</button>` : ''}${game ? html`<button type="button" class="b alt" data-open="gm">Bored? Play a quick game</button>` : ''}`;
+  const b = html`${menu ? html`<button type="button" class="b alt" data-open="mn">${d.menu_label || 'See our menu'}</button>` : ''}${game ? html`<button type="button" class="b alt" data-open="gm">Bored? Play a quick game</button>` : ''}`;
   return card ? html`<div class="card">${b}</div>` : b;
 };
 function pageExtras(d = {}) {

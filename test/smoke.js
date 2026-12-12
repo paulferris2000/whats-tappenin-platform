@@ -1147,6 +1147,11 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(JSON.stringify(sd.map(r => r.h || r.name)) === JSON.stringify(['Drinks', 'Latte', 'Mains', 'Ulster fry']) && sd[3].desc === 'The works', 'menu sections save with their dishes, skipping empty ones');
     q = await cust.req(`/app/pages/${mp.id}`);
     ok((q.text_.match(/class="mb-sec"/g) || []).length === 3 && q.text_.includes('value="Ulster fry"') && q.text_.includes('value="The works"'), 'editor shows a box per section (plus the blank one to copy) with the saved dishes');
+    await cust.post(`/app/pages/${mp.id}`, { ...secForm, menu_label: 'Food & drink' }, `/app/pages/${mp.id}`);
+    q = await new Client().req(`/p/${mp.public_id}`);
+    ok(q.text_.includes('data-open="mn">Food &amp; drink</button>') && !q.text_.includes('See our menu'), 'owner can change the menu button text');
+    q = await cust.req(`/app/pages/${mp.id}`);
+    ok(q.text_.includes('name="menu_label" value="Food &amp; drink"'), 'editor keeps the custom button text');
     const off = { business: 'Willow Café', google_url: 'https://g.page/r/abc/review' };
     await cust.post(`/app/pages/${mp.id}`, off, `/app/pages/${mp.id}`);
     const pub2 = await new Client().req(`/p/${mp.public_id}`);
