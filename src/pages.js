@@ -241,16 +241,16 @@ function linkButtons(d) {
 // Menu builder: headings (Drinks, Mains…) and dishes in one list, moved with the arrows.
 function menuRows(d) {
   const rows = (d.menu_rows || []).length ? d.menu_rows.slice(0, 120) : [{ t: 'h' }, {}];
-  const tools = what => html`<span class="mtools"><span class="rep-move"><button type="button" data-rep-up aria-label="Move this ${what} up" title="Move up">↑</button><button type="button" data-rep-down aria-label="Move this ${what} down" title="Move down">↓</button></span><button type="button" class="rep-x" data-rep-remove aria-label="Remove this ${what}" title="Remove">×</button></span>`;
+  const inp = (name, value, label, ph, cls) => html`<input type="text" class="${cls}" name="${name}" value="${value || ''}" placeholder="${ph}" aria-label="${label}">`;
+  const tools = what => html`<span class="mtools"><button type="button" data-rep-up aria-label="Move this ${what} up" title="Move up">↑</button><button type="button" data-rep-down aria-label="Move this ${what} down" title="Move down">↓</button><button type="button" class="mx" data-rep-remove aria-label="Remove this ${what}" title="Remove">×</button></span>`;
   const row = (r, i) => r.t === 'h'
-    ? html`<div class="rep-item mrow mhead"><input type="hidden" name="menu_rows[${i}][t]" value="h">${field(`menu_rows[${i}][h]`, 'Heading', r.h, { placeholder: 'e.g. Drinks, Starters, Mains' })}${tools('heading')}</div>`
-    : html`<div class="rep-item mrow"><input type="hidden" name="menu_rows[${i}][t]" value="i"><div class="fgrid">${field(`menu_rows[${i}][name]`, 'Dish or drink', r.name, { placeholder: 'e.g. Soup of the day' })}${field(`menu_rows[${i}][price]`, 'Price', r.price, { placeholder: 'e.g. 5.50', hint: 'optional' })}
-      ${field(`menu_rows[${i}][desc]`, 'Description', r.desc, { full: true, hint: 'optional', placeholder: 'e.g. With wheaten bread and butter' })}${field(`menu_rows[${i}][diet]`, 'Dietary', r.diet, { hint: 'optional', placeholder: 'e.g. V, VG, GF' })}</div>${tools('dish')}</div>`;
+    ? html`<div class="rep-item mrow mhead"><input type="hidden" name="menu_rows[${i}][t]" value="h">${inp(`menu_rows[${i}][h]`, r.h, 'Heading', 'Heading, e.g. Drinks', 'm-h')}${tools('heading')}</div>`
+    : html`<div class="rep-item mrow mdish"><input type="hidden" name="menu_rows[${i}][t]" value="i">${inp(`menu_rows[${i}][name]`, r.name, 'Dish or drink', 'Dish or drink', 'm-n')}${inp(`menu_rows[${i}][price]`, r.price, 'Price', 'Price', 'm-p')}${inp(`menu_rows[${i}][diet]`, r.diet, 'Dietary, e.g. V, GF', 'V, GF…', 'm-d')}${inp(`menu_rows[${i}][desc]`, r.desc, 'Description', 'Description (optional)', 'm-s')}${tools('dish')}</div>`;
   return html`<div class="rep menu-rep" data-max="120">${rows.map(row)}<template data-t="i">${row({}, '__i__')}</template><template data-t="h">${row({ t: 'h' }, '__i__')}</template>
     <div class="row rep-adds"><button type="button" class="btn sm ghost rep-add" data-rep-add="i">+ Add dish</button><button type="button" class="btn sm ghost rep-add" data-rep-add="h">+ Add heading</button></div><p class="hint rep-full" hidden>That's the most a menu can hold (120 lines).</p></div>`;
 }
 const menuField = d => html`<details class="box f full menu-box" ${hasMenu(d) ? 'open' : ''}><summary><b>Menu</b> <span class="hint">${hasMenu(d) ? 'added' : 'optional'}: adds a "See our menu" button. Customers tap between your headings, like Drinks and Mains</span></summary>
-  <p class="hint" style="margin:10px 0 12px">Add a heading, then the dishes under it. Each heading becomes a tab on the menu. Use the arrows to change the order.</p>
+  <p class="hint" style="margin:10px 0 12px">Type a heading, then the dishes under it. Press <b>Enter</b> to go to the next line: a new dish appears under the one you're on. Each heading becomes a tab customers can tap.</p>
   ${menuRows(d)}<div class="fgrid">${field('menu_note', 'Note under the menu', d.menu_note, { full: true, hint: 'optional', placeholder: 'e.g. Please tell us about any allergies before you order.' })}</div></details>`;
 
 // Optional mini game on the public page, for customers waiting for their order.
