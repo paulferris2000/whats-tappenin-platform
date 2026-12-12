@@ -452,13 +452,13 @@ function adminPageEditor(req, u, p, data, errors = []) {
       ${sx ? P.editorSteps(P.kind(p), data, { logo: p.logo, photo: p.photo, logoUrls: urls }) : P.editorFields(P.kind(p), data, { logo: p.logo, photo: p.photo, logoUrls: urls })}
       ${sx ? html`<div class="wz-nav"><button type="button" class="btn ghost" data-wz-back>Back</button><button type="button" class="btn ghost" data-wz-next>Next</button><button class="btn" data-wz-save>Save page</button><button type="button" class="btn ghost mob-only" data-seg="preview">Preview</button></div>` : html`<button class="btn" style="margin-top:8px">Save page</button>`}</form>`; })()}</div>
     
-      <div class="card"><h2>Use on their tags</h2>${tags.length ? html`<form method="post" action="${base}/tags">${csrfField(req)}
+      <div class="card" ${P.hasPreview(p) ? 'data-wz-first' : ''}><h2>Use on their tags</h2>${tags.length ? html`<form method="post" action="${base}/tags">${csrfField(req)}
         ${tags.map(t => html`<label class="check f"><input type="checkbox" name="tag" value="${t.id}" ${t.mode === 'page' && t.page_id === p.id ? 'checked' : ''}><span><b>${t.label || 'Untitled tag'}</b> <span class="mono hint">${t.code}</span></span></label>`)}
         <button class="btn sm">Update tags</button><p class="hint" style="margin-top:8px">Ticked tags open this page when tapped. Unticking a tag leaves it with no destination until you set one.</p></form>`
         : html`<p class="hint">This customer has no tags yet. Assign some from their customer page.</p>`}</div>
-      <div class="card"><h2>Share link</h2><div class="copy"><input id="pl" readonly value="${cfg.BASE_URL}/p/${p.public_id}"><button class="btn sm ghost" type="button" data-copy="pl">Copy</button></div>
+      <div class="card" ${P.hasPreview(p) ? 'data-wz-first' : ''}><h2>Share link</h2><div class="copy"><input id="pl" readonly value="${cfg.BASE_URL}/p/${p.public_id}"><button class="btn sm ghost" type="button" data-copy="pl">Copy</button></div>
         <p class="hint" style="margin-top:8px"><b>For sharing and previews only. Don't write this onto a tag:</b> visits to it aren't counted as taps. Tags use their own link, shown on each tag's page.</p></div>
-      <div class="card"><h2>Delete page</h2><form method="post" action="${base}/delete" data-confirm="Delete this page? Tags using it will show 'Coming soon' until pointed elsewhere.">${csrfField(req)}<button class="btn sm danger">Delete page</button></form></div>
+      <div class="card" ${P.hasPreview(p) ? 'data-wz-first' : ''}><h2>Delete page</h2><form method="post" action="${base}/delete" data-confirm="Delete this page? Tags using it will show 'Coming soon' until pointed elsewhere.">${csrfField(req)}<button class="btn sm danger">Delete page</button></form></div>
     </div>
     ${P.hasPreview(p) ? html`<div class="prevcol">${P.previewPane()}</div>` : ''}</div>`);
 }

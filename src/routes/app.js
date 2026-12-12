@@ -354,10 +354,10 @@ function pageEditor(req, p, data, errors = []) {
           <p class="hint" style="margin-top:12px">After saving, tap the tag with your own phone to check it opens your page.</p></section>` : list; })()}
       ${sx ? html`<div class="wz-nav"><button type="button" class="btn ghost" data-wz-back>Back</button><button type="button" class="btn ${wz ? '' : 'ghost'}" data-wz-next>Next</button><button class="btn" data-wz-save ${wz ? 'hidden' : ''}>${wz ? 'Save and go live' : 'Save page'}</button><button type="button" class="btn ghost mob-only" data-seg="preview">Preview</button></div>` : ''}
       <div class="savebar"><button class="btn">Save page</button>${P.hasPreview(p) ? html`<button type="button" class="btn ghost mob-only" data-seg="preview">Preview</button>` : html`<a class="btn ghost" href="/p/${p.public_id}" target="_blank" rel="noopener">Preview</a>`}</div></form></div>
-      <details class="box card"><summary><b>Share this page online</b> <span class="hint">optional: a link for social media or messages</span></summary><div style="margin-top:12px">
+      <details class="box card" ${sx ? 'data-wz-first' : ''}><summary><b>Share this page online</b> <span class="hint">optional: a link for social media or messages</span></summary><div style="margin-top:12px">
       <div class="copy"><input id="pl" readonly value="${cfg.BASE_URL}/p/${p.public_id}"><button class="btn sm ghost" type="button" data-copy="pl">Copy</button></div>
       <p class="hint" style="margin-top:8px">Your tags already open this page, so you don't need this for them. Visits through this link aren't counted as taps.</p></div></details>
-      <form method="post" action="/app/pages/${p.id}/delete" class="del-link" data-confirm="Delete this page? Tags using it will show 'Coming soon' until you point them elsewhere.">${csrfField(req)}<button class="linkbtn">Delete this page</button></form>
+      <form method="post" action="/app/pages/${p.id}/delete" class="del-link" ${sx ? 'data-wz-first' : ''} data-confirm="Delete this page? Tags using it will show 'Coming soon' until you point them elsewhere.">${csrfField(req)}<button class="linkbtn">Delete this page</button></form>
     </div>
     ${P.hasPreview(p) ? html`<div class="prevcol">${P.previewPane()}</div>` : ''}</div>`);
 }

@@ -1069,6 +1069,7 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(q.text_.includes('name="socials_present"') && q.text_.includes('name="page_name"'), 'editing in sections keeps every field and the page name');
     q = await admin.req(`/admin/customers/${db.prepare('SELECT user_id FROM pages WHERE id=?').get(gid).user_id}/pages/${gid}`);
     ok(q.text_.includes('data-mode="edit"') && (q.text_.match(/class="wz-step"/g) || []).length === 6, 'admin page editor uses the sections too');
+    ok((q.text_.match(/data-wz-first/g) || []).length >= 3, 'admin: tags, share link and delete only show on the first section');
     q = await cust.post(`/app/pages/${gid}`, { page_name: 'Guide', property: 'Sea View', sec: '3' }, `/app/pages/${gid}`);
     ok(q.status === 302 && /#s3$/.test(q.headers.get('location')), 'saving while editing returns to the same section');
     q = await cust.post(`/app/pages/${gid}`, { page_name: 'Guide', property: 'Sea View', wizard: '1' }, loc);
@@ -1150,6 +1151,7 @@ globalThis.fetch = async (url, opts = {}) => {
     {
       const big = { menu_rows: [{ t: 'h', h: 'Drinks' }, ...Array.from({ length: 12 }, (_, i) => ({ name: 'Drink ' + i, price: '2' })), { t: 'h', h: 'Food' }, { name: 'Toast', price: '3' }] };
       const st = String(PGm.editorSteps('reviews', big));
+      ok((st.match(/data-mb-grip/g) || []).length === 15, 'every dish (and the blank one to copy) has a handle to move it');
       ok(st.includes('data-title="Menu"') && (st.match(/class="mb-sec shut"/g) || []).length === 2 && st.includes('>12 dishes<') && st.includes('>1 dish<') && st.includes('Open all sections'), 'the menu has its own tab, and a long menu opens folded to one line per section with a dish count');
       const small = String(PGm.editorSteps('reviews', { menu_rows: [{ t: 'h', h: 'Drinks' }, { name: 'Tea', price: '2' }] }));
       ok(!small.includes('mb-sec shut') && !/data-title="Anything else\?"[\s\S]*data-mb[\s>]/.test(small), 'a short menu stays open, and the menu is no longer under Anything else?');
