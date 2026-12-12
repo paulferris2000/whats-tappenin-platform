@@ -275,12 +275,9 @@ function menuBuilder(d) {
     <template data-sec>${section({ h: '', items: [{}] }, null)}</template><template data-it>${item({}, null, null)}</template>
     <button type="button" class="btn sm mb-addsec" data-mb-addsec>+ Add a section</button></div>`;
 }
-// Upload a photo of the paper menu and have it typed into the builder below (only when a Claude API key is set).
-const menuPhoto = () => html`<div class="mb-photo" data-mb-photo><label class="btn sm"><span>📷 Fill from a photo of your menu</span><input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" multiple hidden data-mb-photo-file></label>
-  <p class="hint" data-mb-photo-status aria-live="polite">Take a photo of your paper menu, or choose up to 4 photos or a PDF. We'll type it in below for you to check before you save.</p></div>`;
 const menuField = d => html`<details class="box f full menu-box" ${hasMenu(d) ? 'open' : ''}><summary><b>Menu</b> <span class="hint">${hasMenu(d) ? 'added' : 'optional'}: adds a "${d.menu_label || 'See our menu'}" button</span></summary>
   <p class="hint" style="margin:10px 0 12px">Make a section for each part of your menu, like Drinks or Mains, then add what's in it. Press <b>Enter</b> after a dish to add the next one. Customers tap between your sections.</p>
-  ${cfg.ANTHROPIC_API_KEY ? menuPhoto() : ''}<div class="fgrid">${field('menu_label', 'Button text', d.menu_label, { hint: 'optional', placeholder: 'See our menu' })}</div>
+  <div class="fgrid">${field('menu_label', 'Button text', d.menu_label, { hint: 'optional', placeholder: 'See our menu' })}</div>
   ${menuBuilder(d)}<div class="fgrid" style="margin-top:14px">${field('menu_note', 'Note under the menu', d.menu_note, { full: true, hint: 'optional', placeholder: 'e.g. Please tell us about any allergies before you order.' })}</div></details>`;
 
 // Optional mini game on the public page, for customers waiting for their order.

@@ -22,7 +22,6 @@ const Ref = require('../referral');
 
 const r = express.Router();
 r.use(A.requireAdmin);
-r.post('/menu-photo', require('../menuphoto').handler);
 const adm = (req, title, body) => page(req, title, body, { area: 'admin' });
 const back = (res, to, msg, kind = 'ok') => res.redirect(`${to}${to.includes('?') ? '&' : '?'}${kind}=${encodeURIComponent(msg)}`);
 

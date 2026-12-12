@@ -409,9 +409,6 @@ r.post('/pages/:id/delete', (req, res) => {
   back(res, '/app/pages', 'Page deleted.');
 });
 
-// Read a photo of a paper menu and send back sections and dishes for the menu builder (nothing is saved).
-r.post('/menu-photo', require('../menuphoto').handler);
-
 const wantsJson = req => /json/.test(req.get('accept') || '');
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024, files: 1 } });
 function imageExt(buf) {

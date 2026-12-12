@@ -1,7 +1,7 @@
 // End-to-end test: node test/smoke.js   (uses a throwaway database)
 const os = require('os'), fs = require('fs'), path = require('path'), assert = require('assert');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wt-'));
-Object.assign(process.env, { DATA_DIR: dir, PORT: '0', STRIPE_SECRET_KEY: 'sk_test_dummy', STRIPE_WEBHOOK_SECRET: 'whsec_test', STRIPE_PRICES: 'Monthly:price_m,Yearly:price_y', STRIPE_EXTRA_TAG_PRICES: 'price_xm,price_xy', STRIPE_TAG_SETUP_PRICE: 'price_setup', GRACE_DAYS: '7', GOOGLE_CLIENT_ID: 'gid', GOOGLE_CLIENT_SECRET: 'gsecret', APP_SECRET: 'test-secret-1234567890', TRIPADVISOR_API_KEY: 'ta-key', ANTHROPIC_API_KEY: 'test-anthropic-key' });
+Object.assign(process.env, { DATA_DIR: dir, PORT: '0', STRIPE_SECRET_KEY: 'sk_test_dummy', STRIPE_WEBHOOK_SECRET: 'whsec_test', STRIPE_PRICES: 'Monthly:price_m,Yearly:price_y', STRIPE_EXTRA_TAG_PRICES: 'price_xm,price_xy', STRIPE_TAG_SETUP_PRICE: 'price_setup', GRACE_DAYS: '7', GOOGLE_CLIENT_ID: 'gid', GOOGLE_CLIENT_SECRET: 'gsecret', APP_SECRET: 'test-secret-1234567890', TRIPADVISOR_API_KEY: 'ta-key' });
 
 // Simulate Google's servers. Everything else goes to the real local server.
 const realFetch = globalThis.fetch;
@@ -1163,58 +1163,6 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(PGm.previewHtml(mp, { ...off, menu_rows: [{ t: 'i', name: 'Flat white' }] }).includes('Flat white'), 'live preview shows the menu');
     ok(PGm.renderPage({ ...mp, data: JSON.stringify({ ...off, menu_rows: [{ name: '<script>alert(1)</script>' }] }) }).includes('&lt;script&gt;alert(1)'), 'menu text is escaped');
   }
-  console.log('Menu from a photo');
-  {
-    const MP = require('../src/menuphoto'), cfgm = require('../src/config');
-    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
-    let sent = null, reply = { is_menu: true, sections: [{ h: 'Breakfast', items: [{ name: 'Full Irish', price: '11.50', desc: 'Bacon, sausage & <egg>', diet: '' }, { name: '', price: '2', desc: '', diet: '' }] }, { h: 'Drinks', items: [{ name: 'Latte', price: 'Reg 3.20 / Lg 3.80', desc: '', diet: 'V' }] }, { h: 'Empty', items: [] }] };
-    let stop = 'end_turn';
-    MP._setClient({ beta: { messages: { stream: params => { sent = params; return { finalMessage: async () => ({ stop_reason: stop, content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: JSON.stringify(reply) }] }) }; } } } });
-    const send = async (files, { who = cust, path: pth = '/app/menu-photo', tok } = {}) => {
-      const fd = new FormData(); files.forEach(([b, t, n]) => fd.append('menu', new Blob([b], { type: t }), n));
-      const t = tok === undefined ? await who.csrf('/app/pages/new') : tok;
-      const res = await fetch(base + pth, { method: 'POST', headers: { cookie: who.cookie, accept: 'application/json', 'x-csrf-token': t || '' }, body: fd });
-      return { status: res.status, j: await res.json().catch(() => null) };
-    };
-    const mpg = db.prepare('SELECT id FROM pages WHERE user_id=? ORDER BY id DESC LIMIT 1').get(custId);
-    let q = await cust.req(`/app/pages/${mpg.id}`);
-    ok(q.text_.includes('data-mb-photo') && q.text_.includes('Fill from a photo of your menu'), 'the menu builder offers "Fill from a photo of your menu"');
-    let x = await send([[png, 'image/png', 'menu.png']]);
-    ok(x.status === 200 && x.j.ok && x.j.sections.length === 2 && x.j.sections[0].h === 'Breakfast' && x.j.sections[0].items.length === 1 && x.j.sections[0].items[0].desc === 'Bacon, sausage & <egg>' && x.j.sections[1].items[0].price === 'Reg 3.20 / Lg 3.80', 'a photo comes back as sections and dishes, with blank dishes and empty sections dropped');
-    ok(sent && sent.model === 'claude-opus-5-5' && sent.output_config.format.type === 'json_schema' && sent.messages[0].content[0].type === 'image' && sent.messages[0].content[0].source.media_type === 'image/png' && sent.messages[0].content[0].source.data === png.toString('base64'), 'the photo is sent to Claude as an image with a JSON schema');
-    x = await send([[Buffer.from('%PDF-1.4 fake'), 'application/pdf', 'menu.pdf'], [png, 'image/png', 'p2.png']]);
-    ok(x.j.ok && sent.messages[0].content[0].type === 'document' && sent.messages[0].content[1].type === 'image', 'a PDF and several photos can be sent together');
-    x = await send([[Buffer.from('hello'), 'image/png', 'x.png']]);
-    ok(x.status === 400 && /JPG, PNG or WebP/.test(x.j.error), 'a file that is not a photo or PDF is refused');
-    x = await send([1, 2, 3, 4, 5].map(i => [png, 'image/png', `p${i}.png`]));
-    ok(x.status === 400 && /up to 4/.test(x.j.error), 'more than 4 photos is refused');
-    x = await send([[png, 'image/png', 'menu.png']], { tok: '' });
-    ok(x.status === 403, 'reading a menu needs the form token');
-    reply = { is_menu: false, sections: [] };
-    x = await send([[png, 'image/png', 'cat.png']]);
-    ok(x.status === 422 && /couldn't find a menu/.test(x.j.error), 'a picture that is not a menu gets a friendly message');
-    reply = { is_menu: true, sections: [{ h: 'A', items: [{ name: 'B', price: '1', desc: '', diet: '' }] }] }; stop = 'refusal';
-    x = await send([[png, 'image/png', 'menu.png']]);
-    ok(x.status === 422 && !x.j.ok, 'a declined request gets a friendly message');
-    stop = 'end_turn';
-    MP._setClient({ beta: { messages: { stream: () => ({ finalMessage: async () => { throw new Error('boom'); } }) } } });
-    x = await send([[png, 'image/png', 'menu.png']]);
-    ok(x.status === 502 && /try again/.test(x.j.error), 'an API error gets a friendly message');
-    MP._setClient({ beta: { messages: { stream: () => ({ finalMessage: async () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(reply) }] }) }) } } });
-    x = await send([[png, 'image/png', 'menu.png']], { who: admin, path: '/admin/menu-photo' });
-    ok(x.j && x.j.ok, 'the admin can fill a customer menu from a photo too');
-    for (let i = 0; i < 12; i++) x = await send([[png, 'image/png', 'menu.png']]);
-    ok(x.status === 429, 'menu reading is limited per hour');
-    MP._reset();
-    const big = MP.tidy({ sections: Array.from({ length: 40 }, (_, i) => ({ h: 'S' + i + 'x'.repeat(60), items: Array.from({ length: 10 }, () => ({ name: 'n'.repeat(120), price: '1', desc: '', diet: '' })) })) });
-    ok(big.length <= 30 && big.reduce((a, s) => a + s.items.length, 0) <= 150 && big[0].h.length === 40 && big[0].items[0].name.length === 80, 'a huge result is cut to the menu limits');
-    cfgm.ANTHROPIC_API_KEY = '';
-    q = await cust.req(`/app/pages/${mpg.id}`);
-    x = await send([[png, 'image/png', 'menu.png']]);
-    ok(!q.text_.includes('Fill from a photo') && x.status === 503, 'without an API key the photo button is hidden and the route is off');
-    cfgm.ANTHROPIC_API_KEY = 'test-anthropic-key';
-  }
-
   console.log('Delete customer');
   r = await admin.post(`/admin/customers/${custId}/delete`, { confirm: 'sam@cafe.test' }, `/admin/customers/${custId}`);
   ok(!db.prepare('SELECT 1 FROM users WHERE id=?').get(custId) && db.prepare('SELECT user_id FROM tags WHERE id=?').get(tags[0].id).user_id === null, 'deleting a customer removes data and returns tags to stock');
