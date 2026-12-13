@@ -56,8 +56,10 @@ function parseWifi(d, b) { d.wifi_name = clip(b.wifi_name, 120); d.wifi_password
 
 // Optional menu behind a "See our menu" button: one list of headings and dishes, in order.
 function parseMenu(d, b, errors) {
-  const dish = r => ({ name: clip(r && r.name, 80), price: clip(r && r.price, 20), desc: clip(r && r.desc, 300), diet: clip(r && r.diet, 40) });
-  const filled = r => r.name || r.price || r.desc || r.diet;
+  // A row is a dish, or a sub-heading inside a section (e.g. "Hot drinks" under Drinks): { t: 's', s }.
+  const dish = r => (r && (r.t === 's' || r.sub !== undefined)) ? { t: 's', s: clip(r.s !== undefined ? r.s : r.sub, 40) }
+    : { name: clip(r && r.name, 80), price: clip(r && r.price, 20), desc: clip(r && r.desc, 300), diet: clip(r && r.diet, 40) };
+  const filled = r => r.t === 's' ? r.s : r.name || r.price || r.desc || r.diet;
   let rows = [];
   if (b.menu) {
     // The editor sends sections, each with its dishes: menu[0][h], menu[0][items][0][name]…
@@ -73,9 +75,9 @@ function parseMenu(d, b, errors) {
   d.menu_rows = rows.slice(0, 150);
   d.menu_note = clip(b.menu_note, 300);
   d.menu_label = clip(b.menu_label, 40);
-  if (d.menu_rows.some(r => r.t !== 'h' && !r.name)) errors.push('Every dish on the menu needs a name.');
+  if (d.menu_rows.some(r => !r.t && !r.name)) errors.push('Every dish on the menu needs a name.');
 }
-const hasMenu = d => (d.menu_rows || []).some(r => r.t !== 'h');
+const hasMenu = d => (d.menu_rows || []).some(r => !r.t);
 
 const MAX_XB = 5;
 // A review page's extra buttons. Pages saved before there could be several have just other_label / other_url.
@@ -282,18 +284,20 @@ function menuBuilder(d) {
   const secs = menuSections(d), dishes = secs.reduce((a, x) => a + x.items.filter(r => r.name).length, 0);
   const fold = secs.length > 1 && dishes > 8; // a long menu opens folded, one line per section
   const count = x => { const n = x.items.filter(r => r.name).length; return n === 1 ? '1 dish' : `${n} dishes`; };
+  const sub = (r, si, ki) => html`<div class="mb-it mb-sub"><button type="button" class="mb-g" data-mb-grip aria-label="Move this sub-heading: drag it, or press the up and down arrow keys" title="Drag to move">⠿</button><input type="text" class="mb-s" data-f="sub" name="${si === null ? '' : `menu[${si}][items][${ki}][sub]`}" value="${r.s || ''}" placeholder="Sub-heading, e.g. Hot drinks" aria-label="Sub-heading" maxlength="40"><button type="button" class="mb-x" data-mb-del aria-label="Remove this sub-heading" title="Remove this sub-heading">×</button></div>`;
   const item = (r, si, ki) => {
+    if (r.t === 's') return sub(r, si, ki);
     const n = f => si === null ? '' : `menu[${si}][items][${ki}][${f}]`, more = !!(r.desc || r.diet);
     return html`<div class="mb-it"><button type="button" class="mb-g" data-mb-grip aria-label="Move this dish: drag it, or press the up and down arrow keys" title="Drag to move">⠿</button><input type="text" class="mb-n" data-f="name" name="${n('name')}" value="${r.name || ''}" placeholder="Dish or drink" aria-label="Dish or drink"><input type="text" class="mb-p" data-f="price" name="${n('price')}" value="${r.price || ''}" placeholder="Price" aria-label="Price" inputmode="decimal"><button type="button" class="${more ? 'mb-d on' : 'mb-d'}" data-mb-details aria-expanded="${more ? 'true' : 'false'}" aria-label="Description or dietary info" title="Description or dietary info">i</button><button type="button" class="mb-x" data-mb-del aria-label="Remove this dish" title="Remove this dish">×</button>
       <div class="mb-more" ${more ? '' : 'hidden'}><input type="text" data-f="desc" name="${n('desc')}" value="${r.desc || ''}" placeholder="Description, e.g. With wheaten bread" aria-label="Description"><input type="text" data-f="diet" name="${n('diet')}" value="${r.diet || ''}" placeholder="V, VG, GF" aria-label="Dietary"></div></div>`;
   };
   const section = (x, si, shut) => html`<div class="${shut ? 'mb-sec shut' : 'mb-sec'}"><div class="mb-sh"><button type="button" class="mb-tg" data-mb-toggle aria-expanded="${shut ? 'false' : 'true'}" aria-label="Show or hide this section's dishes" title="Show or hide dishes">▾</button><input type="text" class="mb-h" name="${si === null ? '' : `menu[${si}][h]`}" value="${x.h || ''}" placeholder="Section name, e.g. Drinks" aria-label="Section name"><button type="button" class="mb-ct" data-mb-toggle tabindex="-1">${count(x)}</button><button type="button" class="mb-ib" data-mb-up aria-label="Move this section up" title="Move section up">↑</button><button type="button" class="mb-ib" data-mb-down aria-label="Move this section down" title="Move section down">↓</button><button type="button" class="mb-x" data-mb-delsec aria-label="Remove this section" title="Remove section">×</button></div>
-    <div class="mb-body"><div class="mb-items">${x.items.map((r, ki) => item(r, si, ki))}</div><button type="button" class="mb-add" data-mb-additem>+ Add dish</button></div></div>`;
+    <div class="mb-body"><div class="mb-items">${x.items.map((r, ki) => item(r, si, ki))}</div><div class="mb-adds"><button type="button" class="mb-add" data-mb-additem>+ Add dish</button><button type="button" class="mb-add mb-add2" data-mb-addsub>+ Add sub-heading</button></div></div></div>`;
   return html`<div class="mb" data-mb><div class="mb-top" ${secs.length > 1 ? '' : 'hidden'}><button type="button" class="mb-link" data-mb-all>${fold ? 'Open all sections' : 'Fold all sections'}</button></div><div class="mb-secs">${secs.map((x, si) => section(x, si, fold))}</div>
-    <template data-sec>${section({ h: '', items: [{}] }, null, false)}</template><template data-it>${item({}, null, null)}</template>
+    <template data-sec>${section({ h: '', items: [{}] }, null, false)}</template><template data-it>${item({}, null, null)}</template><template data-sub>${sub({}, null, null)}</template>
     <button type="button" class="btn sm mb-addsec" data-mb-addsec>+ Add a section</button></div>`;
 }
-const menuIntro = html`<p class="hint" style="margin:0 0 12px">A section for each part of your menu, like Drinks or Mains. Press <b>Enter</b> after a dish to add the next one. Tap <b>i</b> to add a description or dietary info, and drag <b>⠿</b> to move a dish. Customers tap between your sections.</p>`;
+const menuIntro = html`<p class="hint" style="margin:0 0 12px">A section for each part of your menu, like Drinks or Mains. Press <b>Enter</b> after a dish to add the next one. Tap <b>i</b> to add a description or dietary info. Use <b>+ Add sub-heading</b> to split a section, e.g. Hot drinks and Cold drinks. Drag <b>⠿</b> to move a dish. Customers tap between your sections.</p>`;
 const menuInner = d => html`<div class="fgrid">${field('menu_label', 'Button text', d.menu_label, { hint: 'optional', placeholder: 'See our menu' })}</div>
   ${menuBuilder(d)}<div class="fgrid" style="margin-top:14px">${field('menu_note', 'Note under the menu', d.menu_note, { full: true, hint: 'optional', placeholder: 'e.g. Please tell us about any allergies before you order.' })}</div>`;
 // In the step-by-step editor the menu has its own tab; in the one-page editor it folds away like the other extras.
@@ -449,6 +453,7 @@ h2{font-size:18px;margin:0 0 6px;font-stretch:108%}
 .mi{padding:12px 0;border-bottom:1px solid var(--line)}.mi:last-child{border:0;padding-bottom:2px}
 .mi-top{display:flex;justify-content:space-between;align-items:baseline;gap:12px}.mi-top b{font-size:16.5px}.mi-p{font-weight:800;white-space:nowrap}
 .mi p{margin:3px 0 0;color:var(--muted);font-size:14.5px}.mi-d{display:inline-block;margin-top:6px;font-size:12px;font-weight:700;letter-spacing:.02em;padding:2px 8px;border-radius:999px;background:var(--soft);color:var(--ink)}
+.mi-sub{margin:18px 0 0;padding:0 0 6px;font-size:13px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);border-bottom:2px solid var(--line)}.mi-sub:first-child{margin-top:4px}.mi-sub+.mi{padding-top:10px}
 .mnote{color:var(--muted);font-size:14.5px;text-align:center;margin:0}
 .ov-x{flex:0 0 40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--soft);color:var(--ink);font-size:22px;line-height:1;cursor:pointer;font-family:inherit}
 .gm{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:16px}
@@ -511,12 +516,14 @@ function menuGroups(d) {
     if (r.t === 'h') groups.push({ h: r.h, items: [] });
     else { if (!groups.length) groups.push({ h: '', items: [] }); groups[groups.length - 1].items.push(r); }
   }
-  return groups.filter(g => g.items.length);
+  // A sub-heading with no dishes after it is left out.
+  return groups.map(g => ({ ...g, items: g.items.filter((r, i) => !r.t || (g.items[i + 1] && !g.items[i + 1].t)) }))
+    .filter(g => g.items.some(r => !r.t));
 }
 // The menu opens over the page. Each heading is a tab; one shows at a time.
 function menuSheet(d) {
   const groups = menuGroups(d), tabs = groups.length > 1;
-  const item = it => html`<div class="mi"><div class="mi-top"><b>${it.name}</b>${it.price ? html`<span class="mi-p">${menuPrice(it.price)}</span>` : ''}</div>${it.desc ? html`<p>${it.desc}</p>` : ''}${it.diet ? html`<span class="mi-d">${it.diet}</span>` : ''}</div>`;
+  const item = it => it.t === 's' ? html`<h4 class="mi-sub">${it.s}</h4>` : html`<div class="mi"><div class="mi-top"><b>${it.name}</b>${it.price ? html`<span class="mi-p">${menuPrice(it.price)}</span>` : ''}</div>${it.desc ? html`<p>${it.desc}</p>` : ''}${it.diet ? html`<span class="mi-d">${it.diet}</span>` : ''}</div>`;
   return html`<div class="mn ov" id="mn" role="dialog" aria-modal="true" aria-labelledby="mn-h" hidden>
   <div class="mn-top"><div class="mn-bar"><h2 id="mn-h">Menu</h2><button type="button" class="ov-x" data-close aria-label="Close the menu">×</button></div>
     ${tabs ? html`<div class="mn-tabs" role="tablist" aria-label="Menu sections">${groups.map((g, i) => html`<button type="button" role="tab" id="mt${i}" aria-controls="mp${i}" aria-selected="${i ? 'false' : 'true'}" data-tab="${i}">${g.h || 'More'}</button>`)}</div>` : html`<div style="height:14px"></div>`}</div>

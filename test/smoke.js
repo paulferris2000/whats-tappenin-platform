@@ -1170,11 +1170,23 @@ globalThis.fetch = async (url, opts = {}) => {
     await cust.post(`/app/pages/${mp.id}`, secForm, `/app/pages/${mp.id}`);
     const sd = JSON.parse(db.prepare('SELECT data FROM pages WHERE id=?').get(mp.id).data).menu_rows;
     ok(JSON.stringify(sd.map(r => r.h || r.name)) === JSON.stringify(['Drinks', 'Latte', 'Mains', 'Ulster fry']) && sd[3].desc === 'The works', 'menu sections save with their dishes, skipping empty ones');
+    {
+      const subForm = { ...secForm, 'menu[0][items][0][sub]': 'Hot drinks', 'menu[0][items][1][name]': 'Latte', 'menu[0][items][1][price]': '3.5',
+        'menu[0][items][2][sub]': 'Cold drinks', 'menu[0][items][3][name]': 'Iced tea', 'menu[0][items][3][price]': '3', 'menu[0][items][4][sub]': 'Empty one', 'menu[0][items][5][sub]': '' };
+      await cust.post(`/app/pages/${mp.id}`, subForm, `/app/pages/${mp.id}`);
+      const sr = JSON.parse(db.prepare('SELECT data FROM pages WHERE id=?').get(mp.id).data).menu_rows;
+      ok(JSON.stringify(sr.map(r => r.h || r.s || r.name)) === JSON.stringify(['Drinks', 'Hot drinks', 'Latte', 'Cold drinks', 'Iced tea', 'Empty one', 'Mains', 'Ulster fry']) && sr[1].t === 's', 'sub-headings save inside a section, in order');
+      const pub = String(PGm.renderPage({ ...mp, data: JSON.stringify({ ...JSON.parse(db.prepare('SELECT data FROM pages WHERE id=?').get(mp.id).data) }) }));
+      ok(pub.includes('<h4 class="mi-sub">Hot drinks</h4>') && pub.includes('<h4 class="mi-sub">Cold drinks</h4>') && !pub.includes('Empty one') && pub.indexOf('Hot drinks') < pub.indexOf('Latte') && pub.indexOf('Latte') < pub.indexOf('Cold drinks'), 'sub-headings show in the menu; one with no dishes after it is left out');
+      const ed = String(PGm.editorSteps('reviews', { menu_rows: sr }));
+      ok(ed.includes('value="Hot drinks"') && ed.includes('data-mb-addsub') && ed.includes('name="menu[0][items][0][sub]"'), 'the menu editor shows sub-headings and a button to add one');
+      await cust.post(`/app/pages/${mp.id}`, secForm, `/app/pages/${mp.id}`);
+    }
     q = await cust.req(`/app/pages/${mp.id}`);
     {
       const big = { menu_rows: [{ t: 'h', h: 'Drinks' }, ...Array.from({ length: 12 }, (_, i) => ({ name: 'Drink ' + i, price: '2' })), { t: 'h', h: 'Food' }, { name: 'Toast', price: '3' }] };
       const st = String(PGm.editorSteps('reviews', big));
-      ok((st.match(/data-mb-grip/g) || []).length === 15, 'every dish (and the blank one to copy) has a handle to move it');
+      ok((st.match(/data-mb-grip/g) || []).length === 16, 'every dish (and the blank dish and sub-heading to copy) has a handle to move it');
       ok(st.includes('data-title="Menu"') && (st.match(/class="mb-sec shut"/g) || []).length === 2 && st.includes('>12 dishes<') && st.includes('>1 dish<') && st.includes('Open all sections'), 'the menu has its own tab, and a long menu opens folded to one line per section with a dish count');
       const small = String(PGm.editorSteps('reviews', { menu_rows: [{ t: 'h', h: 'Drinks' }, { name: 'Tea', price: '2' }] }));
       ok(!small.includes('mb-sec shut') && !/data-title="Anything else\?"[\s\S]*data-mb[\s>]/.test(small), 'a short menu stays open, and the menu is no longer under Anything else?');
