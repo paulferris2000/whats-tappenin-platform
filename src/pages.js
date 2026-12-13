@@ -512,9 +512,9 @@ const extraBtns = (d, { card = false } = {}) => {
   return card ? html`<div class="card">${b}</div>` : b;
 };
 function pageExtras(d = {}) {
-  const menu = hasMenu(d), game = !!d.game;
-  if (!menu && !game) return '';
-  return html`${menu ? menuSheet(d) : ''}${game ? gameDialog() : ''}<script>${raw(EXTRAS_JS)}</script>`;
+  const menu = hasMenu(d), game = !!d.game, wifi = hasWifi(d);
+  if (!menu && !game && !wifi) return '';
+  return html`${wifi ? wifiDialog(d) : ''}${menu ? menuSheet(d) : ''}${game ? gameDialog() : ''}<script>${raw(EXTRAS_JS)}</script>`;
 }
 // Opening and closing, menu tabs, and an original match-the-pairs game (no prizes, nothing to win).
 const EXTRAS_JS = `(function(){var last=null;
@@ -549,12 +549,14 @@ function socialRow(d, go, { card = true } = {}) {
   return card ? html`<div class="card follow"><h2>Follow us</h2>${row}</div>` : row;
 }
 
-function wifiCard(d) {
-  if (!d.wifi_name && !d.wifi_password) return '';
-  return html`<div class="card"><h2>Wi-Fi</h2>
-    ${d.wifi_name ? html`<div class="row"><span>Network</span><b>${d.wifi_name}</b></div>` : ''}
-    ${d.wifi_password ? html`<div class="wifi" style="margin-top:8px"><code>${d.wifi_password}</code><button class="copyb" data-copytext="${d.wifi_password}">Copy</button></div>` : ''}</div>`;
-}
+// Wi-Fi: a button that opens the network and password over the page, so it takes up less room.
+const hasWifi = d => !!(d.wifi_name || d.wifi_password);
+const WIFI_IC = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true" style="vertical-align:-3px;margin-right:8px"><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.6 16a5 5 0 0 1 6.8 0"/><circle cx="12" cy="19.3" r="1.3" fill="currentColor" stroke="none"/></svg>';
+const wifiBtn = d => hasWifi(d) ? html`<button type="button" class="b alt" data-open="wf">${raw(WIFI_IC)}${d.wifi_password ? 'Wi-Fi password' : 'Wi-Fi'}</button>` : '';
+const wifiDialog = d => html`<div class="gm ov" id="wf" role="dialog" aria-modal="true" aria-labelledby="wf-h" hidden><div class="gm-box">
+  <div class="gm-top"><h2 id="wf-h">Wi-Fi</h2><button type="button" class="ov-x" data-close aria-label="Close">×</button></div>
+  ${d.wifi_name ? html`<div class="row" style="margin-top:10px"><span>Network</span><b>${d.wifi_name}</b></div>` : ''}
+  ${d.wifi_password ? html`<div class="wifi" style="margin-top:10px"><code>${d.wifi_password}</code><button class="copyb" data-copytext="${d.wifi_password}">Copy</button></div>` : ''}</div></div>`;
 
 function renderPage(page, { tagCode = '' } = {}) {
   const d = JSON.parse(page.data || '{}');
@@ -572,7 +574,7 @@ function renderPage(page, { tagCode = '' } = {}) {
     if (d.other_url) btns.push(html`<a class="b alt" href="${go('extra')}">${d.other_label || 'Find out more'}</a>`);
     return publicShell(`Review ${d.business || ''}`, d.accent, html`
       <div class="hero">${logo}<h1>${d.business || 'Thanks for visiting'}</h1><p>${d.message || "We'd love to hear about your visit."}</p></div>
-      <div class="wrap"><div class="card"><div class="stars">${STAR}${STAR}${STAR}${STAR}${STAR}</div>${btns}${extraBtns(d)}</div>${wifiCard(d)}${socialRow(d, go)}</div>`, { extras: d, theme: d.theme });
+      <div class="wrap"><div class="card"><div class="stars">${STAR}${STAR}${STAR}${STAR}${STAR}</div>${btns}${wifiBtn(d)}${extraBtns(d)}</div>${socialRow(d, go)}</div>`, { extras: d, theme: d.theme });
   }
   if (page.template === 'card') {
     const tel = v => 'tel:' + String(v).replace(/[^\d+]/g, '');
@@ -602,11 +604,10 @@ function renderPage(page, { tagCode = '' } = {}) {
     return publicShell(d.property || 'Guest guide', d.accent, html`
       <div class="hero">${logo}<h1>${d.property}</h1><p>${d.welcome}</p></div>
       <div class="wrap">
-      ${extraBtns(d, { card: true })}
-      ${d.wifi_pos === 'after' ? '' : wifiCard(d)}
+      ${d.wifi_pos !== 'after' && hasWifi(d) ? html`<div class="card">${wifiBtn(d)}${extraBtns(d)}</div>` : extraBtns(d, { card: true })}
       ${d.checkin || d.checkout ? html`<div class="card">${d.checkin ? html`<div class="row"><span>Check-in</span><b>${d.checkin}</b></div>` : ''}${d.checkout ? html`<div class="row"><span>Check-out</span><b>${d.checkout}</b></div>` : ''}</div>` : ''}
       ${(d.sections || []).map(s => html`<div class="card sec"><h2>${s.title}</h2><p>${s.body}</p></div>`)}
-      ${d.wifi_pos === 'after' ? wifiCard(d) : ''}
+      ${d.wifi_pos === 'after' && hasWifi(d) ? html`<div class="card">${wifiBtn(d)}</div>` : ''}
       ${d.contact_phone || d.contact_email ? html`<div class="card"><h2>Need anything?</h2>
         ${d.contact_phone ? html`<a class="b" href="tel:${d.contact_phone.replace(/[^\d+]/g, '')}">Call your host</a>` : ''}
         ${d.contact_email ? html`<a class="b alt" href="mailto:${d.contact_email}">Email your host</a>` : ''}</div>` : ''}
@@ -618,7 +619,7 @@ function renderPage(page, { tagCode = '' } = {}) {
   // links
   return publicShell(d.title || 'Links', d.accent, html`
     <div class="hero">${logo}<h1>${d.title}</h1>${d.subtitle ? html`<p>${d.subtitle}</p>` : ''}</div>
-    <div class="wrap"><div class="card">${(d.links || []).map((l, i) => html`<a class="b ${i ? 'alt' : ''}" href="${go('link-' + i)}">${l.label}</a>`)}${extraBtns(d)}</div>${wifiCard(d)}${socialRow(d, go)}</div>`, { extras: d, theme: d.theme });
+    <div class="wrap"><div class="card">${(d.links || []).map((l, i) => html`<a class="b ${i ? 'alt' : ''}" href="${go('link-' + i)}">${l.label}</a>`)}${wifiBtn(d)}${extraBtns(d)}</div>${socialRow(d, go)}</div>`, { extras: d, theme: d.theme });
 }
 
 // Where a /go/ click should land. Returns URL or null.

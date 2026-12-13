@@ -1170,6 +1170,11 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(one.includes('See our menu') && !one.includes('role="tab"') && one.includes('£2.00'), 'a menu with no headings shows as one list');
     const pr = PGm.renderPage({ ...mp, data: JSON.stringify({ ...off, menu_rows: [{ name: 'Steak', price: '26' }, { name: 'Colour', price: 'from £55' }, { name: 'Fish', price: '£4 / £6' }] }) });
     ok(pr.includes('£26.00') && pr.includes('from £55.00') && pr.includes('£4 / £6'), 'menu prices always show two decimal places');
+    const wf = PGm.renderPage({ ...mp, data: JSON.stringify({ ...off, wifi_name: 'Willow-Guest', wifi_password: 'sour<dough>' }) });
+    ok(wf.includes('data-open="wf"') && wf.includes('Wi-Fi password</button>') && wf.includes('id="wf"') && wf.includes('sour&lt;dough&gt;') && !wf.includes('<h2>Wi-Fi</h2>'), 'Wi-Fi is a button that opens the network and password');
+    ok(wf.indexOf('data-open="wf"') < wf.indexOf('</div>', wf.indexOf('Review us on Google')), 'Wi-Fi button sits with the main buttons');
+    for (const t of ['links', 'guide']) { const h = PGm.renderPage({ ...mp, template: t, data: JSON.stringify({ title: 'C', property: 'B', wifi_password: 'pw123', wifi_pos: t === 'guide' ? 'after' : '' }) }); ok(h.includes('data-open="wf"') && h.includes('pw123') && h.includes('EXTRAS') === false && h.includes("getElementById(id)"), `${t} pages: Wi-Fi button opens`); }
+    ok(!PGm.renderPage({ ...mp, data: JSON.stringify(off) }).includes('data-open="wf"'), 'no Wi-Fi, no Wi-Fi button');
     for (const t of ['card', 'guide', 'links']) { const h = PGm.renderPage({ ...mp, template: t, data: JSON.stringify({ name: 'A', property: 'B', title: 'C', game: true, menu_rows: [{ name: 'Tea' }], socials: { instagram: 'https://instagram.com/x' } }) }); ok(h.includes('Bored? Play a quick game') && h.indexOf('data-open="gm"') < h.indexOf('aria-label="Instagram"'), `${t} pages can have the menu and game too, above the socials`); }
     ok(PGm.previewHtml(mp, { ...off, menu_rows: [{ t: 'i', name: 'Flat white' }] }).includes('Flat white'), 'live preview shows the menu');
     ok(PGm.renderPage({ ...mp, data: JSON.stringify({ ...off, menu_rows: [{ name: '<script>alert(1)</script>' }] }) }).includes('&lt;script&gt;alert(1)'), 'menu text is escaped');
