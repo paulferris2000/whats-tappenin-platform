@@ -308,6 +308,8 @@ const menuField = (d, { step = false } = {}) => step ? html`<div class="f full m
   : html`<details class="box f full menu-box" ${hasMenu(d) ? 'open' : ''}><summary><b>Menu</b> <span class="hint">${hasMenu(d) ? 'added' : 'optional'}: adds a "${d.menu_label || 'See our menu'}" button</span></summary>${menuIntro}${menuInner(d)}</details>`;
 
 // Optional mini game on the public page, for customers waiting for their order.
+// Less-used options fold away so the first visit shows less; open when something in them is filled in.
+const moreOptions = (d, what, body, open) => html`<details class="box f full more-opts" ${open ? 'open' : ''}><summary><b>More options</b> <span class="hint">${what}</span></summary><div class="fgrid" style="margin-top:12px">${body}</div></details>`;
 const gameField = d => html`<label class="check f full game-opt"><input type="checkbox" name="game" value="1" ${d.game ? 'checked' : ''}><span><b>Mini game</b> <span class="hint">adds a "Bored? Play a quick game" button: a simple match-the-pairs game for customers while they wait</span></span></label>`;
 
 // The review page's extra buttons (e.g. Gift vouchers, Book a table): none until "+ Add a button", up to MAX_XB, movable.
@@ -333,31 +335,31 @@ function editorSteps(template, d = {}, { logo = '', photo = '', logoUrls = null 
       ${field('tripadvisor_url', 'Tripadvisor review link', d.tripadvisor_url, { full: true, hint: 'optional', placeholder: 'https://www.tripadvisor.co.uk/UserReviewEdit-…' })}`))}
     ${look}
     ${menuStep}
-    ${step('Anything else?', 'Skip this if you like. You can add these any time.', grid(html`${extraButton(d)}${wifiFields(d)}${socialFields(d)}${gameField(d)}`), { optional: true })}`;
+    ${step('Anything else?', 'Extra buttons and social links, plus Wi-Fi and a mini game under More options. All optional: add them any time.', grid(html`${extraButton(d)}${socialFields(d)}${moreOptions(d, 'Wi-Fi and a mini game', html`${wifiFields(d)}${gameField(d)}`, hasWifi(d) || d.game)}`), { optional: true })}`;
   if (template === 'card') return html`
     ${step('Your details', 'What goes on your card. Skip anything you don\'t want to share.', grid(html`${photoBlock(photo, logoUrls || {})}${cardFields(d)}`))}
     ${look}
-    ${menuStep}
-    ${step('Anything else?', 'Social links show as logos on your card.', grid(html`${socialFields(d)}${gameField(d)}`), { optional: true })}`;
+    ${hasMenu(d) ? menuStep : ''}
+    ${step('Anything else?', 'Social links (they show as logos on your card) and a mini game. All optional.', grid(html`${socialFields(d)}${gameField(d)}`), { optional: true })}`;
   if (template === 'guide') return html`
-    ${step('The basics', 'The first thing guests see.', grid(html`${field('property', 'Property name', d.property)}${field('contact_phone', 'Host phone', d.contact_phone, { type: 'tel', hint: 'optional' })}
+    ${step('The basics', 'The first thing guests see.', grid(html`${field('property', 'Property name', d.property, { hint: 'e.g. The Robin\'s Nest' })}${field('contact_phone', 'Host phone', d.contact_phone, { type: 'tel', hint: 'optional' })}
       ${field('welcome', 'Welcome message', d.welcome, { full: true, area: true })}${field('contact_email', 'Host email', d.contact_email, { type: 'email', hint: 'optional' })}`))}
     ${step('Wi-Fi and check-in', 'The things guests ask about most.', grid(html`${field('wifi_name', 'Wi-Fi network', d.wifi_name)}${field('wifi_password', 'Wi-Fi password', d.wifi_password)}${wifiPos(d)}
       ${field('checkin', 'Check-in', d.checkin, { placeholder: 'From 3pm' })}${field('checkout', 'Check-out', d.checkout, { placeholder: 'By 11am' })}`))}
     ${step('Sections', 'House rules, heating, bins, local tips. Use the arrows to change the order.', guideSections(d))}
     ${look}
     ${menuStep}
-    ${step('Anything else?', 'Skip this if you like. You can add these any time.', grid(html`${guideReviews(d)}${socialFields(d)}${gameField(d)}`), { optional: true })}`;
+    ${step('Anything else?', 'Review links, social links and a mini game. All optional: add them any time.', grid(html`${guideReviews(d)}${socialFields(d)}${gameField(d)}`), { optional: true })}`;
   if (template === 'links') return html`
-    ${step('Title and buttons', 'Add a button for each place you want people to go.', html`${grid(html`${field('title', 'Title', d.title)}${field('subtitle', 'Subtitle', d.subtitle, { hint: 'optional' })}`)}${linkButtons(d)}`)}
+    ${step('Title and buttons', 'Add a button for each place you want people to go.', html`${grid(html`${field('title', 'Title', d.title, { hint: 'usually your business name' })}${field('subtitle', 'Subtitle', d.subtitle, { hint: 'optional' })}`)}${linkButtons(d)}`)}
     ${look}
     ${menuStep}
-    ${step('Anything else?', 'Skip this if you like. You can add these any time.', grid(html`${wifiFields(d)}${socialFields(d)}${gameField(d)}`), { optional: true })}`;
+    ${step('Anything else?', 'Wi-Fi, social links and a mini game. All optional: add them any time.', grid(html`${wifiFields(d)}${socialFields(d)}${gameField(d)}`), { optional: true })}`;
   return editorFields(template, d, { logo, logoUrls });
 }
 
 function editorFields(template, d = {}, { logo = '', photo = '', logoUrls = null } = {}) {
-  const extras = (more = '') => html`<h3 class="f full ed-h">Optional extras <span class="hint">open any you want to use</span></h3>${more}${menuField(d)}${socialFields(d)}${gameField(d)}${themePicker(d, { logo, collapse: true, logoUrls })}`;
+  const extras = (more = '', { menu = true } = {}) => html`<h3 class="f full ed-h">Optional extras <span class="hint">open any you want to use</span></h3>${more}${menu || hasMenu(d) ? menuField(d) : ''}${socialFields(d)}${gameField(d)}${themePicker(d, { logo, collapse: true, logoUrls })}`;
   const common = extras();
   if (template === 'direct') return html`<div class="fgrid">${field('url', 'Web address the tag opens', ((d.links || [])[0] || {}).url, { full: true, placeholder: 'https://…', hint: 'e.g. a booking page, PDF menu or website' })}</div>
     <p class="hint">Tip: for Google or Tripadvisor reviews, a Review page works better. You'll also see how many people clicked through to review.</p>`;
@@ -372,11 +374,11 @@ function editorFields(template, d = {}, { logo = '', photo = '', logoUrls = null
   if (template === 'card') {
     return html`<div class="fgrid">
     ${photoBlock(photo, logoUrls || {})}${cardFields(d)}
-    ${common}</div>`;
+    ${extras('', { menu: false })}</div>`;
   }
   if (template === 'guide') {
     return html`<div class="fgrid">
-    ${field('property', 'Property name', d.property)}${field('contact_phone', 'Host phone', d.contact_phone, { type: 'tel', hint: 'optional' })}
+    ${field('property', 'Property name', d.property, { hint: 'e.g. The Robin\'s Nest' })}${field('contact_phone', 'Host phone', d.contact_phone, { type: 'tel', hint: 'optional' })}
     ${field('welcome', 'Welcome message', d.welcome, { full: true, area: true })}
     ${field('wifi_name', 'Wi-Fi network', d.wifi_name)}${field('wifi_password', 'Wi-Fi password', d.wifi_password)}
     ${wifiPos(d)}
@@ -387,7 +389,7 @@ function editorFields(template, d = {}, { logo = '', photo = '', logoUrls = null
     ${guideSections(d)}`;
   }
   if (template === 'links') {
-    return html`<div class="fgrid">${field('title', 'Title', d.title)}${field('subtitle', 'Subtitle', d.subtitle, { hint: 'optional' })}</div>
+    return html`<div class="fgrid">${field('title', 'Title', d.title, { hint: 'usually your business name' })}${field('subtitle', 'Subtitle', d.subtitle, { hint: 'optional' })}</div>
     <h3 style="margin:8px 0 10px">Buttons <span class="hint">in the order they appear</span></h3>
     ${linkButtons(d)}
     <div class="fgrid" style="margin-top:18px">${extras(wifiFields(d))}</div>`;

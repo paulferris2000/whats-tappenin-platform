@@ -1156,8 +1156,9 @@ globalThis.fetch = async (url, opts = {}) => {
     const names = h => new Set([...String(h).matchAll(/name="([^"]+)"/g)].map(m => m[1]));
     for (const t of ['reviews', 'card', 'guide', 'links']) {
       const a = names(PGm.editorSteps(t, {})), b = names(PGm.editorFields(t, {}));
-      ok(a.size === b.size && [...a].every(n => b.has(n)) && a.has('game') && a.has('menu[0][items][0][name]') && a.has('menu[0][h]'), `${t}: step-by-step and full editor have the same fields, menu and game included`);
+      ok(a.size === b.size && [...a].every(n => b.has(n)) && a.has('game') && (t === 'card' ? !a.has('menu[0][h]') : a.has('menu[0][items][0][name]') && a.has('menu[0][h]')), `${t}: step-by-step and full editor have the same fields, game included (menu on all but business cards)`);
     }
+    ok(names(PGm.editorSteps('card', { menu_rows: [{ name: 'Tea' }] })).has('menu[0][h]'), 'a business card that already has a menu still shows it');
     const form = { business: 'Willow Café', google_url: 'https://g.page/r/abc/review', 'socials[instagram]': 'https://instagram.com/willow', menu_note: 'Tell us about any allergies.', game: '1',
       'menu_rows[0][t]': 'h', 'menu_rows[0][h]': 'Drinks', 'menu_rows[1][t]': 'i', 'menu_rows[1][name]': 'Flat white', 'menu_rows[1][price]': '3.2',
       'menu_rows[2][t]': 'h', 'menu_rows[2][h]': 'Mains', 'menu_rows[3][t]': 'i', 'menu_rows[3][name]': 'Soup of the day', 'menu_rows[3][price]': '5.5', 'menu_rows[3][desc]': 'With wheaten bread', 'menu_rows[3][diet]': 'V',
