@@ -1095,6 +1095,14 @@ globalThis.fetch = async (url, opts = {}) => {
   }
   console.log('Sales team');
   {
+    const scfg = require('../src/config');
+    let off = await admin.req('/admin/sales');
+    ok(off.status === 302 && off.headers.get('location') === '/admin', 'sales team is switched off by default and its pages go back to the overview');
+    off = await admin.req('/admin');
+    ok(!off.text_.includes('href="/admin/sales"'), 'the admin menu hides Sales team while it is off');
+    off = await admin.req('/admin/customers/new');
+    ok(!off.text_.includes('Referred by') && off.text_.includes('name="referred_by"'), 'the Referred by box is hidden but kept while sales team is off');
+    scfg.SALES_TEAM = true;
     let q = await admin.post('/admin/sales', { name: 'Harry Biggerstaff', email: 'harry@sales.test', phone: '07700 900111' }, '/admin/sales');
     const sp = db.prepare("SELECT * FROM salespeople WHERE name='Harry Biggerstaff'").get();
     ok(q.status === 302 && sp && sp.slug === 'harry' && q.headers.get('location').startsWith(`/admin/sales/${sp.id}`), 'admin adds a salesperson and gets a short link code');
@@ -1124,6 +1132,7 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(sp2.name === 'Harry B' && sp2.slug === 'harry' && sp2.active === 0, 'renaming keeps the link code and unticking marks them inactive');
     q = await cust.req('/admin/sales');
     ok(q.status === 302 || q.status === 403 || q.status === 404, "customers can't open the sales team");
+    scfg.SALES_TEAM = false;
   }
   console.log('Menu button and mini game');
   {

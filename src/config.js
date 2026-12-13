@@ -14,6 +14,8 @@ module.exports = {
   SECURE_COOKIES: BASE_URL.startsWith('https://'),
   ALLOW_SIGNUP: bool(env.ALLOW_SIGNUP, true),
   GRACE_DAYS: Number(env.GRACE_DAYS || 7),
+  // Sales team (salespeople with their own QR codes). Switched off for now: set SALES_TEAM=1 to bring it back.
+  SALES_TEAM: bool(env.SALES_TEAM, false),
 
   STRIPE_SECRET_KEY: env.STRIPE_SECRET_KEY || '',
   STRIPE_WEBHOOK_SECRET: env.STRIPE_WEBHOOK_SECRET || '',

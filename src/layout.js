@@ -443,7 +443,7 @@ const NAV = {
 
 function page(req, title, body, { area = 'customer' } = {}) {
   const u = req.user;
-  const items = u && u.role === 'admin' && area === 'admin' ? NAV.admin : NAV.customer.filter(([h]) => h !== '/app/reviews' || require('./reviews').reviewsOn()).concat(u && u.role === 'admin' ? [['/admin', 'Admin portal']] : []);
+  const items = u && u.role === 'admin' && area === 'admin' ? NAV.admin.filter(([h]) => h !== '/admin/sales' || cfg.SALES_TEAM) : NAV.customer.filter(([h]) => h !== '/app/reviews' || require('./reviews').reviewsOn()).concat(u && u.role === 'admin' ? [['/admin', 'Admin portal']] : []);
   const path = req.path === '/' ? req.baseUrl || '/' : req.baseUrl + req.path;
   const isOn = href => href === path || (href !== '/app' && href !== '/admin' && path.startsWith(href));
   const settingsOn = NAV.settings.some(([h]) => isOn(h));

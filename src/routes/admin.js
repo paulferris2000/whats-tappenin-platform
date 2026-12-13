@@ -92,7 +92,7 @@ r.get('/customers', (req, res) => {
   <form class="row" style="margin-bottom:14px" method="get"><input type="search" name="q" value="${q}" placeholder="Search name, business or email" style="max-width:360px" aria-label="Search">${f ? html`<input type="hidden" name="f" value="${f}">` : ''}${ref ? html`<input type="hidden" name="ref" value="${ref}">` : ''}<button class="btn ghost">Search</button></form>
   <nav class="tabs">${tab('', 'All')}${tab('live', 'Live')}${tab('overdue', 'Overdue / unpaid')}${tab('frozen', 'Frozen')}${tab('waiting', 'Awaiting subscription')}${tab('cancelled', 'Cancelled')}</nav>
   <div class="card">${rows.length ? html`<div class="scroll"><table><thead><tr><th>Customer</th><th>Status</th><th>Plan</th><th class="n">Tags</th><th class="n">Taps (30d)</th><th>Can activate tags</th><th class="sm-hide">Joined</th></tr></thead><tbody>
-  ${rows.map(u => html`<tr><td><a href="/admin/customers/${u.id}"><b>${u.business_name || u.name || '(no name)'}</b></a><br><span class="hint">${u.email}</span>${u.referred_by ? html`<br><span class="badge b-mute">via ${Ref.name(u.referred_by)}</span>` : ''}</td><td>${badge(u)}</td>
+  ${rows.map(u => html`<tr><td><a href="/admin/customers/${u.id}"><b>${u.business_name || u.name || '(no name)'}</b></a><br><span class="hint">${u.email}</span>${u.referred_by && cfg.SALES_TEAM ? html`<br><span class="badge b-mute">via ${Ref.name(u.referred_by)}</span>` : ''}</td><td>${badge(u)}</td>
     <td>${u.billing_exempt ? 'Billed manually' : u.plan_name || (u.subscription_status ? billing.SUB_LABEL[u.subscription_status] : '–')}</td><td class="n">${(() => { const i = require('../plans').info(u); return html`${Plans_label(i)}${i.over ? html` <span class="badge b-bad">over</span>` : ''}${u.tags_to_post ? html` <span class="badge b-warn">to post</span>` : ''}`; })()}</td><td class="n">${num(u.taps30)}</td><td>${require('../settings').canActivate(u) ? html`<span class="badge b-ok">Yes</span>` : html`<span class="badge b-mute">No</span>`}${u.self_activation == null ? html` <span class="hint">default</span>` : ''}</td><td>${fmtDate(u.created_at)}</td></tr>`)}
   </tbody></table></div>` : html`<div class="empty">No customers found.</div>`}</div>`));
 });
@@ -101,13 +101,13 @@ r.get('/customers/new', (req, res) => {
   const e = req.query.enquiry ? db.prepare('SELECT * FROM enquiries WHERE id=?').get(Number(req.query.enquiry)) : null;
   const v = e || {};
   res.send(adm(req, 'Add customer', html`<div class="top"><h1>Add a customer</h1></div>
-  ${e ? html`<div class="flash ok">Filled in from ${e.name}'s enquiry${e.referred_by ? html`, referred by <b>${Ref.name(e.referred_by)}</b>` : ''}. It'll be marked "Became a customer".</div>` : ''}
+  ${e ? html`<div class="flash ok">Filled in from ${e.name}'s enquiry${e.referred_by && cfg.SALES_TEAM ? html`, referred by <b>${Ref.name(e.referred_by)}</b>` : ''}. It'll be marked "Became a customer".</div>` : ''}
   <div class="card" style="max-width:640px"><form method="post" action="/admin/customers/new">${csrfField(req)}${e ? html`<input type="hidden" name="enquiry_id" value="${e.id}">` : ''}<div class="fgrid">
     <div class="f"><label for="n">Name</label><input id="n" name="name" value="${v.name || ''}" required></div>
     <div class="f"><label for="b">Business name</label><input id="b" name="business_name" value="${v.business_name || ''}" required maxlength="120"></div>
     <div class="f"><label for="e">Email</label><input id="e" type="email" name="email" value="${v.email || ''}" required></div>
     <div class="f"><label for="p">Phone <span class="hint">optional</span></label><input id="p" type="tel" name="phone" value="${v.phone || ''}"></div>
-    <div class="f"><label for="rb">Referred by <span class="hint">optional</span></label>${salesSelect('rb', v.referred_by)}</div>
+    ${salesField('rb', v.referred_by, html`<span class="hint">optional</span>`)}
     <div class="f full"><span class="lbl" style="font-weight:700;font-size:14px;display:block;margin-bottom:6px">Assign tags <span class="hint">optional: search and tick, or type codes below</span></span>${tagPicker()}
       <input id="tg" name="tags" placeholder="…or type codes, e.g. 7K3QX9B, 9PQ2M4D" style="margin-top:8px" aria-label="Tag codes"></div>
     <div class="f full"><span class="lbl" style="font-weight:700;font-size:14px;display:block;margin-bottom:2px">Review page <span class="hint">optional: add a link and we'll build their review page and point the tags above at it</span></span></div>
@@ -308,7 +308,7 @@ r.get('/customers/:id', async (req, res) => {
       <div class="f"><label for="dbn">Business name</label><input id="dbn" name="business_name" value="${u.business_name}" maxlength="120" required></div>
       <div class="f"><label for="dcn">Contact name</label><input id="dcn" name="name" value="${u.name}" maxlength="120"></div>
       <div class="f"><label for="dph">Phone</label><input id="dph" name="phone" value="${u.phone}" maxlength="40"></div>
-      <div class="f"><label for="drb">Referred by</label>${salesSelect('drb', u.referred_by)}</div></div>
+      ${salesField('drb', u.referred_by)}</div>
       <button class="btn sm">Save details</button></form></details>
   <div class="grid g3">
     <div class="card"><h2>Account status</h2>
@@ -854,7 +854,7 @@ r.get('/enquiries', (req, res) => {
     <div class="chips"><a class="chip ${!view ? 'on' : ''}" href="/admin/enquiries">All <b>${Object.values(counts).reduce((a, b) => a + b, 0)}</b></a>
       ${Object.entries(ENQ_STATUS).map(([k, [l]]) => html`<a class="chip ${view === k ? 'on' : ''}" href="/admin/enquiries?view=${k}">${l} <b>${counts[k] || 0}</b></a>`)}</div>
     <div class="card">${rows.length ? html`<div class="scroll"><table><thead><tr><th>From</th><th>Business</th><th>Interested in</th><th>Message</th><th class="sm-hide">Received</th><th>Status</th></tr></thead><tbody>
-    ${rows.map(e => html`<tr><td><b>${e.name}</b><br><a href="mailto:${e.email}">${e.email}</a>${e.phone ? html`<br><a href="tel:${e.phone}">${e.phone}</a>` : ''}${e.marketing_consent ? html`<br><span class="badge b-ok">Marketing OK</span>` : ''}${e.referred_by ? html`<br><span class="badge b-warn">Referred by ${Ref.name(e.referred_by)}</span>` : ''}</td>
+    ${rows.map(e => html`<tr><td><b>${e.name}</b><br><a href="mailto:${e.email}">${e.email}</a>${e.phone ? html`<br><a href="tel:${e.phone}">${e.phone}</a>` : ''}${e.marketing_consent ? html`<br><span class="badge b-ok">Marketing OK</span>` : ''}${e.referred_by && cfg.SALES_TEAM ? html`<br><span class="badge b-warn">Referred by ${Ref.name(e.referred_by)}</span>` : ''}</td>
       <td>${e.business_name || html`<span class="hint">–</span>`}${e.business_type ? html`<br><span class="hint">${e.business_type}</span>` : ''}</td>
       <td>${e.products || html`<span class="hint">${e.kind === 'contact' ? 'General message' : '–'}</span>`}</td>
       <td style="max-width:340px;white-space:pre-wrap">${e.message || html`<span class="hint">–</span>`}</td>
@@ -883,6 +883,10 @@ function salesSelect(id, current = '') {
   const extra = current && !team.some(t => t.slug === current) ? [{ name: Ref.name(current), slug: current }] : [];
   return html`<select id="${id}" name="referred_by"><option value="">Nobody</option>${[...team, ...extra].map(t => html`<option value="${t.slug}" ${t.slug === current ? 'selected' : ''}>${t.name}${t.active === 0 ? ' (inactive)' : ''}</option>`)}</select>`;
 }
+// The "Referred by" box. While the sales team is switched off it is hidden but keeps any existing value.
+const salesField = (id, current = '', hint = '') => cfg.SALES_TEAM
+  ? html`<div class="f"><label for="${id}">Referred by ${hint}</label>${salesSelect(id, current)}</div>`
+  : html`<input type="hidden" name="referred_by" value="${current || ''}">`;
 // Sign-ups, customers, trials and paying customers for one link code.
 function salesStats(code) {
   const st = { enq: 0, cust: 0, trial: 0, live: 0, month: 0 }, since = new Date(); since.setDate(1); since.setHours(0, 0, 0, 0);
@@ -898,6 +902,8 @@ function salesStats(code) {
 const salesQr = (code, width = 260) => QRCode.toString(Ref.link(code), { type: 'svg', margin: 1, width });
 const getSalesperson = req => db.prepare('SELECT * FROM salespeople WHERE id=?').get(Number(req.params.id));
 
+// Switched off for now (cfg.SALES_TEAM): every sales page goes back to the overview.
+r.use(['/sales', '/referrals'], (req, res, next) => cfg.SALES_TEAM ? next() : res.redirect('/admin'));
 r.get('/referrals', (req, res) => res.redirect('/admin/sales'));
 r.get('/sales', (req, res) => {
   const team = db.prepare('SELECT * FROM salespeople ORDER BY active DESC, name').all();
