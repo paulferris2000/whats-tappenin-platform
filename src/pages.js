@@ -315,7 +315,7 @@ function extraButton(d = {}) {
   const list = reviewButtons(d).slice(0, MAX_XB);
   const row = (x, i) => html`<div class="rep-item xbi"><div class="xbi-top"><span class="xbi-n">Button</span><span class="rep-move"><button type="button" data-rep-up aria-label="Move this button up" title="Move up">↑</button><button type="button" data-rep-down aria-label="Move this button down" title="Move down">↓</button></span><button type="button" class="xbi-x" data-rep-remove aria-label="Remove this button" title="Remove">×</button></div>
     <div class="fgrid">${field(`buttons[${i}][label]`, 'Button text', x.label, { placeholder: 'e.g. Gift vouchers' })}${field(`buttons[${i}][url]`, 'Link', x.url, { placeholder: 'https://…' })}</div></div>`;
-  return html`<div class="f full xb"><span class="lbl xb-h">Extra buttons <span class="hint">optional, up to ${MAX_XB}: e.g. gift vouchers, a menu or booking page</span></span>
+  return html`<div class="f full xb"><span class="lbl xb-h">Extra buttons <span class="hint">optional, up to ${MAX_XB}: e.g. gift vouchers, a booking page or your website. Add your menu in its own Menu section</span></span>
     <div class="rep xbs" data-max="${MAX_XB}">${list.map(row)}<template>${row({}, '__i__')}</template>
     <button type="button" class="btn sm ghost rep-add" data-rep-add>+ Add a button</button><p class="hint rep-full" hidden>That's the most extra buttons a review page can have (${MAX_XB}).</p></div></div>`;
 }
