@@ -385,7 +385,20 @@ globalThis.fetch = async (url, opts = {}) => {
     { const sf = String(PGm.editorFields('reviews', { socials: { instagram: 'https://instagram.com/x' } }));
       ok(sf.includes('data-soc-add') && (sf.match(/name="socials\[\w+\]"/g) || []).length === PGm.SOCIALS.length && /data-soc="instagram" >/.test(sf) && /data-soc="tiktok" hidden/.test(sf), 'social links show only the ones added, with an Add a social link menu for the rest'); }
     { const e0 = String(PGm.editorFields('reviews', {})), e1 = String(PGm.editorFields('reviews', { other_label: 'Gifts', other_url: 'https://x.test' }));
-      ok(/class="fgrid rep-row xb-row" hidden/.test(e0) && /data-xb-add >/.test(e0) && !/xb-row" hidden/.test(e1) && /data-xb-add hidden/.test(e1) && e0.includes('name="other_url"'), 'the extra button is behind "+ Add a button" until used, and shows when set'); }
+      ok(!/name="buttons\[\d+\]\[label\]"/.test(e0) && e0.includes('data-rep-add') && e0.includes('buttons[__i__][url]') && e0.includes('data-max="5"'), 'no extra buttons until "+ Add a button", up to 5');
+      ok((e1.match(/name="buttons\[\d+\]\[label\]"/g) || []).length === 1 && e1.includes('value="Gifts"') && e1.includes('data-rep-up') && e1.includes('data-rep-down'), 'a page saved with one extra button shows it, with move up and down'); }
+    { const mk = n => Object.fromEntries([...Array(n)].map((_, i) => [i, { label: 'B' + i, url: 'https://b' + i + '.test' }]));
+      const r5 = PGm.parseForm('reviews', { business: 'X', google_url: 'https://g.page/r/x/review', buttons: mk(5) });
+      ok(!r5.errors.length && r5.data.buttons.length === 5 && r5.data.other_label === 'B0', 'review page takes 5 extra buttons');
+      ok(PGm.parseForm('reviews', { business: 'X', google_url: 'https://g.page/r/x/review', buttons: mk(6) }).errors.some(e => /up to 5/.test(e)), 'but not 6');
+      ok(!PGm.parseForm('reviews', { business: 'X', buttons: { 0: { label: 'Book', url: 'https://book.test' } } }).errors.length, 'extra buttons alone are enough for a review page');
+      ok(PGm.parseForm('reviews', { business: 'X', google_url: 'https://g.page/r/x/review', buttons: { 0: { label: '', url: '' } } }).data.buttons.length === 0, 'an emptied button row is just dropped');
+      const html5 = PGm.renderPage({ ...p2, template: 'reviews', public_id: 'rv5', data: JSON.stringify(r5.data) });
+      ok([0, 1, 2, 3, 4].every(i => html5.includes('>B' + i + '</a>')) && html5.indexOf('>B3<') < html5.indexOf('>B4<') && html5.includes('/go/rv5/extra"') && html5.includes('/go/rv5/extra-4"'), 'all 5 show, in order, each with its own link');
+      const pg = { template: 'reviews', data: JSON.stringify(r5.data) };
+      ok(PGm.clickTarget(pg, 'extra') === 'https://b0.test/' && PGm.clickTarget(pg, 'extra-3') === 'https://b3.test/' && PGm.clickTarget(pg, 'extra-5') === null, 'each extra button goes to its own link');
+      const old = { template: 'reviews', data: JSON.stringify({ business: 'X', other_label: 'Old', other_url: 'https://old.test' }) };
+      ok(PGm.clickTarget(old, 'extra') === 'https://old.test' && PGm.clickTarget(old, 'other') === 'https://old.test' && PGm.renderPage({ ...p2, ...old }).includes('>Old</a>'), 'pages saved with the old single button still work'); }
     ok(PGm.editorFields('links', {}).toString().includes('name="wifi_password"') && PGm.editorFields('reviews', {}).toString().includes('name="wifi_name"'), 'links and review editors have Wi-Fi fields');
     ok(PGm.renderPage({ ...p2, data: JSON.stringify({ property: 'Sea View', wifi_name: 'SeaNet' }) }).includes('SeaNet'), 'guest guide still shows Wi-Fi');
     const ge = String(PGm.editorFields('guide', { property: 'X', sections: [{ title: 'Bins', body: 'Tuesday' }] }));
@@ -880,7 +893,7 @@ globalThis.fetch = async (url, opts = {}) => {
   {
     const rp = db.prepare("SELECT * FROM pages WHERE user_id=? AND template='reviews'").get(custId);
     let q = await cust.post(`/app/pages/${rp.id}`, { page_name: rp.name, business: 'The Corner Café', google_url: 'https://g.page/r/test/review', other_label: 'Gift vouchers' }, `/app/pages/${rp.id}`);
-    ok(q.status === 400 && q.text_.includes('Add a link for the extra button'), 'extra button needs a link');
+    ok(q.status === 400 && q.text_.includes('Add a link for the &quot;Gift vouchers&quot; button'), 'extra button needs a link');
     await cust.post(`/app/pages/${rp.id}`, { page_name: rp.name, business: 'The Corner Café', google_url: 'https://g.page/r/test/review', other_label: 'Gift vouchers', other_url: 'https://shop.example.com/vouchers' }, `/app/pages/${rp.id}`);
     q = await new Client().req(`/p/${rp.public_id}`);
     ok(q.text_.includes('>Gift vouchers</a>') && !q.text_.includes('Review us on Gift'), 'extra button shows exactly the words typed');

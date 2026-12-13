@@ -77,6 +77,12 @@ function parseMenu(d, b, errors) {
 }
 const hasMenu = d => (d.menu_rows || []).some(r => r.t !== 'h');
 
+const MAX_XB = 5;
+// A review page's extra buttons. Pages saved before there could be several have just other_label / other_url.
+const reviewButtons = d => Array.isArray(d.buttons) ? d.buttons : (d.other_url ? [{ label: d.other_label || 'Find out more', url: d.other_url }] : []);
+// Click target for extra button i: the first keeps its old name so earlier clicks still count for it.
+const xbTarget = i => i ? 'extra-' + i : 'extra';
+
 // Returns { data, errors[] }
 function parseForm(template, b) {
   const errors = [];
@@ -108,11 +114,22 @@ function parseForm(template, b) {
     d.message = clip(b.message, 300);
     d.google_url = url(b.google_url, 'Google review link');
     d.tripadvisor_url = url(b.tripadvisor_url, 'Tripadvisor review link');
-    d.other_label = clip(b.other_label, 40);
-    d.other_url = url(b.other_url, 'Extra button link');
-    if (d.other_label && !d.other_url && !errors.length) errors.push('Add a link for the extra button, or clear its text.');
-    if (d.other_url && !d.other_label) errors.push('Add the words for the extra button, e.g. "Gift vouchers".');
-    if (!d.google_url && !d.tripadvisor_url && !d.other_url) errors.push('Add a Google or Tripadvisor review link, or an extra button.');
+    // Up to MAX_XB extra buttons (gift vouchers, booking, menu…), in the order the customer set.
+    // Older forms and pages sent a single other_label / other_url: still accepted.
+    const raw = b.buttons !== undefined ? asList(b.buttons) : [{ label: b.other_label, url: b.other_url }];
+    d.buttons = [];
+    raw.forEach((x, i) => {
+      const label = clip(x && x.label, 40), u = url(x && x.url, `Link for the ${label ? `"${clip(label, 30)}"` : 'extra'} button`);
+      if (label && !u && !errors.length) errors.push(`Add a link for the "${label}" button, or remove it.`);
+      if (u && !label) errors.push('Add the words for each extra button, e.g. "Gift vouchers".');
+      if (label && u) d.buttons.push({ label, url: u });
+    });
+    if (d.buttons.length > MAX_XB) errors.push(`A review page can have up to ${MAX_XB} extra buttons.`);
+    d.buttons = d.buttons.slice(0, MAX_XB);
+    // the first one is also kept under its old names, for anything that still reads them
+    d.other_label = d.buttons[0] ? d.buttons[0].label : '';
+    d.other_url = d.buttons[0] ? d.buttons[0].url : '';
+    if (!d.google_url && !d.tripadvisor_url && !d.buttons.length) errors.push('Add a Google or Tripadvisor review link, or an extra button.');
     parseWifi(d, b);
   } else if (template === 'card') {
     for (const k of ['name', 'title', 'company', 'phone', 'phone2', 'address']) d[k] = clip(b[k], 120);
@@ -286,12 +303,14 @@ const menuField = (d, { step = false } = {}) => step ? html`<div class="f full m
 // Optional mini game on the public page, for customers waiting for their order.
 const gameField = d => html`<label class="check f full game-opt"><input type="checkbox" name="game" value="1" ${d.game ? 'checked' : ''}><span><b>Mini game</b> <span class="hint">adds a "Bored? Play a quick game" button: a simple match-the-pairs game for customers while they wait</span></span></label>`;
 
-// The review page's one extra button (e.g. Gift vouchers): hidden behind "+ Add a button" until used.
+// The review page's extra buttons (e.g. Gift vouchers, Book a table): none until "+ Add a button", up to MAX_XB, movable.
 function extraButton(d = {}) {
-  const on = !!(d.other_label || d.other_url);
-  return html`<div class="f full xb" data-xb><span class="lbl xb-h">Extra button <span class="hint">optional: e.g. gift vouchers, a menu or booking page</span></span>
-    <div class="fgrid rep-row xb-row" ${on ? '' : 'hidden'}>${field('other_label', 'Button text', d.other_label, { placeholder: 'e.g. Gift vouchers' })}${field('other_url', 'Link', d.other_url, { placeholder: 'https://…' })}<button type="button" class="rep-x" data-xb-remove aria-label="Remove the extra button" title="Remove">×</button></div>
-    <button type="button" class="btn sm ghost" data-xb-add ${on ? 'hidden' : ''}>+ Add a button</button></div>`;
+  const list = reviewButtons(d).slice(0, MAX_XB);
+  const row = (x, i) => html`<div class="rep-item xbi"><div class="xbi-top"><span class="xbi-n">Button</span><span class="rep-move"><button type="button" data-rep-up aria-label="Move this button up" title="Move up">↑</button><button type="button" data-rep-down aria-label="Move this button down" title="Move down">↓</button></span><button type="button" class="xbi-x" data-rep-remove aria-label="Remove this button" title="Remove">×</button></div>
+    <div class="fgrid">${field(`buttons[${i}][label]`, 'Button text', x.label, { placeholder: 'e.g. Gift vouchers' })}${field(`buttons[${i}][url]`, 'Link', x.url, { placeholder: 'https://…' })}</div></div>`;
+  return html`<div class="f full xb"><span class="lbl xb-h">Extra buttons <span class="hint">optional, up to ${MAX_XB}: e.g. gift vouchers, a menu or booking page</span></span>
+    <div class="rep xbs" data-max="${MAX_XB}">${list.map(row)}<template>${row({}, '__i__')}</template>
+    <button type="button" class="btn sm ghost rep-add" data-rep-add>+ Add a button</button><p class="hint rep-full" hidden>That's the most extra buttons a review page can have (${MAX_XB}).</p></div></div>`;
 }
 
 // Step-by-step version of the editor for a brand new page: same fields, one step at a time.
@@ -578,7 +597,7 @@ function renderPage(page, { tagCode = '' } = {}) {
     const btns = [];
     if (d.google_url) btns.push(html`<a class="b" href="${go('google')}">Review us on Google</a>`);
     if (d.tripadvisor_url) btns.push(html`<a class="b ${btns.length ? 'alt' : ''}" href="${go('tripadvisor')}">Review us on Tripadvisor</a>`);
-    if (d.other_url) btns.push(html`<a class="b alt" href="${go('extra')}">${d.other_label || 'Find out more'}</a>`);
+    reviewButtons(d).forEach((x, i) => btns.push(html`<a class="b ${btns.length ? 'alt' : ''}" href="${go(xbTarget(i))}">${x.label}</a>`));
     return publicShell(`Review ${d.business || ''}`, d.accent, html`
       <div class="hero">${logo}<h1>${d.business || 'Thanks for visiting'}</h1><p>${d.message || "We'd love to hear about your visit."}</p></div>
       <div class="wrap"><div class="card"><div class="stars">${STAR}${STAR}${STAR}${STAR}${STAR}</div>${btns}${wifiBtn(d)}${extraBtns(d)}</div>${socialRow(d, go)}</div>`, { extras: d, theme: d.theme });
@@ -635,7 +654,11 @@ function clickTarget(page, target) {
   const sm = /^social-(\w+)$/.exec(target);
   if (sm) return shownSocials(d).includes(sm[1]) ? d.socials[sm[1]] : null;
   // 'other' is the old name of the extra button: links already shared keep working.
-  if (page.template === 'reviews') return ({ google: d.google_url, tripadvisor: d.tripadvisor_url, other: d.other_url, extra: d.other_url })[target] || null;
+  if (page.template === 'reviews') {
+    const xm = /^extra(?:-(\d+))?$/.exec(target), xb = reviewButtons(d);
+    if (xm) { const x = xb[xm[1] ? +xm[1] : 0]; return x ? x.url : null; }
+    return ({ google: d.google_url, tripadvisor: d.tripadvisor_url, other: d.other_url })[target] || null;
+  }
   if (page.template === 'card') {
     if (target === 'website') return d.website || null;
     return null;
@@ -693,4 +716,4 @@ const previewPane = () => html`<div class="card livep"><div class="livep-h"><b>L
   <p class="hint livep-note">This is how it looks on a phone. Remember to save to make your changes live.</p></div>`;
 const previewToggle = () => html`<div class="seg" role="group" aria-label="Edit or preview"><button type="button" class="on" data-seg="edit">Edit</button><button type="button" data-seg="preview">Preview</button></div>`;
 
-module.exports = { editorSteps, savedSocials, withSavedSocials, shownSocials, typeSketch, defaultName, previewHtml, hasPreview, previewPane, previewToggle, SOCIALS, kind, typeName, dbTemplate, directUrl, REAL, hex, THEMES, themeKey, themePicker, logoMatchFields, TEMPLATES, parseForm, editorFields, renderPage, clickTarget, vcard, noticePage, publicShell };
+module.exports = { editorSteps, savedSocials, withSavedSocials, shownSocials, typeSketch, defaultName, previewHtml, hasPreview, previewPane, previewToggle, SOCIALS, kind, typeName, dbTemplate, directUrl, REAL, hex, THEMES, themeKey, themePicker, logoMatchFields, TEMPLATES, parseForm, editorFields, renderPage, clickTarget, reviewButtons, vcard, noticePage, publicShell };
