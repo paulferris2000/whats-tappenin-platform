@@ -1061,6 +1061,7 @@ globalThis.fetch = async (url, opts = {}) => {
     q = await fresh.req('/app/pages/new');
     ok(q.text_.includes('class="ptype"') && q.text_.includes('class="sketch"') && !q.text_.includes('name="name"'), 'page types are picture cards with no name box');
     ok((q.text_.match(/class="ptype"/g) || []).length === 4 && q.text_.includes('value="direct"') && q.text_.includes('Good for gyms'), 'four main page types with clear descriptions, plus a small open-one-address option');
+    { const ad = await admin.req('/admin/customers/' + db.prepare("SELECT id FROM users WHERE role='customer' LIMIT 1").get().id + '/pages/new'); ok((ad.text_.match(/class="card check"/g) || []).length === 4 && ad.text_.includes('value="direct"'), 'admin create-a-page shows the same four types plus the small option'); }
     q = await fresh.post('/app/pages/new', { template: 'reviews' }, '/app/pages/new');
     const fp = db.prepare('SELECT * FROM pages WHERE user_id=?').get(nid);
     ok(q.status === 302 && fp && fp.name === 'Fresh Bakes reviews', 'tapping a page type goes straight to the editor with a name filled in');
