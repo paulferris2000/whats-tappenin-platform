@@ -1115,6 +1115,23 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(fj.ok && fj.places.length === 1 && fj.places[0].reviewUrl === 'https://search.google.com/local/writereview?placeid=ChIJcornercafe1234567', 'searching returns the business with its write-a-review link');
     gcfg.GOOGLE_PLACES_API_KEY = was;
   }
+  console.log('Start from your type of business');
+  {
+    let q = await cust.req('/app/pages/new');
+    ok(q.text_.includes('What kind of business are you?') && q.text_.includes('value="gym" data-page="links"'), 'create a page asks what kind of business it is');
+    q = await cust.post('/app/pages/new', { template: 'links', business_type: 'gym' }, '/app/pages/new');
+    let pg = db.prepare('SELECT * FROM pages WHERE user_id=? ORDER BY id DESC LIMIT 1').get(custId);
+    ok(JSON.stringify(JSON.parse(pg.data).links.map(l => l.label)) === JSON.stringify(['Join now', 'Class timetable', 'Book a class']), 'a gym links page starts with sign-up, timetable and booking buttons');
+    q = await cust.post('/app/pages/new', { template: 'reviews', business_type: 'barber' }, '/app/pages/new');
+    pg = db.prepare('SELECT * FROM pages WHERE user_id=? ORDER BY id DESC LIMIT 1').get(custId);
+    ok(/Happy with the result/.test(JSON.parse(pg.data).message), 'a barber review page starts with a fitting message');
+    q = await cust.post('/app/pages/new', { template: 'guide', business_type: 'stay' }, '/app/pages/new');
+    pg = db.prepare('SELECT * FROM pages WHERE user_id=? ORDER BY id DESC LIMIT 1').get(custId);
+    const PGs = require('../src/pages'), gd = JSON.parse(pg.data);
+    ok(gd.sections.length === 4 && gd.sections[0].title === 'House rules' && !String(PGs.renderPage({ ...pg, data: JSON.stringify({ ...gd, property: 'Sea View' }) })).includes('House rules'), 'a holiday let guide starts with section titles, hidden from guests until they have text');
+    q = await cust.post('/app/pages/new', { template: 'reviews', business_type: 'nonsense' }, '/app/pages/new');
+    ok(q.status === 302, 'an unknown business type is ignored');
+  }
   console.log('Sales team');
   {
     const scfg = require('../src/config');

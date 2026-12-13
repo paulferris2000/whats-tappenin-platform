@@ -327,8 +327,11 @@ r.get('/pages', (req, res) => {
 
 r.get('/pages/new', (req, res) => res.send(page(req, 'New page', html`<div class="top"><h1>Create a page</h1></div>
   <p class="sub" style="margin:-8px 0 18px">Tap the kind of page you want. You can change everything on the next screen.</p>
-  <form method="post" action="/app/pages/new">${csrfField(req)}${Number(req.query.tag) ? html`<input type="hidden" name="tag" value="${Number(req.query.tag)}">` : ''}<div class="ptypes">
-  ${P.CHOICES.map(k => [k, P.TEMPLATES[k]]).map(([k, t]) => html`<button class="ptype" name="template" value="${k}">${P.typeSketch(k)}<span><b>${t.name}</b><span class="hint">${t.desc}</span></span></button>`)}
+  <form method="post" action="/app/pages/new" data-btype-form>${csrfField(req)}${Number(req.query.tag) ? html`<input type="hidden" name="tag" value="${Number(req.query.tag)}">` : ''}
+  <div class="btypes"><span class="lbl">What kind of business are you? <span class="hint">We'll suggest a page and fill in a starting point.</span></span>
+  <div class="chips">${Object.entries(P.BUSINESS_TYPES).map(([k, t]) => html`<label class="chip"><input type="radio" name="business_type" value="${k}" data-page="${t.page}"><span>${t.label}</span></label>`)}<label class="chip"><input type="radio" name="business_type" value="" data-page="" checked><span>Something else</span></label></div></div>
+  <div class="ptypes">
+  ${P.CHOICES.map(k => [k, P.TEMPLATES[k]]).map(([k, t]) => html`<button class="ptype" name="template" value="${k}">${P.typeSketch(k)}<span><b>${t.name}</b><span class="best" hidden>Best for you</span><span class="hint">${t.desc}</span></span></button>`)}
   </div><p class="ptype-skip">Don't need a page? <button class="skipbtn" name="template" value="direct">Make the tag open one web address instead</button> <span class="hint">e.g. your booking site or a PDF menu</span></p></form>`)));
 
 r.post('/pages/new', (req, res) => {
@@ -336,7 +339,8 @@ r.post('/pages/new', (req, res) => {
   if (!template) return back(res, '/app/pages/new', 'Choose a type of page.', 'err');
   const name = A.clip(req.body.name, 80) || P.defaultName(template, req.user, db.prepare('SELECT name FROM pages WHERE user_id=?').all(req.user.id).map(x => x.name));
   if (db.prepare('SELECT COUNT(*) n FROM pages WHERE user_id=?').get(req.user.id).n >= 100) return back(res, '/app/pages', 'Page limit reached.', 'err');
-  const seed = template === 'reviews' ? { business: req.user.business_name } : template === 'card' ? { name: req.user.name, company: req.user.business_name, email: req.user.email } : template === 'guide' ? {} : template === 'direct' ? { direct: true, links: [] } : { title: req.user.business_name };
+  const seed = { ...(template === 'reviews' ? { business: req.user.business_name } : template === 'card' ? { name: req.user.name, company: req.user.business_name, email: req.user.email } : template === 'guide' ? {} : template === 'direct' ? { direct: true, links: [] } : { title: req.user.business_name }),
+    ...P.typeSeed(template, String(req.body.business_type || '')) };
   const info = db.prepare('INSERT INTO pages (public_id, user_id, template, name, data, created_at, updated_at) VALUES (?,?,?,?,?,?,?)')
     .run(A.randomCode(10).toLowerCase(), req.user.id, P.dbTemplate(template), name, JSON.stringify(P.withSavedSocials(db, req.user.id, seed)), Date.now(), Date.now());
   const forTag = Number(req.body.tag) ? db.prepare('SELECT id FROM tags WHERE id=? AND user_id=?').get(Number(req.body.tag), req.user.id) : null;

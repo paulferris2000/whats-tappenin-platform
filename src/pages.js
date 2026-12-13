@@ -10,6 +10,26 @@ const TEMPLATES = {
   card: { name: 'Digital business card', desc: 'Your contact details with a "Save contact" button. Good for meeting people in person.' },
   direct: { name: 'Straight to a link', desc: 'No page: the tag opens one web address, e.g. a booking site or a PDF menu. Taps are still counted.' },
 };
+// "What kind of business are you?" on Create a page: suggests a page type and fills in a friendly starting point.
+// Only wording that is true for any business of that kind: no made-up details. Link buttons start without
+// an address (dropped on save if left empty) and guide sections without text (hidden from guests until written).
+const BUSINESS_TYPES = {
+  cafe: { label: 'Café', page: 'reviews', msg: 'Thanks for calling in! Enjoyed your visit? We\'d love a quick review.', links: ['Order online', 'Opening hours'] },
+  restaurant: { label: 'Restaurant or bar', page: 'reviews', msg: 'Thanks for dining with us! We\'d love to hear what you thought.', links: ['Book a table', 'Order online'] },
+  barber: { label: 'Barber or salon', page: 'reviews', msg: 'Thanks for coming in! Happy with the result? We\'d love a quick review.', links: ['Book an appointment', 'Price list'] },
+  shop: { label: 'Shop', page: 'reviews', msg: 'Thanks for shopping with us! We\'d love to hear what you thought.', links: ['Shop online', 'Opening hours'] },
+  gym: { label: 'Gym or fitness', page: 'links', msg: 'Thanks for training with us! We\'d love to hear what you think.', links: ['Join now', 'Class timetable', 'Book a class'] },
+  hotel: { label: 'Hotel or B&B', page: 'guide', msg: 'Thanks for staying with us! We\'d love to hear about your stay.', links: ['Book your next stay'] },
+  stay: { label: 'Holiday let or glamping', page: 'guide', msg: 'Thanks for staying with us! We\'d love to hear about your stay.', links: ['Book your next stay'] },
+};
+const GUIDE_SECTIONS = ['House rules', 'Heating and hot water', 'Bins and recycling', 'Local tips'];
+function typeSeed(template, type) {
+  const t = BUSINESS_TYPES[type]; if (!t) return {};
+  if (template === 'reviews') return { message: t.msg };
+  if (template === 'links') return { links: t.links.map(label => ({ label, url: '' })) };
+  if (template === 'guide') return { sections: GUIDE_SECTIONS.map(title => ({ title, body: '' })) };
+  return {};
+}
 // The four main page types, in the order they are offered. "Straight to a link" is a small option under them.
 const CHOICES = ['reviews', 'links', 'guide', 'card'];
 // "Straight to a link" is stored as a links page with direct:true (no schema change needed).
@@ -353,7 +373,7 @@ function editorSteps(template, d = {}, { logo = '', photo = '', logoUrls = null 
       ${field('welcome', 'Welcome message', d.welcome, { full: true, area: true })}${field('contact_email', 'Host email', d.contact_email, { type: 'email', hint: 'optional' })}`))}
     ${step('Wi-Fi and check-in', 'The things guests ask about most.', grid(html`${field('wifi_name', 'Wi-Fi network', d.wifi_name)}${field('wifi_password', 'Wi-Fi password', d.wifi_password)}${wifiPos(d)}
       ${field('checkin', 'Check-in', d.checkin, { placeholder: 'From 3pm' })}${field('checkout', 'Check-out', d.checkout, { placeholder: 'By 11am' })}`))}
-    ${step('Sections', 'House rules, heating, bins, local tips. Use the arrows to change the order.', guideSections(d))}
+    ${step('Sections', 'House rules, heating, bins, local tips. Use the arrows to change the order. A section only shows to guests once it has some text.', guideSections(d))}
     ${look}
     ${menuStep}
     ${step('Anything else?', 'Review links, social links and a mini game. All optional: add them any time.', grid(html`${guideReviews(d)}${socialFields(d)}${gameField(d)}`), { optional: true })}`;
@@ -651,7 +671,7 @@ function renderPage(page, { tagCode = '' } = {}) {
       <div class="wrap">
       ${d.wifi_pos !== 'after' && hasWifi(d) ? html`<div class="card">${wifiBtn(d)}${extraBtns(d)}</div>` : extraBtns(d, { card: true })}
       ${d.checkin || d.checkout ? html`<div class="card">${d.checkin ? html`<div class="row"><span>Check-in</span><b>${d.checkin}</b></div>` : ''}${d.checkout ? html`<div class="row"><span>Check-out</span><b>${d.checkout}</b></div>` : ''}</div>` : ''}
-      ${(d.sections || []).length ? html`<div class="card secs">${d.sections.map(s => html`<details class="sec"><summary>${s.title}</summary><p>${s.body}</p></details>`)}</div>` : ''}
+      ${(d.sections || []).some(s => s.body) ? html`<div class="card secs">${d.sections.filter(s => s.body).map(s => html`<details class="sec"><summary>${s.title}</summary><p>${s.body}</p></details>`)}</div>` : ''}
       ${d.wifi_pos === 'after' && hasWifi(d) ? html`<div class="card">${wifiBtn(d)}</div>` : ''}
       ${d.contact_phone || d.contact_email ? html`<div class="card"><h2>Need anything?</h2>
         ${d.contact_phone ? html`<a class="b" href="tel:${d.contact_phone.replace(/[^\d+]/g, '')}">Call your host</a>` : ''}
@@ -735,4 +755,4 @@ const previewPane = () => html`<div class="card livep"><div class="livep-h"><b>L
   <p class="hint livep-note">This is how it looks on a phone. Remember to save to make your changes live.</p></div>`;
 const previewToggle = () => html`<div class="seg" role="group" aria-label="Edit or preview"><button type="button" class="on" data-seg="edit">Edit</button><button type="button" data-seg="preview">Preview</button></div>`;
 
-module.exports = { CHOICES, editorSteps, savedSocials, withSavedSocials, shownSocials, typeSketch, defaultName, previewHtml, hasPreview, previewPane, previewToggle, SOCIALS, kind, typeName, dbTemplate, directUrl, REAL, hex, THEMES, themeKey, themePicker, logoMatchFields, TEMPLATES, parseForm, editorFields, renderPage, clickTarget, reviewButtons, vcard, noticePage, publicShell };
+module.exports = { CHOICES, BUSINESS_TYPES, typeSeed, editorSteps, savedSocials, withSavedSocials, shownSocials, typeSketch, defaultName, previewHtml, hasPreview, previewPane, previewToggle, SOCIALS, kind, typeName, dbTemplate, directUrl, REAL, hex, THEMES, themeKey, themePicker, logoMatchFields, TEMPLATES, parseForm, editorFields, renderPage, clickTarget, reviewButtons, vcard, noticePage, publicShell };
