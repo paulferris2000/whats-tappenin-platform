@@ -389,6 +389,13 @@ const PUB_CSS = `
 .row span{color:var(--muted)}.row b{text-align:right;overflow-wrap:anywhere}.row a{color:var(--ink)}
 h2{font-size:18px;margin:0 0 6px;font-stretch:108%}
 .sec p{white-space:pre-line;margin:0;color:var(--ink);opacity:.85}
+.secs{padding-top:4px;padding-bottom:4px}
+.secs .sec+.sec{border-top:1px solid var(--line)}
+.sec summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 0;font-weight:700;font-size:17px;cursor:pointer}
+.sec summary::-webkit-details-marker{display:none}
+.sec summary::after{content:"";flex:none;width:9px;height:9px;border-right:2.5px solid currentColor;border-bottom:2.5px solid currentColor;transform:rotate(45deg);margin:-4px 4px 0;opacity:.6;transition:transform .2s}
+.sec[open] summary::after{transform:rotate(-135deg);margin-top:4px}
+.sec[open] p{padding-bottom:16px}
 .wifi{display:flex;gap:8px;align-items:center}.wifi code{flex:1;font-size:17px;background:var(--soft);padding:10px 12px;border-radius:10px;overflow-wrap:anywhere}
 .copyb{border:0;background:var(--btn);color:var(--btnink);border-radius:10px;padding:10px 14px;font-weight:700;cursor:pointer;font-family:inherit}
 .soc{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:6px}.soc a{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;text-decoration:none;transition:transform .15s}.soc a:active{transform:scale(.92)}.soc svg{width:24px;height:24px}
@@ -606,7 +613,7 @@ function renderPage(page, { tagCode = '' } = {}) {
       <div class="wrap">
       ${d.wifi_pos !== 'after' && hasWifi(d) ? html`<div class="card">${wifiBtn(d)}${extraBtns(d)}</div>` : extraBtns(d, { card: true })}
       ${d.checkin || d.checkout ? html`<div class="card">${d.checkin ? html`<div class="row"><span>Check-in</span><b>${d.checkin}</b></div>` : ''}${d.checkout ? html`<div class="row"><span>Check-out</span><b>${d.checkout}</b></div>` : ''}</div>` : ''}
-      ${(d.sections || []).map(s => html`<div class="card sec"><h2>${s.title}</h2><p>${s.body}</p></div>`)}
+      ${(d.sections || []).length ? html`<div class="card secs">${d.sections.map(s => html`<details class="sec"><summary>${s.title}</summary><p>${s.body}</p></details>`)}</div>` : ''}
       ${d.wifi_pos === 'after' && hasWifi(d) ? html`<div class="card">${wifiBtn(d)}</div>` : ''}
       ${d.contact_phone || d.contact_email ? html`<div class="card"><h2>Need anything?</h2>
         ${d.contact_phone ? html`<a class="b" href="tel:${d.contact_phone.replace(/[^\d+]/g, '')}">Call your host</a>` : ''}

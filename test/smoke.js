@@ -1029,6 +1029,7 @@ globalThis.fetch = async (url, opts = {}) => {
     const { data } = P.parseForm('guide', { property: 'Stay', wifi_name: 'Net', wifi_pos: 'after', sections: [{ title: 'Alpha', body: 'a' }, { title: 'Beta', body: 'b' }] });
     const html = String(P.renderPage({ id: 1, template: 'guide', name: 'Stay', data: JSON.stringify(data) }));
     ok(data.wifi_pos === 'after' && html.indexOf('Wi-Fi') > html.indexOf('Beta'), 'Wi-Fi can go after the sections');
+    ok((html.match(/<details class="sec"><summary>/g) || []).length === 2 && html.includes('<summary>Alpha</summary><p>a</p>') && (html.match(/class="card secs"/g) || []).length === 1, 'guide sections are one list; each opens when tapped');
     const top = String(P.renderPage({ id: 1, template: 'guide', name: 'Stay', data: JSON.stringify({ ...data, wifi_pos: '' }) }));
     ok(top.indexOf('Wi-Fi') < top.indexOf('Alpha'), 'Wi-Fi stays near the top by default');
     ok(P.parseForm('guide', { property: 'S', wifi_pos: 'sideways' }).data.wifi_pos === '', 'only known Wi-Fi positions are kept');
