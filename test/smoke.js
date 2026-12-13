@@ -1060,6 +1060,7 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(q.text_.includes('class="now"') && q.text_.includes('href="/app/billing"'), 'checklist highlights the next step with a button');
     q = await fresh.req('/app/pages/new');
     ok(q.text_.includes('class="ptype"') && q.text_.includes('class="sketch"') && !q.text_.includes('name="name"'), 'page types are picture cards with no name box');
+    ok((q.text_.match(/class="ptype"/g) || []).length === 4 && q.text_.includes('value="direct"') && q.text_.includes('Good for gyms'), 'four main page types with clear descriptions, plus a small open-one-address option');
     q = await fresh.post('/app/pages/new', { template: 'reviews' }, '/app/pages/new');
     const fp = db.prepare('SELECT * FROM pages WHERE user_id=?').get(nid);
     ok(q.status === 302 && fp && fp.name === 'Fresh Bakes reviews', 'tapping a page type goes straight to the editor with a name filled in');

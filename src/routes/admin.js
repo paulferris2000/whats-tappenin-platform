@@ -422,7 +422,7 @@ r.get('/customers/:id/pages/new', (req, res) => {
   const u = getCustomer(req); if (!u) return res.status(404).send('Not found');
   res.send(adm(req, 'New page', html`<div class="top"><div><h1>Create a page</h1><p class="sub">For ${u.business_name || u.name || u.email}</p></div><a class="btn ghost" href="/admin/customers/${u.id}">Back to customer</a></div>
   <form method="post" action="/admin/customers/${u.id}/pages/new">${csrfField(req)}<div class="grid g2">
-  ${Object.entries(P.TEMPLATES).map(([k, t], i) => html`<label class="card check" style="cursor:pointer;margin:0"><input type="radio" name="template" value="${k}" ${k === 'card' ? 'checked' : ''}><span><b>${t.name}</b><br><span class="hint">${t.desc}</span></span></label>`)}
+  ${[...P.CHOICES, 'direct'].map(k => [k, P.TEMPLATES[k]]).map(([k, t], i) => html`<label class="card check" style="cursor:pointer;margin:0"><input type="radio" name="template" value="${k}" ${k === 'card' ? 'checked' : ''}><span><b>${t.name}</b><br><span class="hint">${t.desc}</span></span></label>`)}
   </div><div class="card" style="margin-top:18px;max-width:560px"><div class="f"><label for="n">Page name <span class="hint">the customer sees this in their portal</span></label><input id="n" name="name" required maxlength="80" placeholder="e.g. Sam's contact card"></div><button class="btn">Continue</button></div></form>`));
 });
 r.post('/customers/:id/pages/new', (req, res) => {

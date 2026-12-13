@@ -4,12 +4,14 @@ const { cleanUrl, clip, validEmail } = require('./auth');
 const cfg = require('./config');
 
 const TEMPLATES = {
-  reviews: { name: 'Review page', desc: 'Sends customers to your Google or Tripadvisor review page.' },
-  card: { name: 'Digital business card', desc: 'Contact details with a "Save contact" button.' },
-  guide: { name: 'Guest guide', desc: 'Wi-Fi, check-in, house rules and info for Airbnb or hotel guests.' },
-  links: { name: 'Links page', desc: 'A list of buttons linking anywhere you like, plus your Wi-Fi if you want it.' },
-  direct: { name: 'Straight to a link', desc: 'The tag opens one web address directly, e.g. a booking page or a PDF menu. Taps are still counted.' },
+  reviews: { name: 'Review page', desc: 'Gets you more Google and Tripadvisor reviews. Good for cafés, restaurants, barbers and shops.' },
+  links: { name: 'Links page', desc: 'Several buttons on one page, e.g. sign up, timetable, booking and Instagram. Good for gyms, salons and shops.' },
+  guide: { name: 'Guest guide', desc: 'Wi-Fi, check-in, house rules and local tips in one place. Good for holiday lets, glamping and B&Bs.' },
+  card: { name: 'Digital business card', desc: 'Your contact details with a "Save contact" button. Good for meeting people in person.' },
+  direct: { name: 'Straight to a link', desc: 'No page: the tag opens one web address, e.g. a booking site or a PDF menu. Taps are still counted.' },
 };
+// The four main page types, in the order they are offered. "Straight to a link" is a small option under them.
+const CHOICES = ['reviews', 'links', 'guide', 'card'];
 // "Straight to a link" is stored as a links page with direct:true (no schema change needed).
 const REAL = ['reviews', 'card', 'guide', 'links'];
 // Small drawing of each page type for the "Create a page" cards.
@@ -724,4 +726,4 @@ const previewPane = () => html`<div class="card livep"><div class="livep-h"><b>L
   <p class="hint livep-note">This is how it looks on a phone. Remember to save to make your changes live.</p></div>`;
 const previewToggle = () => html`<div class="seg" role="group" aria-label="Edit or preview"><button type="button" class="on" data-seg="edit">Edit</button><button type="button" data-seg="preview">Preview</button></div>`;
 
-module.exports = { editorSteps, savedSocials, withSavedSocials, shownSocials, typeSketch, defaultName, previewHtml, hasPreview, previewPane, previewToggle, SOCIALS, kind, typeName, dbTemplate, directUrl, REAL, hex, THEMES, themeKey, themePicker, logoMatchFields, TEMPLATES, parseForm, editorFields, renderPage, clickTarget, reviewButtons, vcard, noticePage, publicShell };
+module.exports = { CHOICES, editorSteps, savedSocials, withSavedSocials, shownSocials, typeSketch, defaultName, previewHtml, hasPreview, previewPane, previewToggle, SOCIALS, kind, typeName, dbTemplate, directUrl, REAL, hex, THEMES, themeKey, themePicker, logoMatchFields, TEMPLATES, parseForm, editorFields, renderPage, clickTarget, reviewButtons, vcard, noticePage, publicShell };

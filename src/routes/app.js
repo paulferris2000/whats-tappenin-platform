@@ -317,8 +317,8 @@ r.get('/pages', (req, res) => {
 r.get('/pages/new', (req, res) => res.send(page(req, 'New page', html`<div class="top"><h1>Create a page</h1></div>
   <p class="sub" style="margin:-8px 0 18px">Tap the kind of page you want. You can change everything on the next screen.</p>
   <form method="post" action="/app/pages/new">${csrfField(req)}${Number(req.query.tag) ? html`<input type="hidden" name="tag" value="${Number(req.query.tag)}">` : ''}<div class="ptypes">
-  ${Object.entries(P.TEMPLATES).map(([k, t]) => html`<button class="ptype" name="template" value="${k}">${P.typeSketch(k)}<span><b>${t.name}</b><span class="hint">${t.desc}</span></span></button>`)}
-  </div></form>`)));
+  ${P.CHOICES.map(k => [k, P.TEMPLATES[k]]).map(([k, t]) => html`<button class="ptype" name="template" value="${k}">${P.typeSketch(k)}<span><b>${t.name}</b><span class="hint">${t.desc}</span></span></button>`)}
+  </div><p class="ptype-skip">Don't need a page? <button class="skipbtn" name="template" value="direct">Make the tag open one web address instead</button> <span class="hint">e.g. your booking site or a PDF menu</span></p></form>`)));
 
 r.post('/pages/new', (req, res) => {
   const template = P.TEMPLATES[req.body.template] ? req.body.template : null;
