@@ -176,6 +176,7 @@ function themePicker(d = {}, { logo = '', collapse = false, logoUrls = null } = 
       <span class="sw" style="background:${v(t.bg)}"><i style="background:${v(t.hero)}"></i><b style="background:${v(t.card)};border-color:${v(t.cardline)}"><u style="background:${v(t.btn)}"></u><u style="border-color:${v(t.altline)}"></u></b></span>
       <span><b>${t.name}</b><br><span class="hint">${t.desc}</span></span></label>`)}
     </div>
+    <div class="acc-pick" data-acc-pick data-logo="${logo ? `/u/${logo}` : ''}" hidden><span class="lbl">Main colour <span class="hint">the two colours used most in your logo. Pick one for your header and buttons.</span></span><div class="acc-opts"></div></div>
     <div class="f" style="margin-top:12px"><label for="f-accent">Accent colour <span class="hint">used by most themes</span></label><input id="f-accent" type="color" name="accent" value="${hex(d.accent)}" style="width:80px;padding:4px"></div>`;
   if (collapse && logoUrls) return html`<details class="box f full" ${logo ? '' : 'open'}><summary><b>Logo, theme and colours</b> <span class="hint"><span data-logo-hint>${logo ? 'Logo added' : 'No logo yet'}</span> · ${THEMES[themeKey(d.theme)].name}</span></summary><div style="margin-top:12px">${logoBlock(logo, logoUrls)}${body}</div></details>`;
   return collapse ? html`<details class="box f full"><summary><b>Theme and colours</b> <span class="hint">${THEMES[themeKey(d.theme)].name}</span></summary><div style="margin-top:12px">${body}</div></details>` : html`<div class="f full">${body}</div>`;
@@ -324,7 +325,7 @@ function editorSteps(template, d = {}, { logo = '', photo = '', logoUrls = null 
   const menuStep = step('Menu', 'Add your menu and customers get a "See our menu" button. Skip this if you don\'t need one.', grid(menuField(d, { step: true })), { optional: true });
   const look = step('Make it yours', 'Add your logo and pick a look. The phone shows each change straight away.', grid(themePicker(d, { logo, collapse: true, logoUrls })));
   if (template === 'reviews') return html`
-    ${step('The basics', 'What customers see, and where your review button goes.', grid(html`${field('business', 'Business name', d.business)}
+    ${step('The basics', 'What customers see, and where your review button goes.', grid(html`${field('business', 'Title', d.business, { hint: 'usually your business name' })}
       ${field('message', 'Message', d.message, { placeholder: 'Thanks for visiting! We\'d love to hear what you thought.' })}
       ${field('google_url', 'Google review link', d.google_url, { full: true, placeholder: 'https://g.page/r/…/review' })}${googleHelp()}
       ${field('tripadvisor_url', 'Tripadvisor review link', d.tripadvisor_url, { full: true, hint: 'optional', placeholder: 'https://www.tripadvisor.co.uk/UserReviewEdit-…' })}`))}
@@ -359,7 +360,7 @@ function editorFields(template, d = {}, { logo = '', photo = '', logoUrls = null
   if (template === 'direct') return html`<div class="fgrid">${field('url', 'Web address the tag opens', ((d.links || [])[0] || {}).url, { full: true, placeholder: 'https://…', hint: 'e.g. a booking page, PDF menu or website' })}</div>
     <p class="hint">Tip: for Google or Tripadvisor reviews, a Review page works better. You'll also see how many people clicked through to review.</p>`;
   if (template === 'reviews') return html`<div class="fgrid">
-    ${field('business', 'Business name', d.business)}
+    ${field('business', 'Title', d.business, { hint: 'usually your business name' })}
     ${field('message', 'Message', d.message, { placeholder: 'Thanks for visiting! We\'d love to hear what you thought.' })}
     ${field('google_url', 'Google review link', d.google_url, { full: true, placeholder: 'https://g.page/r/…/review' })}${googleHelp()}
     ${field('tripadvisor_url', 'Tripadvisor review link', d.tripadvisor_url, { full: true, placeholder: 'https://www.tripadvisor.co.uk/UserReviewEdit-…' })}

@@ -1093,6 +1093,15 @@ globalThis.fetch = async (url, opts = {}) => {
     for (const t of ['reviews', 'links', 'card']) { q = await cust.post('/app/pages/new', { template: t }, '/app/pages/new'); q = await cust.req(q.headers.get('location')); ok(q.status === 200 && q.text_.includes('data-wizard') && q.text_.includes('Connect your tag'), `${t} pages get the step-by-step flow`); }
     ok(q.text_.includes('class="wz-bar"') && q.text_.includes('Finish later'), 'the step-by-step flow has a progress bar and a way to finish later');
   }
+  console.log('Title and main colour');
+  {
+    const PGt = require('../src/pages'), lu = { up: '/u', rm: '/r' };
+    for (const fn of ['editorSteps', 'editorFields']) {
+      const withLogo = String(PGt[fn]('reviews', { business: 'Willow' }, { logo: 'abc.png', logoUrls: lu })), noLogo = String(PGt[fn]('reviews', { business: 'Willow' }, { logoUrls: lu }));
+      ok(withLogo.includes('<label for="f-business">Title') && !withLogo.includes('>Business name<'), `${fn}: the basics asks for a Title, not a business name`);
+      ok(withLogo.includes('data-acc-pick data-logo="/u/abc.png"') && noLogo.includes('data-acc-pick data-logo=""'), `${fn}: main colour choice is ready to show the logo's two main colours`);
+    }
+  }
   console.log('Sales team');
   {
     const scfg = require('../src/config');
