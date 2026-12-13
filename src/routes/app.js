@@ -349,12 +349,13 @@ r.post('/pages/new', (req, res) => {
   res.redirect(`/app/pages/${info.lastInsertRowid}${template === 'direct' ? '' : '?setup=1'}`);
 });
 
-function pageEditor(req, p, data, errors = []) {
+function pageEditor(req, p, data, errors = [], qr = '') {
   const sx = P.hasPreview(p), wz = sx && !errors.length && req.query.setup === '1';
   const logoUrls = { up: `/app/pages/${p.id}/logo?_csrf=${req.session.csrf}`, rm: `/app/pages/${p.id}/logo/remove`, photoUp: `/app/pages/${p.id}/photo?_csrf=${req.session.csrf}`, photoRm: `/app/pages/${p.id}/photo/remove` };
   return page(req, p.name, html`<div class="top"><div><h1>${p.name}</h1><p class="sub">${P.typeName(p)}</p></div>
     <div class="row"><a class="btn ghost" href="/p/${p.public_id}" target="_blank" rel="noopener">${P.hasPreview(p) ? 'View live page' : 'Preview'}</a><a class="btn ghost" href="/app/pages">All pages</a></div></div>
     ${errors.length ? html`<div class="flash err">${errors.map(e => html`${e}<br>`)}</div>` : ''}
+    ${qr ? html`<div class="card livecheck"><div class="lc-qr">${require('../html').raw(qr)}</div><div><h2>See it on your phone</h2><p>Point your phone camera at this code to open your page, exactly as customers will see it.</p><p class="hint">No phone handy? <a href="/p/${p.public_id}" target="_blank" rel="noopener">Open it here</a>. Once your tag is on the counter, tapping it opens the same page.</p></div></div>` : ''}
     ${P.hasPreview(p) ? P.previewToggle() : ''}
     <div class="grid gmain">
     <div class="edcol">
@@ -377,9 +378,11 @@ function pageEditor(req, p, data, errors = []) {
     ${P.hasPreview(p) ? html`<div class="prevcol">${P.previewPane()}</div>` : ''}</div>`);
 }
 
-r.get('/pages/:id', (req, res) => {
+r.get('/pages/:id', async (req, res) => {
   const p = ownPage(req); if (!p) return res.status(404).send('Not found');
-  res.send(pageEditor(req, p, JSON.parse(p.data)));
+  // Just finished the step-by-step setup: a QR code so they can see the page on their own phone straight away.
+  const qr = req.query.live === '1' && P.hasPreview(p) ? await require('qrcode').toString(`${cfg.BASE_URL}/p/${p.public_id}`, { type: 'svg', margin: 1, width: 180 }).catch(() => '') : '';
+  res.send(pageEditor(req, p, JSON.parse(p.data), [], qr));
 });
 r.post('/pages/:id', (req, res) => {
   const p = ownPage(req); if (!p) return res.status(404).send('Not found');
@@ -389,7 +392,7 @@ r.post('/pages/:id', (req, res) => {
   db.prepare('UPDATE pages SET name=?, data=?, updated_at=? WHERE id=?').run(name, JSON.stringify(data), Date.now(), p.id);
   if (req.body.tags_present) pointTags(req.user.id, p.id, req.body.tag);
   audit(req.user.id, 'page_updated', 'page', p.id);
-  if (req.body.wizard) return back(res, `/app/pages/${p.id}`, 'Your page is live. Tap your tag with your phone to check it. You can change anything here at any time.');
+  if (req.body.wizard) return back(res, `/app/pages/${p.id}?live=1`, 'Your page is live. You can change anything here at any time.');
   const sec = /^\d{1,2}$/.test(String(req.body.sec || '')) ? `#s${req.body.sec}` : '';
   res.redirect(`/app/pages/${p.id}?ok=${encodeURIComponent('Page saved. Changes are live.')}${sec}`);
 });

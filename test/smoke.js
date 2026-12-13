@@ -1090,6 +1090,8 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(q.status === 302 && /#s3$/.test(q.headers.get('location')), 'saving while editing returns to the same section');
     q = await cust.post(`/app/pages/${gid}`, { page_name: 'Guide', property: 'Sea View', wizard: '1' }, loc);
     ok(q.status === 302 && decodeURIComponent(q.headers.get('location')).includes('Your page is live'), 'finishing the flow saves the page and says it is live');
+    { const lv = await cust.req(q.headers.get('location')); ok(lv.status === 200 && lv.text_.includes('See it on your phone') && lv.text_.includes('<svg'), 'after finishing setup, a QR code lets them open the page on their phone'); }
+    { const nl = await cust.req(`/app/pages/${gid}`); ok(!nl.text_.includes('See it on your phone'), 'the QR check only shows straight after setup'); }
     q = await cust.post('/app/pages/new', { template: 'direct' }, '/app/pages/new');
     ok(!/setup=1/.test(q.headers.get('location')), 'straight-to-a-link pages skip the flow');
     for (const t of ['reviews', 'links', 'card']) { q = await cust.post('/app/pages/new', { template: t }, '/app/pages/new'); q = await cust.req(q.headers.get('location')); ok(q.status === 200 && q.text_.includes('data-wizard') && q.text_.includes('Connect your tag'), `${t} pages get the step-by-step flow`); }

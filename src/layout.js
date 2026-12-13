@@ -87,6 +87,8 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--k);box-s
 .theme .sw b{position:absolute;left:12px;right:12px;top:20px;bottom:8px;border-radius:7px;border:1px solid;padding:7px;display:grid;gap:5px}
 .theme .sw u{display:block;height:9px;border-radius:4px;border:1.5px solid transparent}
 .check input{width:18px;height:18px;margin-top:2px;accent-color:#141414}
+.livecheck{display:flex;gap:20px;align-items:center;border:2px solid var(--k);box-shadow:0 0 0 3px var(--y)}.livecheck h2{margin:0 0 6px}.livecheck p{margin:0 0 8px}.lc-qr{flex:0 0 150px;background:#fff;padding:8px;border-radius:12px;border:1px solid var(--line)}.lc-qr svg{display:block;width:100%;height:auto}
+@media(max-width:600px){.livecheck{flex-direction:column;align-items:flex-start}.lc-qr{flex-basis:auto;width:160px}}
 .flash{padding:12px 16px;border-radius:12px;margin-bottom:18px;font-weight:600}
 .flash.ok{background:#E3F3E9;color:#14502F}.flash.err{background:#FBE4E1;color:#7A1C12}.flash.warn{background:#FFF1D6;color:#5a3d00}
 .empty{padding:28px;text-align:center;color:var(--muted)}
