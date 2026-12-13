@@ -231,7 +231,14 @@ function savedSocials(db, userId) {
 const withSavedSocials = (db, userId, seed) => { const s = savedSocials(db, userId); return s && !seed.direct ? { ...seed, socials: s } : seed; };
 
 // "How do I find this?" right under the Google review link box.
-const googleHelp = () => html`<details class="howto f full"><summary>How do I find my Google review link?</summary><ol>
+// Finds the Google review link from the business name (needs a Places key); otherwise opens a Google search to help.
+const googleFind = () => cfg.GOOGLE_PLACES_API_KEY
+  ? html`<div class="gfind f full" data-gfind="/app/places"><span class="lbl">Don't know your Google review link? <span class="hint">Search for your business and we'll fill it in.</span></span>
+    <div class="gfind-row"><input type="search" data-gfind-q placeholder="Business name and town, e.g. The Hatch Banbridge" aria-label="Business name and town"><button type="button" class="btn sm" data-gfind-go>Find my link</button></div>
+    <div class="gfind-res" data-gfind-res aria-live="polite"></div></div>`
+  : html`<div class="gfind f full" data-gfind-web><span class="lbl">Don't know your Google review link? <span class="hint">Open Google, then follow the 3 steps below.</span></span>
+    <div class="gfind-row"><input type="search" data-gfind-q placeholder="Business name and town" aria-label="Business name and town"><button type="button" class="btn sm ghost" data-gfind-web-go>Open Google</button></div></div>`;
+const googleHelp = () => html`${googleFind()}<details class="howto f full"><summary>How do I find my Google review link?</summary><ol>
   <li>On a computer, search Google for your business name while signed in to the Google account that manages it.</li>
   <li>In your business panel at the top, click <b>Ask for reviews</b> (sometimes called <b>Get more reviews</b>).</li>
   <li>Copy the link it shows. It usually starts with <b>https://g.page/r/</b>. Paste it in the box above.</li></ol>

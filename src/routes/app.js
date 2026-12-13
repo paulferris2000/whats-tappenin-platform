@@ -37,6 +37,17 @@ function accessBanner(u) {
   return msg ? html`<div class="flash warn">${msg} ${['unpaid', 'grace', 'no_subscription'].includes(a.reason) ? html`<a href="/app/billing">Go to billing →</a>` : ''}</div>` : '';
 }
 
+// "Find my review link" in the page editor: search Google for the business. 40 searches an hour per account.
+const findHits = new Map();
+r.get('/places', async (req, res) => {
+  if (!reviews.placesAvailable()) return res.status(404).json({ ok: false, error: 'Search is not switched on.' });
+  const now = Date.now(), h = (findHits.get(req.user.id) || []).filter(t => t > now - 3600e3);
+  if (h.length >= 40) return res.status(429).json({ ok: false, error: 'Too many searches. Try again in a while, or paste the link.' });
+  h.push(now); findHits.set(req.user.id, h);
+  try { res.json({ ok: true, places: await reviews.findPlaces(req.query.q) }); }
+  catch (e) { res.status(502).json({ ok: false, error: "Couldn't search Google just now. Try again, or paste the link." }); }
+});
+
 // ---------- dashboard (also reused by admin for a single customer) ----------
 function reviewSummary(x, { chart = true } = {}) {
   const title = html`<b>${PLATFORM[x.platform]}${x.label ? ' · ' + x.label : ''}</b>`;

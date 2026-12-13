@@ -193,6 +193,18 @@ async function placesSearch(text, bias) {
   if (!res.ok) throw new Error((j.error && j.error.message) || `Google returned ${res.status}`);
   return (j.places && j.places[0] && j.places[0].id) || '';
 }
+// "Find my review link": up to 5 matching businesses, each with its write-a-review link.
+async function findPlaces(text) {
+  const q = String(text || '').trim().slice(0, 120);
+  if (q.length < 3) return [];
+  const res = await fetch('https://places.googleapis.com/v1/places:searchText', { method: 'POST', signal: AbortSignal.timeout(8000),
+    headers: { 'content-type': 'application/json', 'X-Goog-Api-Key': cfg.GOOGLE_PLACES_API_KEY, 'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress' },
+    body: JSON.stringify({ textQuery: q, maxResultCount: 5, regionCode: 'GB' }) });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((j.error && j.error.message) || `Google returned ${res.status}`);
+  return (j.places || []).filter(p => PLACE_ID.test(p.id || '')).map(p => ({ name: (p.displayName && p.displayName.text) || '', address: p.formattedAddress || '',
+    reviewUrl: `https://search.google.com/local/writereview?placeid=${encodeURIComponent(p.id)}` }));
+}
 // Turn a pasted link (or a plain "Business name, Town") into a Google place ID.
 async function resolveGooglePlace(input) {
   const s = String(input || '').trim().slice(0, 2000);
@@ -248,4 +260,4 @@ async function withLive(sources) {
 // Live review numbers need a Google Places or Tripadvisor key. Until one is set, the Reviews
 // section is hidden from customers (nav, dashboard, guides) so nothing looks broken.
 const reviewsOn = () => placesAvailable() || taAvailable();
-module.exports = { reviewsOn, placesAvailable, resolveGooglePlace, googlePlaceLive, isGoogleLink, GOOGLE_HOST, taAvailable, parseTripadvisorId, withLive, available, startAuth, checkState, finishAuth, connection, listLocations, refresh, refreshDue, disconnect, startScheduler };
+module.exports = { reviewsOn, placesAvailable, findPlaces, resolveGooglePlace, googlePlaceLive, isGoogleLink, GOOGLE_HOST, taAvailable, parseTripadvisorId, withLive, available, startAuth, checkState, finishAuth, connection, listLocations, refresh, refreshDue, disconnect, startScheduler };

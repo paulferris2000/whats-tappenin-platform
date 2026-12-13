@@ -1104,6 +1104,17 @@ globalThis.fetch = async (url, opts = {}) => {
       ok(withLogo.includes('data-acc-pick data-logo="/u/abc.png"') && noLogo.includes('data-acc-pick data-logo=""'), `${fn}: main colour choice is ready to show the logo's two main colours`);
     }
   }
+  console.log('Find my review link');
+  {
+    const gcfg = require('../src/config'), PGf = require('../src/pages');
+    const was = gcfg.GOOGLE_PLACES_API_KEY; gcfg.GOOGLE_PLACES_API_KEY = '';
+    ok(String(PGf.editorSteps('reviews', {})).includes('data-gfind-web') && (await cust.req('/app/places?q=corner')).status === 404, 'without a Places key, the editor offers to open Google instead of searching');
+    gcfg.GOOGLE_PLACES_API_KEY = 'places-key';
+    ok(String(PGf.editorSteps('reviews', {})).includes('data-gfind="/app/places"'), 'with a Places key, the editor has a Find my link search');
+    const fr = await cust.req('/app/places?q=Corner%20Cafe%20Banbridge'); const fj = JSON.parse(fr.text_);
+    ok(fj.ok && fj.places.length === 1 && fj.places[0].reviewUrl === 'https://search.google.com/local/writereview?placeid=ChIJcornercafe1234567', 'searching returns the business with its write-a-review link');
+    gcfg.GOOGLE_PLACES_API_KEY = was;
+  }
   console.log('Sales team');
   {
     const scfg = require('../src/config');
