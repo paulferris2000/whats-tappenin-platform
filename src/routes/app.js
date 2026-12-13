@@ -329,7 +329,7 @@ r.get('/pages/new', (req, res) => res.send(page(req, 'New page', html`<div class
   <p class="sub" style="margin:-8px 0 18px">Tap the kind of page you want. You can change everything on the next screen.</p>
   <form method="post" action="/app/pages/new" data-btype-form>${csrfField(req)}${Number(req.query.tag) ? html`<input type="hidden" name="tag" value="${Number(req.query.tag)}">` : ''}
   <div class="btypes"><span class="lbl">What kind of business are you? <span class="hint">We'll suggest a page and fill in a starting point.</span></span>
-  <div class="chips">${Object.entries(P.BUSINESS_TYPES).map(([k, t]) => html`<label class="chip"><input type="radio" name="business_type" value="${k}" data-page="${t.page}"><span>${t.label}</span></label>`)}<label class="chip"><input type="radio" name="business_type" value="" data-page="" checked><span>Something else</span></label></div></div>
+  <div class="bt-list">${Object.entries(P.BUSINESS_TYPES).map(([k, t]) => html`<label class="bt"><input type="radio" name="business_type" value="${k}" data-page="${t.page}"><span>${t.label}</span></label>`)}<label class="bt"><input type="radio" name="business_type" value="" data-page="" checked><span>Something else</span></label></div></div>
   <div class="ptypes">
   ${P.CHOICES.map(k => [k, P.TEMPLATES[k]]).map(([k, t]) => html`<button class="ptype" name="template" value="${k}">${P.typeSketch(k)}<span><b>${t.name}</b><span class="best" hidden>Best for you</span><span class="hint">${t.desc}</span></span></button>`)}
   </div><p class="ptype-skip">Don't need a page? <button class="skipbtn" name="template" value="direct">Make the tag open one web address instead</button> <span class="hint">e.g. your booking site or a PDF menu</span></p></form>`)));
@@ -349,17 +349,18 @@ r.post('/pages/new', (req, res) => {
   res.redirect(`/app/pages/${info.lastInsertRowid}${template === 'direct' ? '' : '?setup=1'}`);
 });
 
-function pageEditor(req, p, data, errors = [], qr = '') {
+function pageEditor(req, p, data, errors = [], qr = '', { restored = false } = {}) {
   const sx = P.hasPreview(p), wz = sx && !errors.length && req.query.setup === '1';
   const logoUrls = { up: `/app/pages/${p.id}/logo?_csrf=${req.session.csrf}`, rm: `/app/pages/${p.id}/logo/remove`, photoUp: `/app/pages/${p.id}/photo?_csrf=${req.session.csrf}`, photoRm: `/app/pages/${p.id}/photo/remove` };
   return page(req, p.name, html`<div class="top"><div><h1>${p.name}</h1><p class="sub">${P.typeName(p)}</p></div>
     <div class="row"><a class="btn ghost" href="/p/${p.public_id}" target="_blank" rel="noopener">${P.hasPreview(p) ? 'View live page' : 'Preview'}</a><a class="btn ghost" href="/app/pages">All pages</a></div></div>
     ${errors.length ? html`<div class="flash err">${errors.map(e => html`${e}<br>`)}</div>` : ''}
+    ${restored ? html`<div class="flash warn" role="status">Your unsaved changes are back. Press <b>Save</b> to keep them.</div>` : ''}
     ${qr ? html`<div class="card livecheck"><div class="lc-qr">${require('../html').raw(qr)}</div><div><h2>See it on your phone</h2><p>Point your phone camera at this code to open your page, exactly as customers will see it.</p><p class="hint">No phone handy? <a href="/p/${p.public_id}" target="_blank" rel="noopener">Open it here</a>. Once your tag is on the counter, tapping it opens the same page.</p></div></div>` : ''}
     ${P.hasPreview(p) ? P.previewToggle() : ''}
     <div class="grid gmain">
     <div class="edcol">
-    <div class="card"><form method="post" action="/app/pages/${p.id}" ${P.hasPreview(p) ? html`data-preview="/app/pages/${p.id}/preview"` : ''} ${sx ? html`class="wz" data-wizard data-mode="${wz ? 'setup' : 'edit'}"` : ''}>${csrfField(req)}
+    <div class="card"><form method="post" action="/app/pages/${p.id}" data-draft="wt-draft-${p.id}-${p.updated_at}" data-restore="/app/pages/${p.id}/restore" ${restored ? 'data-restored' : ''} ${P.hasPreview(p) ? html`data-preview="/app/pages/${p.id}/preview"` : ''} ${sx ? html`class="wz" data-wizard data-mode="${wz ? 'setup' : 'edit'}"` : ''}>${csrfField(req)}
       ${wz ? html`<input type="hidden" name="wizard" value="1"><div class="wz-top"><ol class="wz-prog" aria-label="Steps"></ol><a href="/app/pages" class="wz-exit">Finish later</a></div><div class="wz-bar" aria-hidden="true"><i></i></div>` : sx ? html`<div class="wz-top"><ol class="wz-prog" aria-label="Sections"></ol></div>` : ''}
       <div class="f wz-name"><label for="pn">Page name <span class="hint">just for you</span></label><input id="pn" name="page_name" value="${p.name}" maxlength="80"></div>
       ${sx ? P.editorSteps(P.kind(p), data, { logo: p.logo, photo: p.photo, logoUrls }) : P.editorFields(P.kind(p), data, { logo: p.logo, photo: p.photo, logoUrls })}
@@ -408,6 +409,12 @@ function pointTags(userId, pageId, ticked) {
   })();
   return n;
 }
+// Brings back changes kept in the browser (see the draft script in layout.js). Nothing is saved until they press Save.
+r.post('/pages/:id/restore', (req, res) => {
+  const p = ownPage(req); if (!p) return res.status(404).send('Not found');
+  const { data } = P.parseForm(P.kind(p), req.body);
+  res.send(pageEditor(req, { ...p, name: A.clip(req.body.page_name, 80) || p.name }, data, [], '', { restored: true }));
+});
 r.post('/pages/:id/preview', (req, res) => {
   const p = ownPage(req); if (!p) return res.status(404).send('Not found');
   res.set('Cache-Control', 'no-store').type('html').send(P.previewHtml(p, req.body));
