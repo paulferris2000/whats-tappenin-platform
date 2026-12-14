@@ -326,7 +326,9 @@ globalThis.fetch = async (url, opts = {}) => {
   const taSrc = db.prepare("SELECT * FROM review_sources WHERE user_id=? AND platform='tripadvisor'").get(custId);
   ok(taSrc && taSrc.external_id === '1234567', 'Tripadvisor listing ID taken from the pasted link');
   r = await cust.req('/app');
-  ok(r.text_.includes('117 reviews') && r.text_.includes('Live from Tripadvisor'), 'dashboard shows live Tripadvisor rating and count');
+  ok(!r.text_.includes('Live from Tripadvisor') && r.text_.includes('Google reviews'), 'dashboard review numbers are Google only for now');
+  r = await cust.req('/app/reviews');
+  ok(/117<\/b> reviews/.test(r.text_), 'Tripadvisor rating and count still show on the Reviews screen');
   ok(db.prepare('SELECT COUNT(*) n FROM review_snapshots WHERE source_id=?').get(taSrc.id).n === 0, 'Tripadvisor numbers are never stored');
   r = await cust.req('/app/reviews');
   ok(!r.text_.includes('Add reading') && !r.text_.includes('Total reviews'), 'no manual review entry anywhere');

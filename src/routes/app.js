@@ -74,7 +74,8 @@ async function dashboardBody(userId, period = Pd.fromQuery({}), { setupDone = tr
   const s = stats.summary(userId, period);
   const tags = stats.tagTable(userId, period);
   const vs = Pd.vsText(period), pl = period.label.toLowerCase().startsWith('last') || period.label.startsWith('This') || period.label === 'All time' ? period.label.toLowerCase() : period.label;
-  const srcs = await reviews.withLive(stats.reviewSources(userId));
+  // Dashboard review numbers are Google only for now (Tripadvisor stays on the Reviews screen).
+  const srcs = (await reviews.withLive(stats.reviewSources(userId).filter(x => x.platform === 'google')));
   const reviewsOn = reviews.reviewsOn();
   const tc = period.allTime ? { cls: 'flat', text: 'since your first tap' } : change(s.taps, s.tapsPrev, vs), rc = period.allTime ? { cls: 'flat', text: 'since your first tap' } : change(s.reviewClicks, s.reviewClicksPrev, vs);
   const gained = srcs.reduce((a, x) => a + (x.platform === 'google' && !reviews.isGoogleLink(x) ? (x.gained || 0) : 0), 0);
@@ -89,7 +90,7 @@ async function dashboardBody(userId, period = Pd.fromQuery({}), { setupDone = tr
   <div class="statgrid">
     <div class="stat"><div class="l">Taps · ${pl}</div><div class="v">${num(s.taps)}</div><div class="d ${tc.cls}">${tc.text}</div></div>
     <div class="stat"><div class="l">Review button clicks · ${pl}</div><div class="v">${num(s.reviewClicks)}</div><div class="d ${rc.cls}">${rc.text}</div></div>
-    ${reviewsOn ? html`<div class="stat"><div class="l">Reviews · Google &amp; Tripadvisor</div><div class="v">${hasData ? num(totalReviews) : '–'}</div><div class="d flat">${hasData ? (hasAutoGoogle ? html`<span class="${gained > 0 ? 'up' : 'flat'}">${gained > 0 ? '+' : ''}${num(gained)} on Google this month</span>` : avgRating ? html`★ ${avgRating.toFixed(1)} average rating` : 'live from Google & Tripadvisor') : html`<a href="/app/reviews">Connect your reviews</a>`}</div></div>
+    ${reviewsOn ? html`<div class="stat"><div class="l">Google reviews</div><div class="v">${hasData ? num(totalReviews) : '–'}</div><div class="d flat">${hasData ? (hasAutoGoogle ? html`<span class="${gained > 0 ? 'up' : 'flat'}">${gained > 0 ? '+' : ''}${num(gained)} on Google this month</span>` : avgRating ? html`${starsHtml(avgRating)} ${avgRating.toFixed(1)} rating` : 'live from Google & Tripadvisor') : html`<a href="/app/reviews">Connect your reviews</a>`}</div></div>
     ` : ''}<div class="stat"><div class="l">Tap to review rate</div><div class="v">${s.taps ? conv + '%' : '–'}</div><div class="d flat">of taps led to a review click</div></div>
   </div>
   <p class="hint statnote">Review clicks are people who pressed a review button on your page. Google and Tripadvisor don't tell us whether they finished writing one${reviewsOn ? ', so your live review count is shown separately' : ''}.</p>
@@ -98,7 +99,7 @@ async function dashboardBody(userId, period = Pd.fromQuery({}), { setupDone = tr
     ${barChart(s.tapSeries, { second: s.clickSeries, name: 'Taps', name2: 'Review clicks', detail: stats.breakdown(userId, period) })}
   </div>
   ${reviewsOn ? html`<div class="card"><h2>Reviews</h2>
-    ${srcs.length ? srcs.map(x => reviewSummary(x)) : html`<p class="hint">Your Google and Tripadvisor ratings appear here automatically. <a href="/app/reviews">Connect them</a>.</p>`}
+    ${srcs.length ? srcs.map(x => reviewSummary(x)) : html`<p class="hint">Your Google rating and review count appear here automatically. <a href="/app/reviews">Connect Google</a>.</p>`}
     ${s.byPlatform.length ? html`<p class="hint">Review clicks (${pl}): ${s.byPlatform.map(b => `${PLATFORM[b.target] || b.target} ${num(b.n)}`).join(' · ')}</p>` : ''}
   </div>` : ''}
   ${wentCard(stats.whereWent({ userId, from: period.start, to: period.end }), period.allTime ? 'all time' : period.label.toLowerCase())}
