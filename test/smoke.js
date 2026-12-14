@@ -1145,6 +1145,18 @@ globalThis.fetch = async (url, opts = {}) => {
       ok(!db.prepare("SELECT 1 FROM review_sources WHERE user_id=?").get(uid), 'admin can remove a Google listing'); }
     gcfg.GOOGLE_PLACES_API_KEY = was;
   }
+  console.log('Business card layouts');
+  {
+    const PL = require('../src/pages');
+    const steps = String(PL.editorSteps('card', {}, { logoUrls: { up: '/u', rm: '/r', photoUp: '/pu', photoRm: '/pr' } }));
+    ok(steps.includes('Photo, logo and layout') && steps.includes('data-kind="photo"') && /data-logo-box data-up="\/u"/.test(steps), 'card setup has one step for photo, logo and layout');
+    ok(['classic', 'photo', 'compact'].every(k => steps.includes(`name="layout" value="${k}"`)), 'customers can pick from three card layouts');
+    ok(PL.parseForm('card', { name: 'A', layout: 'compact' }).data.layout === 'compact' && PL.parseForm('card', { name: 'A', layout: 'nope' }).data.layout === 'classic', 'the layout is saved, and anything unknown falls back to Classic');
+    const card = (layout, photo, logo) => PL.renderPage({ template: 'card', public_id: 'x', data: JSON.stringify({ name: 'Jo Bloggs', layout }), photo, logo });
+    ok(card('photo', 'p.jpg', 'l.png').includes('bc-cover has-photo') && card('photo', '', 'l.png').includes('bc-cover-logo') && card('photo', '', '').includes('bc-cover-init'), 'Big photo fills the top with the photo, else the logo, else initials');
+    ok(card('compact', 'p.jpg', 'l.png').includes('bc-l-compact') && card('compact', '', 'l.png').includes('bc-cmark solo') && card('compact', '', '').includes('>JB<'), 'Side by side copes with photo, logo or neither');
+    ok(card('', 'p.jpg', '').includes('bc-band') && card('', 'p.jpg', '').includes('bc-av'), 'existing cards keep the Classic look');
+  }
   console.log('Google reviews in the monthly report');
   {
     const R = require('../src/report');

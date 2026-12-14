@@ -161,6 +161,7 @@ function parseForm(template, b) {
     d.email = clip(b.email, 200);
     if (d.email && !validEmail(d.email)) errors.push("That email address doesn't look right.");
     d.website = url(b.website, 'Website');
+    d.layout = CARD_LAYOUTS[b.layout] ? b.layout : 'classic';
     if (!d.name) errors.push('Add a name.');
   } else if (template === 'guide') {
     for (const k of ['property', 'wifi_name', 'wifi_password', 'checkin', 'checkout', 'contact_phone']) d[k] = clip(b[k], 120);
@@ -210,6 +211,19 @@ const logoBlock = (logo, { up, rm }) => html`<div class="logo-row" data-logo-box
   <div class="logo-txt"><b>Your logo</b><p class="hint" data-logo-status>PNG, JPG or WebP, up to 2 MB. It goes on straight away.</p>
     <div class="row"><label class="btn sm ghost">${logo ? 'Change logo' : 'Choose logo'}<input type="file" accept="image/png,image/jpeg,image/webp" data-logo-file hidden></label><button type="button" class="btn sm ghost" data-logo-remove ${logo ? '' : 'hidden'}>Remove</button></div>
     <label class="check" style="margin-top:8px"><input type="checkbox" data-logo-match checked><span>Match the page colours to my logo</span></label></div></div>`;
+
+// Business card layouts. Each one arranges itself around a photo, a logo, both or neither.
+const CARD_LAYOUTS = {
+  classic: { name: 'Classic', desc: 'Colour band with a round photo' },
+  photo: { name: 'Big photo', desc: 'Your photo or logo fills the top' },
+  compact: { name: 'Side by side', desc: 'Photo next to your name, clean and simple' },
+};
+const layoutPicker = d => html`<div class="f full"><span class="lbl" style="font-weight:700;font-size:14px;display:block;margin-bottom:8px">Layout</span><div class="lays">
+  ${Object.entries(CARD_LAYOUTS).map(([k, l]) => html`<label class="lay"><input type="radio" name="layout" value="${k}" ${(CARD_LAYOUTS[d.layout] ? d.layout : 'classic') === k ? 'checked' : ''}>
+    <span class="lay-pic lay-${k}" aria-hidden="true"><i></i><em></em><b></b><u></u><u></u></span><span><b>${l.name}</b><br><span class="hint">${l.desc}</span></span></label>`)}</div></div>`;
+// Photo and logo side by side: either, both or neither. The card fills the space with whatever is there.
+const cardMedia = (photo, logo, urls = {}) => urls.photoUp ? html`<div class="f full"><p class="hint" style="margin:0 0 10px">Add a photo of yourself, your logo, or both. Your card arranges itself around whatever you add.</p>
+  <div class="media2">${photoBlock(photo, urls)}${logoBlock(logo, urls)}</div></div>` : '';
 
 // Headshot for business cards (shown in a circle). Uses the same instant-upload script as the logo.
 const photoBlock = (photo, { photoUp, photoRm } = {}) => photoUp ? html`<div class="logo-row f full" data-logo-box data-kind="photo" data-up="${photoUp}" data-rm="${photoRm}">
@@ -364,8 +378,9 @@ function editorSteps(template, d = {}, { logo = '', photo = '', logoUrls = null 
     ${menuStep}
     ${step('Anything else?', 'Extra buttons and social links, plus Wi-Fi and a mini game under More options. All optional: add them any time.', grid(html`${extraButton(d)}${socialFields(d)}${moreOptions(d, 'Wi-Fi and a mini game', html`${wifiFields(d)}${gameField(d)}`, hasWifi(d) || d.game)}`), { optional: true })}`;
   if (template === 'card') return html`
-    ${step('Your details', 'What goes on your card. Skip anything you don\'t want to share.', grid(html`${photoBlock(photo, logoUrls || {})}${cardFields(d)}`))}
-    ${look}
+    ${step('Your details', 'What goes on your card. Skip anything you don\'t want to share.', grid(cardFields(d)))}
+    ${step('Photo, logo and layout', 'Pick how your card looks. The phone shows each change straight away.', grid(html`${cardMedia(photo, logo, logoUrls || {})}${layoutPicker(d)}`))}
+    ${step('Colours', 'Pick a theme and colours for your card.', grid(themePicker(d, { logo, collapse: false })))}
     ${hasMenu(d) ? menuStep : ''}
     ${step('Anything else?', 'Social links (they show as logos on your card) and a mini game. All optional.', grid(html`${socialFields(d)}${gameField(d)}`), { optional: true })}`;
   if (template === 'guide') return html`
@@ -400,7 +415,7 @@ function editorFields(template, d = {}, { logo = '', photo = '', logoUrls = null
     <p class="hint">Google and Tripadvisor don't allow offering rewards for reviews or only asking happy customers, so this page invites everyone equally.</p>`;
   if (template === 'card') {
     return html`<div class="fgrid">
-    ${photoBlock(photo, logoUrls || {})}${cardFields(d)}
+    ${cardMedia(photo, logo, logoUrls || {}) || photoBlock(photo, logoUrls || {})}${layoutPicker(d)}${cardFields(d)}
     ${extras('', { menu: false })}</div>`;
   }
   if (template === 'guide') {
@@ -460,7 +475,7 @@ h2{font-size:18px;margin:0 0 6px;font-stretch:108%}
 .card.bc{margin-top:-90px;text-align:center;padding:0 20px 22px}
 .bc-av{width:132px;height:132px;margin:-0px auto 14px;transform:translateY(-40px);margin-bottom:-26px;border-radius:50%;border:5px solid var(--card);background:var(--card);box-shadow:0 10px 30px -12px rgba(0,0,0,.45);overflow:hidden;display:grid;place-items:center}
 .bc-photo{width:100%;height:100%;object-fit:cover}
-.bc-av-logo{width:100%;height:100%;display:grid;place-items:center;background:#fff}.bc-av-logo img{max-width:78%;max-height:78%;object-fit:contain}
+.bc-av-logo{width:100%;height:100%;display:grid;place-items:center;background:#fff}.bc-av-logo img{max-width:86%;max-height:78%;object-fit:contain}
 .bc-init{width:100%;height:100%;display:grid;place-items:center;background:var(--btn);color:var(--btnink);font-size:44px;font-weight:800;font-stretch:112%}
 .bc-name{font-size:28px;line-height:1.15;font-stretch:112%;font-weight:800;margin:0}
 .bc-role{margin:6px 0 0;font-weight:600}.bc-co{margin:2px 0 0;color:var(--muted)}
@@ -473,6 +488,17 @@ h2{font-size:18px;margin:0 0 6px;font-stretch:108%}
 .bc-row>span:last-child{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere;font-weight:600}.bc-row small{font-weight:500;color:var(--muted);font-size:12.5px}
 .bc-ic{flex:0 0 40px;height:40px;border-radius:12px;display:grid;place-items:center;background:var(--soft);color:var(--ink)}
 .bc-bio{margin:0;white-space:pre-line;opacity:.85}
+.bc-cover{position:relative;max-width:520px;margin:0 auto;height:200px;background:var(--band,var(--hero));display:grid;place-items:center;overflow:hidden}.bc-cover.has-photo{height:min(360px,95vw)}
+.bc-cover .bc-photo{position:absolute;inset:0;object-position:50% 22%}
+.bc-chip{position:absolute;left:16px;top:16px}.bc-chip .bc-logo,.bc-cmark .bc-logo{max-height:40px;max-width:110px;object-fit:contain;background:#fff;border-radius:12px;padding:6px 10px;display:block}.bc-chip .bc-logo.on-dark,.bc-cmark .bc-logo.on-dark{background:#141414}
+.bc-cover-logo{background:#fff;border-radius:24px;padding:20px 26px;box-shadow:0 10px 30px -12px rgba(0,0,0,.45);display:grid;place-items:center;max-width:72%}.bc-cover-logo.on-dark{background:#141414}.bc-cover-logo .bc-logo{max-width:100%;max-height:96px;object-fit:contain;display:block}
+.bc-cover-init{width:110px;height:110px;border-radius:50%;display:grid;place-items:center;background:var(--btn);color:var(--btnink);font-size:42px;font-weight:800;font-stretch:112%}
+.card.bc.bc-l-photo{margin-top:-30px;position:relative;padding:24px 20px 22px}
+.bc-top{padding-top:22px}.card.bc.bc-l-compact{margin-top:0;text-align:left;padding:22px 20px;border-top:6px solid var(--band,var(--hero))}
+.bc-cmark{margin-bottom:16px}.bc-cmark .bc-logo{padding:0;background:transparent;max-height:44px;max-width:160px}.bc-cmark.solo{margin-bottom:18px}.bc-cmark.solo .bc-logo{max-height:64px;max-width:min(240px,100%)}.bc-cmark .bc-logo.on-dark{background:#141414;padding:8px 12px}
+.bc-head{display:flex;gap:16px;align-items:center}.bc-who{min-width:0}.bc-l-compact .bc-name{font-size:24px;overflow-wrap:anywhere}
+.bc-sq{flex:0 0 92px;height:92px;border-radius:24px;overflow:hidden;background:var(--soft);display:grid;place-items:center}.bc-sq.is-logo{background:#fff;border:1px solid var(--line)}.bc-sq.is-logo .bc-logo{max-width:80%;max-height:80%;object-fit:contain}.bc-sq .bc-init{font-size:34px;border-radius:24px}
+.bc-l-compact .bc-quick{justify-content:flex-start}
 .ov[hidden]{display:none!important}
 .mn{position:fixed;inset:0;z-index:50;background:var(--bg);overflow-y:auto;-webkit-overflow-scrolling:touch}
 .mn-top{position:sticky;top:0;z-index:2;background:var(--hero);color:var(--heroink);padding:14px 18px 0}
@@ -653,12 +679,21 @@ function renderPage(page, { tagCode = '' } = {}) {
     const mark = page.logo ? html`<img class="bc-logo ${d.logo_light ? 'on-dark' : ''}" src="/u/${page.logo}" alt="${d.company || ''}">` : '';
     const quick = [d.phone && ['Call', tel(d.phone), 'phone'], d.email && ['Email', 'mailto:' + d.email, 'mail'], wa && ['WhatsApp', wa, 'chat'], d.website && ['Website', go('website'), 'globe'], maps && ['Directions', maps, 'pin']].filter(Boolean).slice(0, 4);
     const rows = [d.phone && ['phone', 'Mobile', d.phone, tel(d.phone)], d.phone2 && ['phone', 'Office', d.phone2, tel(d.phone2)], d.email && ['mail', 'Email', d.email, 'mailto:' + d.email], d.website && ['globe', 'Website', site, go('website')], d.address && ['pin', 'Address', d.address, maps]].filter(Boolean);
-    return publicShell(d.name || 'Contact', d.accent, html`
-      <div class="bc-band">${photo && mark ? mark : ''}</div>
+    const lay = CARD_LAYOUTS[d.layout] ? d.layout : 'classic';
+    const who = html`<h1 class="bc-name">${d.name}</h1>
+        ${d.title ? html`<p class="bc-role">${d.title}</p>` : ''}${d.company ? html`<p class="bc-co">${d.company}</p>` : ''}`;
+    const top = lay === 'photo'
+      ? html`<div class="bc-cover ${photo ? 'has-photo' : mark ? 'has-logo' : ''}">${photo ? html`${photo}${mark ? html`<span class="bc-chip">${mark}</span>` : ''}` : mark ? html`<span class="bc-cover-logo ${d.logo_light ? 'on-dark' : ''}">${mark}</span>` : html`<span class="bc-cover-init">${initials}</span>`}</div>
+      <div class="wrap"><div class="card bc bc-l-photo">${who}`
+      : lay === 'compact'
+      ? html`<div class="wrap bc-top"><div class="card bc bc-l-compact">${mark ? html`<div class="bc-cmark ${photo ? '' : 'solo'}">${mark}</div>` : ''}
+        <div class="bc-head">${photo ? html`<div class="bc-sq">${photo}</div>` : mark ? '' : html`<div class="bc-sq"><span class="bc-init">${initials}</span></div>`}<div class="bc-who">${who}</div></div>`
+      : html`<div class="bc-band">${photo && mark ? mark : ''}</div>
       <div class="wrap"><div class="card bc">
         <div class="bc-av">${photo || (mark ? html`<span class="bc-av-logo">${mark}</span>` : html`<span class="bc-init">${initials}</span>`)}</div>
-        <h1 class="bc-name">${d.name}</h1>
-        ${d.title ? html`<p class="bc-role">${d.title}</p>` : ''}${d.company ? html`<p class="bc-co">${d.company}</p>` : ''}
+        ${who}`;
+    return publicShell(d.name || 'Contact', d.accent, html`
+      ${top}
         ${quick.length ? html`<div class="bc-quick">${quick.map(([l, h, i]) => html`<a href="${h}" ${i === 'pin' || i === 'globe' ? html`target="_blank" rel="noopener"` : ''}><span>${ICON[i]}</span>${l}</a>`)}</div>` : ''}
         <a class="b" href="/p/${page.public_id}/contact.vcf">${ICON.save}Save contact</a>${extraBtns(d)}
       </div>
@@ -761,4 +796,4 @@ const previewPane = () => html`<div class="card livep"><div class="livep-h"><b>L
   <p class="hint livep-note">This is how it looks on a phone. Remember to save to make your changes live.</p></div>`;
 const previewToggle = () => html`<div class="seg" role="group" aria-label="Edit or preview"><button type="button" class="on" data-seg="edit">Edit</button><button type="button" data-seg="preview">Preview</button></div>`;
 
-module.exports = { CHOICES, BUSINESS_TYPES, typeSeed, editorSteps, savedSocials, withSavedSocials, shownSocials, typeSketch, defaultName, previewHtml, hasPreview, previewPane, previewToggle, SOCIALS, kind, typeName, dbTemplate, directUrl, REAL, hex, THEMES, themeKey, themePicker, logoMatchFields, TEMPLATES, parseForm, editorFields, renderPage, clickTarget, reviewButtons, vcard, noticePage, publicShell };
+module.exports = { CARD_LAYOUTS, CHOICES, BUSINESS_TYPES, typeSeed, editorSteps, savedSocials, withSavedSocials, shownSocials, typeSketch, defaultName, previewHtml, hasPreview, previewPane, previewToggle, SOCIALS, kind, typeName, dbTemplate, directUrl, REAL, hex, THEMES, themeKey, themePicker, logoMatchFields, TEMPLATES, parseForm, editorFields, renderPage, clickTarget, reviewButtons, vcard, noticePage, publicShell };
