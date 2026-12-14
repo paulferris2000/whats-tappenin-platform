@@ -146,10 +146,10 @@ function assignCodes(userId, text, actorId, picked = []) {
   return { ok, bad };
 }
 
-r.get('/customers/:id/report', (req, res) => {
+r.get('/customers/:id/report', async (req, res) => {
   const u = getCustomer(req); if (!u) return res.status(404).send('Not found');
   res.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'");
-  res.send(require('../report').build(u).html);
+  const R = require('../report'); res.send(R.build(u, undefined, null, { googleNow: await R.liveGoogle(u) }).html);
 });
 r.post('/customers/:id/report', async (req, res) => {
   const u = getCustomer(req); if (!u) return res.status(404).send('Not found');

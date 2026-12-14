@@ -1145,6 +1145,15 @@ globalThis.fetch = async (url, opts = {}) => {
       ok(!db.prepare("SELECT 1 FROM review_sources WHERE user_id=?").get(uid), 'admin can remove a Google listing'); }
     gcfg.GOOGLE_PLACES_API_KEY = was;
   }
+  console.log('Google reviews in the monthly report');
+  {
+    const R = require('../src/report');
+    const rep = R.build({ business_name: 'X', email: 'x@x.test' }, R.lastMonth(), null, { googleNow: [{ name: 'The Corner Café', rating: 4.7, count: 132 }] });
+    ok(rep.html.includes('Your Google reviews') && rep.html.includes('4.7') && rep.html.includes('<b>132</b> reviews') && rep.html.includes('★'), 'the monthly report shows the Google review count with stars');
+    ok(/Google reviews.*4\.7 stars, 132 reviews right now/.test(rep.text), 'and the plain-text version has it too');
+    const none = R.build({ business_name: 'X', email: 'x@x.test' }, R.lastMonth(), null);
+    ok(!none.html.includes('Your Google reviews'), 'no Google box when no listing is connected');
+  }
   console.log('Start from your type of business');
   {
     let q = await cust.req('/app/pages/new');
