@@ -269,6 +269,56 @@ function setupChecklist(u) {
     <ul style="list-style:none;padding:0;margin:12px 0 0">${steps.map(([done, label, help]) => html`<li style="padding:6px 0"><span class="badge ${done ? 'b-ok' : 'b-mute'}">${done ? '✓' : '○'}</span> <b>${label}</b>${done ? '' : html`<br><span class="hint">${help}</span>`}</li>`)}</ul></details>`;
 }
 
+// Google listing used for this customer's live review count. Lets an admin fix a wrong listing.
+async function googleAdminCard(req, u) {
+  if (!reviews.placesAvailable()) return '';
+  const list = db.prepare("SELECT * FROM review_sources WHERE user_id=? AND platform='google' AND (external_id LIKE 'place:%' OR external_id LIKE 'pending:%') ORDER BY id").all(u.id);
+  await reviews.withLive(list);
+  const stars = r => html`<span class="gstars" style="--p:${Math.max(0, Math.min(100, r / 5 * 100)).toFixed(0)}%" role="img" aria-label="${r.toFixed(1)} out of 5 stars">★★★★★</span>`;
+  return html`<div class="card"><h2>Google reviews</h2>
+    ${list.length ? list.map(x => html`<div class="row" style="justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)">
+      <span>${x.live ? html`${x.live.rating ? html`${stars(x.live.rating)} <b>${x.live.rating.toFixed(1)}</b> · ` : ''}<b>${num(x.live.count)}</b> reviews · ${x.live.name}${x.live.address ? html`<br><span class="hint">${x.live.address}</span>` : ''}` : html`<span class="hint">${x.liveError || 'Not checked yet'}</span>`}</span>
+      <form method="post" action="/admin/customers/${u.id}/google/${x.id}/delete" data-confirm="Remove this Google listing from ${u.business_name || u.email}?">${csrfField(req)}<button class="btn sm ghost">Remove</button></form></div>`)
+      : html`<p class="hint">No Google listing connected, so their dashboard shows no Google review count yet.</p>`}
+    <form method="post" action="/admin/customers/${u.id}/google" style="margin-top:14px">${csrfField(req)}<input type="hidden" name="link" value="">
+      <div class="gfind" data-gfind="/app/places" data-gfind-connect><label class="lbl" for="agq">${list.length ? 'Wrong business? Search for the right one' : 'Search for their business'}</label>
+      <div class="gfind-row"><input id="agq" data-gfind-q placeholder="${(u.business_name || 'Business name') + ', town'}" maxlength="200" autocomplete="off"><button class="btn" type="button" data-gfind-go>Search</button></div>
+      <div data-gfind-res aria-live="polite"></div></div>
+      ${list.length ? html`<label class="check" style="margin-top:10px"><input type="checkbox" name="replace" value="1" checked> Replace the listing above</label>` : ''}
+      <label class="check" style="margin-top:6px"><input type="checkbox" name="pages" value="1" checked> Also point the Google review button on their review pages to this business</label>
+    </form></div>`;
+}
+r.post('/customers/:id/google', async (req, res) => {
+  const u = getCustomer(req); if (!u) return res.status(404).send('Not found');
+  const to = `/admin/customers/${u.id}`;
+  let id = '';
+  try { id = await reviews.resolveGooglePlace(String(req.body.link || '')); } catch (e) { return back(res, to, "Couldn't reach Google just now. Please try again.", 'err'); }
+  if (!id) return back(res, to, "Couldn't find that business on Google.", 'err');
+  const ext = 'place:' + id;
+  if (req.body.replace) db.prepare("DELETE FROM review_sources WHERE user_id=? AND platform='google' AND (external_id LIKE 'place:%' OR external_id LIKE 'pending:%') AND external_id<>?").run(u.id, ext);
+  if (!db.prepare("SELECT 1 FROM review_sources WHERE user_id=? AND platform='google' AND external_id=?").get(u.id, ext))
+    db.prepare("INSERT INTO review_sources (user_id, platform, external_id, label) VALUES (?, 'google', ?, '')").run(u.id, ext);
+  let pages = 0;
+  if (req.body.pages) {
+    const reviewUrl = 'https://search.google.com/local/writereview?placeid=' + encodeURIComponent(id);
+    for (const p of db.prepare("SELECT id, template, data FROM pages WHERE user_id=? AND template IN ('reviews','guide')").all(u.id)) {
+      let d; try { d = JSON.parse(p.data || '{}'); } catch { continue; }
+      if (p.template === 'guide' && !d.google_url) continue;
+      if (d.google_url === reviewUrl) continue;
+      d.google_url = reviewUrl;
+      db.prepare('UPDATE pages SET data=?, updated_at=? WHERE id=?').run(JSON.stringify(d), Date.now(), p.id); pages++;
+    }
+  }
+  audit(req.user.id, 'admin_google_listing_set', 'user', u.id, ext.slice(0, 200));
+  let name = ''; try { name = (await reviews.googlePlaceLive(id)).name; } catch {}
+  back(res, to, `Google listing set${name ? ' to ' + name : ''}.${pages ? ` Review button updated on ${pages} page${pages === 1 ? '' : 's'}.` : ''}`);
+});
+r.post('/customers/:id/google/:sid/delete', (req, res) => {
+  const u = getCustomer(req); if (!u) return res.status(404).send('Not found');
+  const n = db.prepare("DELETE FROM review_sources WHERE id=? AND user_id=? AND platform='google' AND (external_id LIKE 'place:%' OR external_id LIKE 'pending:%')").run(req.params.sid, u.id).changes;
+  if (n) audit(req.user.id, 'admin_google_listing_removed', 'user', u.id);
+  back(res, `/admin/customers/${u.id}`, n ? 'Google listing removed.' : 'Listing not found.', n ? 'ok' : 'err');
+});
 r.get('/customers/:id', async (req, res) => {
   const u = getCustomer(req); if (!u) return res.status(404).send('Not found');
   const log = db.prepare("SELECT * FROM audit WHERE (target_type='user' AND target_id=?) OR actor_id=? ORDER BY ts DESC LIMIT 25").all(u.id, u.id);
@@ -292,6 +342,7 @@ r.get('/customers/:id', async (req, res) => {
         <td class="n"><a class="btn sm ghost" href="/p/${p.public_id}" target="_blank" rel="noopener">View</a> <a class="btn sm" href="/admin/customers/${u.id}/pages/${p.id}">Edit</a></td></tr>`)}</tbody></table>`
         : html`<p class="hint">No pages yet. Create a contact card, review page, guest guide or links page for them.</p>`}</div>
   </div>
+  ${await googleAdminCard(req, u)}
   ${planCard(req, u)}
   <div class="card"><form method="post" action="/admin/customers/${u.id}/activation" class="row" style="justify-content:space-between;gap:12px">${csrfField(req)}
     <div><h2>Tag activation</h2><p class="hint" style="margin:4px 0 0">Can this customer link new tags to their account themselves, using the codes on the card?</p></div>

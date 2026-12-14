@@ -1130,7 +1130,19 @@ globalThis.fetch = async (url, opts = {}) => {
       const link = 'https://search.google.com/local/writereview?placeid=ChIJcornercafe1234567';
       ok(R.trackFromReviewLink(uid, link) && db.prepare("SELECT external_id FROM review_sources WHERE user_id=?").get(uid).external_id === 'place:ChIJcornercafe1234567', 'saving a page with a picked Google link puts its rating on the dashboard');
       ok(!R.trackFromReviewLink(uid, link) && db.prepare("SELECT COUNT(*) n FROM review_sources WHERE user_id=?").get(uid).n === 1, 'it is only added once');
-      ok(!R.trackFromReviewLink(uid, 'https://g.page/r/abc/review'), 'other review links are left alone'); }
+      ok(!R.trackFromReviewLink(uid, 'https://g.page/r/abc/review'), 'other review links are left alone');
+      // admin fixes a wrong Google listing for a customer
+      db.prepare("UPDATE review_sources SET external_id='place:ChIJwrongplace12345678' WHERE user_id=?").run(uid);
+      const pg = db.prepare("INSERT INTO pages (public_id, user_id, template, name, data, created_at, updated_at) VALUES ('admgfix1', ?, 'reviews', 'R', ?, ?, ?)").run(uid, JSON.stringify({ google_url: 'https://g.page/r/wrong/review' }), Date.now(), Date.now()).lastInsertRowid;
+      let a = await admin.req(`/admin/customers/${uid}`);
+      ok(a.status === 200 && a.text_.includes('Google reviews') && a.text_.includes(`action="/admin/customers/${uid}/google"`) && /data-gfind-connect/.test(a.text_), 'admin customer page has a Google reviews box with a business search');
+      a = await admin.post(`/admin/customers/${uid}/google`, { link: 'ChIJcornercafe1234567', replace: '1', pages: '1' }, `/admin/customers/${uid}`);
+      const srcs = db.prepare("SELECT external_id FROM review_sources WHERE user_id=?").all(uid).map(x => x.external_id);
+      ok(a.status === 302 && srcs.length === 1 && srcs[0] === 'place:ChIJcornercafe1234567', 'admin can replace a wrong Google listing with the right one');
+      ok(JSON.parse(db.prepare('SELECT data FROM pages WHERE id=?').get(pg).data).google_url === 'https://search.google.com/local/writereview?placeid=ChIJcornercafe1234567', 'and the review button on their review page points to the right business');
+      const sid = db.prepare("SELECT id FROM review_sources WHERE user_id=?").get(uid).id;
+      await admin.post(`/admin/customers/${uid}/google/${sid}/delete`, {}, `/admin/customers/${uid}`);
+      ok(!db.prepare("SELECT 1 FROM review_sources WHERE user_id=?").get(uid), 'admin can remove a Google listing'); }
     gcfg.GOOGLE_PLACES_API_KEY = was;
   }
   console.log('Start from your type of business');
