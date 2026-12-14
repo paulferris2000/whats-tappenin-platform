@@ -257,6 +257,7 @@ globalThis.fetch = async (url, opts = {}) => {
     cfg.GOOGLE_PLACES_API_KEY = 'places-key';
     r = await cust.req('/app/reviews');
     ok(r.text_.includes('action="/app/reviews/google-link"'), 'Google link box appears once a Google key is set');
+    ok(/data-gfind-connect/.test(r.text_) && r.text_.includes('Search for your business') && r.text_.includes('Or paste your Google Maps link instead'), 'Reviews screen offers a business search, with paste as a fallback');
     cfg.GOOGLE_PLACES_API_KEY = '';
     const ta = cfg.TRIPADVISOR_API_KEY; cfg.TRIPADVISOR_API_KEY = '';
     r = await cust.req('/app/reviews');

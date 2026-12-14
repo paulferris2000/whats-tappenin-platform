@@ -534,16 +534,24 @@ r.get('/reviews', async (req, res) => {
   if (!reviews.reviewsOn()) return res.redirect('/app');
   const srcs = await reviews.withLive(stats.reviewSources(req.user.id));
   const google = srcs.filter(x => x.platform === 'google' && !reviews.isGoogleLink(x)), glink = srcs.filter(x => reviews.isGoogleLink(x)), ta = srcs.filter(x => x.platform === 'tripadvisor');
-  res.send(page(req, 'Reviews', html`<div class="top"><div><h1>Reviews</h1><p class="sub">Paste your Google and Tripadvisor links once. Your ratings and review counts then update by themselves.</p></div></div>
+  res.send(page(req, 'Reviews', html`<div class="top"><div><h1>Reviews</h1><p class="sub">Connect your Google and Tripadvisor listings once. Your ratings and review counts then update by themselves.</p></div></div>
   ${reviews.placesAvailable() || glink.length ? html`<div class="card"><h2>Google</h2>
     ${glink.map(x => html`<div style="padding:12px 0;border-bottom:1px solid var(--line)"><div class="row" style="justify-content:space-between">
       <span>${x.live ? html`<b>${num(x.live.count)}</b> reviews${x.live.rating ? html` · rating <b>${x.live.rating.toFixed(1)}</b>` : ''}${x.live.name ? html` · ${x.live.name}` : ''}${x.live.address ? html`<br><span class="hint">${x.live.address}</span>` : ''}` : html`<span class="hint">${x.liveError === 'off' ? 'Saved. Your live Google rating will appear here once Google is switched on.' : x.liveError && x.liveError.startsWith('We couldn') ? x.liveError : "Couldn't reach Google just now. Try again later."}</span>`}</span>
       <form method="post" action="/app/reviews/${x.id}/delete" data-confirm="Remove this Google listing?">${csrfField(req)}<button class="btn sm ghost">Remove</button></form></div>
       ${x.live ? html`<p class="hint" style="margin:6px 0 0">Live from Google${x.live.url ? html` · <a href="${x.live.url}" target="_blank" rel="noopener">View on Google Maps</a>` : ''} · <span class="copy" style="display:inline-flex;vertical-align:middle"><input id="rv${x.id}" readonly value="${x.live.reviewUrl}" style="width:220px;padding:4px 8px;font-size:12px"><button class="btn sm ghost" type="button" data-copy="rv${x.id}">Copy review link</button></span></p>` : ''}</div>`)}
+    ${reviews.placesAvailable() ? html`<form method="post" action="/app/reviews/google-link" style="margin-top:14px">${csrfField(req)}<input type="hidden" name="link" value="">
+      <div class="gfind" data-gfind="/app/places" data-gfind-connect><label class="lbl" for="gq">${glink.length ? 'Add another Google listing' : 'Search for your business'}</label>
+      <div class="gfind-row"><input id="gq" data-gfind-q placeholder="Business name and town, e.g. The Hatch Banbridge" maxlength="200" autocomplete="off"><button class="btn" type="button" data-gfind-go>Search</button></div>
+      <div data-gfind-res aria-live="polite"></div></div></form>
+    <details style="margin-top:12px"><summary class="hint" style="cursor:pointer">Or paste your Google Maps link instead</summary>
     <form method="post" action="/app/reviews/google-link" style="margin-top:14px">${csrfField(req)}
       <div class="f"><label for="gl">${glink.length ? 'Add another Google listing' : 'Your Google link'} <span class="hint">search your business on Google Maps, tap Share and copy the link. Your Google review link or "Business name, Town" works too</span></label>
       <input id="gl" name="link" placeholder="https://maps.app.goo.gl/…" required maxlength="2000"></div>
-      <button class="btn">${glink.length ? 'Add listing' : 'Connect Google'}</button></form>
+      <button class="btn">${glink.length ? 'Add listing' : 'Connect Google'}</button></form></details>` : html`<form method="post" action="/app/reviews/google-link" style="margin-top:14px">${csrfField(req)}
+      <div class="f"><label for="gl">${glink.length ? 'Add another Google listing' : 'Your Google link'} <span class="hint">search your business on Google Maps, tap Share and copy the link. Your Google review link or "Business name, Town" works too</span></label>
+      <input id="gl" name="link" placeholder="https://maps.app.goo.gl/…" required maxlength="2000"></div>
+      <button class="btn">${glink.length ? 'Add listing' : 'Connect Google'}</button></form>`}
     <p class="hint" style="margin-top:12px">Your Google rating and review count are fetched live each time you look.</p></div>` : ''}
   ${googleCard(req)}
   ${google.map(x => html`<div class="card"><div class="row" style="justify-content:space-between"><h2>Google growth${x.label ? ' · ' + x.label : ''}</h2>
