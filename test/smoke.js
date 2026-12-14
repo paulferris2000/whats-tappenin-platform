@@ -1119,6 +1119,15 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(String(PGf.editorSteps('reviews', {})).includes('data-gfind="/app/places"'), 'with a Places key, the editor has a Find my link search');
     const fr = await cust.req('/app/places?q=Corner%20Cafe%20Banbridge'); const fj = JSON.parse(fr.text_);
     ok(fj.ok && fj.places.length === 1 && fj.places[0].reviewUrl === 'https://search.google.com/local/writereview?placeid=ChIJcornercafe1234567', 'searching returns the business with its write-a-review link');
+    ok(fj.places[0].id === 'ChIJcornercafe1234567', 'search results carry the place so its review count can be shown');
+    const inf = JSON.parse((await cust.req('/app/places/info?id=ChIJcornercafe1234567')).text_);
+    ok(inf.ok && inf.name === 'The Corner Café' && typeof inf.count === 'number', 'picking a business shows how many Google reviews it has');
+    ok((await cust.req('/app/places/info?id=nonsense')).status === 404, 'a made-up place is refused');
+    { const R = require('../src/reviews'), uid = db.prepare("INSERT INTO users (email, name, role, created_at) VALUES ('track@t.test','T','customer',?)").run(Date.now()).lastInsertRowid;
+      const link = 'https://search.google.com/local/writereview?placeid=ChIJcornercafe1234567';
+      ok(R.trackFromReviewLink(uid, link) && db.prepare("SELECT external_id FROM review_sources WHERE user_id=?").get(uid).external_id === 'place:ChIJcornercafe1234567', 'saving a page with a picked Google link puts its rating on the dashboard');
+      ok(!R.trackFromReviewLink(uid, link) && db.prepare("SELECT COUNT(*) n FROM review_sources WHERE user_id=?").get(uid).n === 1, 'it is only added once');
+      ok(!R.trackFromReviewLink(uid, 'https://g.page/r/abc/review'), 'other review links are left alone'); }
     gcfg.GOOGLE_PLACES_API_KEY = was;
   }
   console.log('Start from your type of business');

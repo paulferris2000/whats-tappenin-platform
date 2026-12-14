@@ -202,7 +202,7 @@ async function findPlaces(text) {
     body: JSON.stringify({ textQuery: q, maxResultCount: 5, regionCode: 'GB' }) });
   const j = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error((j.error && j.error.message) || `Google returned ${res.status}`);
-  return (j.places || []).filter(p => PLACE_ID.test(p.id || '')).map(p => ({ name: (p.displayName && p.displayName.text) || '', address: p.formattedAddress || '',
+  return (j.places || []).filter(p => PLACE_ID.test(p.id || '')).map(p => ({ id: p.id, name: (p.displayName && p.displayName.text) || '', address: p.formattedAddress || '',
     reviewUrl: `https://search.google.com/local/writereview?placeid=${encodeURIComponent(p.id)}` }));
 }
 // Turn a pasted link (or a plain "Business name, Town") into a Google place ID.
@@ -259,5 +259,18 @@ async function withLive(sources) {
 
 // Live review numbers need a Google Places or Tripadvisor key. Until one is set, the Reviews
 // section is hidden from customers (nav, dashboard, guides) so nothing looks broken.
+// A Google review link picked in the page editor (…writereview?placeid=X) also puts that listing's live rating
+// and review count on the dashboard. Only when they have no Google listing yet: more can be added in Reviews.
+function trackFromReviewLink(userId, link) {
+  if (!placesAvailable() || !link) return false;
+  let id = ''; try { id = new URL(link).searchParams.get('placeid') || ''; } catch { return false; }
+  if (!PLACE_ID.test(id)) return false;
+  if (db.prepare("SELECT 1 FROM review_sources WHERE user_id=? AND platform='google'").get(userId)) return false;
+  if (db.prepare('SELECT COUNT(*) n FROM review_sources WHERE user_id=?').get(userId).n >= 50) return false;
+  db.prepare("INSERT INTO review_sources (user_id, platform, external_id, label) VALUES (?, 'google', ?, '')").run(userId, 'place:' + id);
+  audit(userId, 'google_link_connected', 'user', userId, 'place:' + id);
+  return true;
+}
+const isPlaceId = s => PLACE_ID.test(String(s || ''));
 const reviewsOn = () => placesAvailable() || taAvailable();
-module.exports = { reviewsOn, placesAvailable, findPlaces, resolveGooglePlace, googlePlaceLive, isGoogleLink, GOOGLE_HOST, taAvailable, parseTripadvisorId, withLive, available, startAuth, checkState, finishAuth, connection, listLocations, refresh, refreshDue, disconnect, startScheduler };
+module.exports = { trackFromReviewLink, isPlaceId, reviewsOn, placesAvailable, findPlaces, resolveGooglePlace, googlePlaceLive, isGoogleLink, GOOGLE_HOST, taAvailable, parseTripadvisorId, withLive, available, startAuth, checkState, finishAuth, connection, listLocations, refresh, refreshDue, disconnect, startScheduler };

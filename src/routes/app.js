@@ -47,13 +47,21 @@ r.get('/places', async (req, res) => {
   try { res.json({ ok: true, places: await reviews.findPlaces(req.query.q) }); }
   catch (e) { res.status(502).json({ ok: false, error: "Couldn't search Google just now. Try again, or paste the link." }); }
 });
+// After picking their business: how many Google reviews it has right now.
+r.get('/places/info', async (req, res) => {
+  if (!reviews.placesAvailable() || !reviews.isPlaceId(req.query.id)) return res.status(404).json({ ok: false });
+  try { const v = await reviews.googlePlaceLive(String(req.query.id)); res.json({ ok: true, name: v.name, rating: v.rating, count: v.count }); }
+  catch { res.status(502).json({ ok: false }); }
+});
 
 // ---------- dashboard (also reused by admin for a single customer) ----------
+// Five stars filled to the rating, e.g. 4.7 = four and most of the fifth.
+const starsHtml = r => html`<span class="gstars" style="--p:${Math.max(0, Math.min(100, (Number(r) || 0) / 5 * 100)).toFixed(0)}%" role="img" aria-label="${Number(r).toFixed(1)} out of 5 stars">★★★★★</span>`;
 function reviewSummary(x, { chart = true } = {}) {
   const title = html`<b>${PLATFORM[x.platform]}${x.label ? ' · ' + x.label : ''}</b>`;
   if (x.platform === 'tripadvisor' || reviews.isGoogleLink(x)) {
     const src = PLATFORM[x.platform];
-    if (x.live) return html`<div style="margin-bottom:14px"><div class="row" style="justify-content:space-between">${title}<span>${num(x.live.count)} reviews${x.live.rating ? html` · ★ ${x.live.rating.toFixed(1)}` : ''}</span></div>
+    if (x.live) return html`<div style="margin-bottom:14px"><div class="row" style="justify-content:space-between">${title}<span class="rv-live">${x.live.rating ? html`${starsHtml(x.live.rating)} <b>${x.live.rating.toFixed(1)}</b> · ` : ''}${num(x.live.count)} reviews</span></div>
       <p class="hint" style="margin:4px 0 0">Live from ${src}${x.live.name && x.platform === 'google' ? ' · ' + x.live.name : ''}${x.live.url ? html` · <a href="${x.live.url}" target="_blank" rel="noopener">View listing</a>` : ''}</p></div>`;
     return html`<div style="margin-bottom:14px"><div class="row" style="justify-content:space-between">${title}<span class="hint">${x.liveError === 'off' ? 'Live stats switching on soon' : x.external_id ? `Couldn't reach ${src} just now` : 'Not connected'}</span></div></div>`;
   }
@@ -391,6 +399,7 @@ r.post('/pages/:id', (req, res) => {
   const name = A.clip(req.body.page_name, 80) || p.name;
   if (errors.length) return res.status(400).send(pageEditor(req, { ...p, name }, data, errors));
   db.prepare('UPDATE pages SET name=?, data=?, updated_at=? WHERE id=?').run(name, JSON.stringify(data), Date.now(), p.id);
+  reviews.trackFromReviewLink(req.user.id, data.google_url);
   if (req.body.tags_present) pointTags(req.user.id, p.id, req.body.tag);
   audit(req.user.id, 'page_updated', 'page', p.id);
   if (req.body.wizard) return back(res, `/app/pages/${p.id}?live=1`, 'Your page is live. You can change anything here at any time.');

@@ -474,6 +474,7 @@ r.post('/customers/:id/pages/:pid', (req, res) => {
   if (errors.length) return res.status(400).send(adminPageEditor(req, u, { ...p, name }, data, errors));
   db.prepare('UPDATE pages SET name=?, data=?, updated_at=? WHERE id=?').run(name, JSON.stringify(data), Date.now(), p.id);
   audit(req.user.id, 'page_updated_by_admin', 'user', u.id, name);
+  require('../reviews').trackFromReviewLink(u.id, data.google_url);
   const sec = /^\d{1,2}$/.test(String(req.body.sec || '')) ? `#s${req.body.sec}` : '';
   res.redirect(`${pageBase(u, p)}?ok=${encodeURIComponent('Page saved. Changes are live.')}${sec}`);
 });
