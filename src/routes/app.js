@@ -57,7 +57,7 @@ r.get('/places/info', async (req, res) => {
 // ---------- dashboard (also reused by admin for a single customer) ----------
 // Five stars filled to the rating, e.g. 4.7 = four and most of the fifth.
 const starsHtml = r => html`<span class="gstars" style="--p:${Math.max(0, Math.min(100, (Number(r) || 0) / 5 * 100)).toFixed(0)}%" role="img" aria-label="${Number(r).toFixed(1)} out of 5 stars">★★★★★</span>`;
-function reviewSummary(x, { chart = true } = {}) {
+function reviewSummary(x, { chart = false } = {}) {
   const title = html`<b>${PLATFORM[x.platform]}${x.label ? ' · ' + x.label : ''}</b>`;
   if (x.platform === 'tripadvisor' || reviews.isGoogleLink(x)) {
     const src = PLATFORM[x.platform];
@@ -66,7 +66,7 @@ function reviewSummary(x, { chart = true } = {}) {
     return html`<div style="margin-bottom:14px"><div class="row" style="justify-content:space-between">${title}<span class="hint">${x.liveError === 'off' ? 'Live stats switching on soon' : x.external_id ? `Couldn't reach ${src} just now` : 'Not connected'}</span></div></div>`;
   }
   return html`<div style="margin-bottom:14px"><div class="row" style="justify-content:space-between">${title}
-    <span>${x.latest ? html`${num(x.latest.count)} reviews${x.latest.rating ? html` · ★ ${Number(x.latest.rating).toFixed(1)}` : ''} <span class="${x.gained > 0 ? 'up' : 'flat'}" style="font-weight:700">${x.gained > 0 ? `+${x.gained}` : ''}</span>` : html`<span class="hint">Waiting for the first update</span>`}</span></div>
+    <span>${x.latest ? html`${x.latest.rating ? html`${starsHtml(x.latest.rating)} <b>${Number(x.latest.rating).toFixed(1)}</b> · ` : ''}${num(x.latest.count)} reviews <span class="${x.gained > 0 ? 'up' : 'flat'}" style="font-weight:700">${x.gained > 0 ? `+${x.gained}` : ''}</span>` : html`<span class="hint">Waiting for the first update</span>`}</span></div>
     ${chart ? lineChart(x.points) : ''}</div>`;
 }
 
@@ -537,7 +537,7 @@ r.get('/reviews', async (req, res) => {
   res.send(page(req, 'Reviews', html`<div class="top"><div><h1>Reviews</h1><p class="sub">Connect your Google and Tripadvisor listings once. Your ratings and review counts then update by themselves.</p></div></div>
   ${reviews.placesAvailable() || glink.length ? html`<div class="card"><h2>Google</h2>
     ${glink.map(x => html`<div style="padding:12px 0;border-bottom:1px solid var(--line)"><div class="row" style="justify-content:space-between">
-      <span>${x.live ? html`<b>${num(x.live.count)}</b> reviews${x.live.rating ? html` · rating <b>${x.live.rating.toFixed(1)}</b>` : ''}${x.live.name ? html` · ${x.live.name}` : ''}${x.live.address ? html`<br><span class="hint">${x.live.address}</span>` : ''}` : html`<span class="hint">${x.liveError === 'off' ? 'Saved. Your live Google rating will appear here once Google is switched on.' : x.liveError && x.liveError.startsWith('We couldn') ? x.liveError : "Couldn't reach Google just now. Try again later."}</span>`}</span>
+      <span>${x.live ? html`${x.live.rating ? html`${starsHtml(x.live.rating)} <b>${x.live.rating.toFixed(1)}</b> · ` : ''}<b>${num(x.live.count)}</b> reviews${x.live.name ? html` · ${x.live.name}` : ''}${x.live.address ? html`<br><span class="hint">${x.live.address}</span>` : ''}` : html`<span class="hint">${x.liveError === 'off' ? 'Saved. Your live Google rating will appear here once Google is switched on.' : x.liveError && x.liveError.startsWith('We couldn') ? x.liveError : "Couldn't reach Google just now. Try again later."}</span>`}</span>
       <form method="post" action="/app/reviews/${x.id}/delete" data-confirm="Remove this Google listing?">${csrfField(req)}<button class="btn sm ghost">Remove</button></form></div>
       ${x.live ? html`<p class="hint" style="margin:6px 0 0">Live from Google${x.live.url ? html` · <a href="${x.live.url}" target="_blank" rel="noopener">View on Google Maps</a>` : ''} · <span class="copy" style="display:inline-flex;vertical-align:middle"><input id="rv${x.id}" readonly value="${x.live.reviewUrl}" style="width:220px;padding:4px 8px;font-size:12px"><button class="btn sm ghost" type="button" data-copy="rv${x.id}">Copy review link</button></span></p>` : ''}</div>`)}
     ${reviews.placesAvailable() ? html`<form method="post" action="/app/reviews/google-link" style="margin-top:14px">${csrfField(req)}<input type="hidden" name="link" value="">
@@ -554,16 +554,15 @@ r.get('/reviews', async (req, res) => {
       <button class="btn">${glink.length ? 'Add listing' : 'Connect Google'}</button></form>`}
     <p class="hint" style="margin-top:12px">Your Google rating and review count are fetched live each time you look.</p></div>` : ''}
   ${googleCard(req)}
-  ${google.map(x => html`<div class="card"><div class="row" style="justify-content:space-between"><h2>Google growth${x.label ? ' · ' + x.label : ''}</h2>
+  ${google.map(x => html`<div class="card"><div class="row" style="justify-content:space-between"><h2>Google${x.label ? ' · ' + x.label : ''}</h2>
     <div class="row">${isAuto(x) ? html`<span class="badge b-ok">Automatic</span>` : html`<span class="badge b-mute">Not connected</span>`}
     <form method="post" action="/app/reviews/${x.id}/delete" data-confirm="Stop tracking this listing and delete its history?">${csrfField(req)}<button class="btn sm ghost">Remove</button></form></div></div>
-    <p>${x.latest ? html`<b>${num(x.latest.count)}</b> reviews${x.latest.rating ? html` · rating <b>${Number(x.latest.rating).toFixed(1)}</b>` : ''} · ${x.gained >= 0 ? '+' : ''}${num(x.gained)} since ${fmtDate(x.since)} <span class="hint">(updated ${fmtDateTime(x.latest.ts)})</span>` : html`<span class="hint">Waiting for the first update.</span>`}</p>
+    <p>${x.latest ? html`${x.latest.rating ? html`${starsHtml(x.latest.rating)} <b>${Number(x.latest.rating).toFixed(1)}</b> · ` : ''}<b>${num(x.latest.count)}</b> reviews · ${x.gained >= 0 ? '+' : ''}${num(x.gained)} since ${fmtDate(x.since)} <span class="hint">(updated ${fmtDateTime(x.latest.ts)})</span>` : html`<span class="hint">Waiting for the first update.</span>`}</p>
     ${x.last_error ? html`<div class="flash err">Couldn't update automatically: ${x.last_error}</div>` : ''}
-    ${lineChart(x.points)}
     ${isAuto(x) ? html`<form method="post" action="/app/reviews/${x.id}/refresh" style="margin-top:10px">${csrfField(req)}<button class="btn sm">Check now</button></form>` : ''}</div>`)}
   ${reviews.taAvailable() || ta.length ? html`<div class="card"><h2>Tripadvisor</h2>
     ${ta.map(x => html`<div style="padding:12px 0;border-bottom:1px solid var(--line)"><div class="row" style="justify-content:space-between">
-      <span>${x.live ? html`<b>${num(x.live.count)}</b> reviews${x.live.rating ? html` · rating <b>${x.live.rating.toFixed(1)}</b>` : ''}${x.live.name ? html` · ${x.live.name}` : ''}` : html`<span class="hint">${x.liveError === 'off' ? 'Saved. Live stats will appear here once Tripadvisor is switched on.' : "Couldn't reach Tripadvisor just now. Try again later."}</span>`}</span>
+      <span>${x.live ? html`${x.live.rating ? html`${starsHtml(x.live.rating)} <b>${x.live.rating.toFixed(1)}</b> · ` : ''}<b>${num(x.live.count)}</b> reviews${x.live.name ? html` · ${x.live.name}` : ''}` : html`<span class="hint">${x.liveError === 'off' ? 'Saved. Live stats will appear here once Tripadvisor is switched on.' : "Couldn't reach Tripadvisor just now. Try again later."}</span>`}</span>
       <form method="post" action="/app/reviews/${x.id}/delete" data-confirm="Remove this Tripadvisor listing?">${csrfField(req)}<button class="btn sm ghost">Remove</button></form></div>
       ${x.live ? html`<p class="hint" style="margin:6px 0 0">Live from Tripadvisor${x.live.url ? html` · <a href="${x.live.url}" target="_blank" rel="noopener">View listing</a>` : ''}</p>` : ''}</div>`)}
     <form method="post" action="/app/reviews/tripadvisor" style="margin-top:14px">${csrfField(req)}
