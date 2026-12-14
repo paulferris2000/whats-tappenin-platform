@@ -1138,6 +1138,19 @@ globalThis.fetch = async (url, opts = {}) => {
     q = await cust.post('/app/pages/new', { template: 'reviews', business_type: 'nonsense' }, '/app/pages/new');
     ok(q.status === 302, 'an unknown business type is ignored');
   }
+  console.log('Setup polish');
+  {
+    const pg = db.prepare("SELECT * FROM pages WHERE user_id=? AND template='reviews' ORDER BY id DESC LIMIT 1").get(custId);
+    const tok = await cust.csrf(`/app/pages/${pg.id}`);
+    let q = await cust.req(`/app/pages/${pg.id}/colours`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: new URLSearchParams({ _csrf: tok, logo_accent: '#1e5a3c', logo_theme: 'bold', logo_light: '' }).toString() });
+    const cd = JSON.parse(db.prepare('SELECT data FROM pages WHERE id=?').get(pg.id).data);
+    ok(q.status === 200 && JSON.parse(q.text_).ok && cd.accent === '#1E5A3C' && cd.theme === 'bold', 'colours matched to a new logo save straight away');
+    q = await cust.req(`/app/pages/${pg.id}/colours`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: new URLSearchParams({ _csrf: tok, logo_accent: 'red' }).toString() });
+    ok(!JSON.parse(q.text_).ok, 'a colour that is not a hex code is ignored');
+    q = await cust.post(`/app/pages/${pg.id}/preview`, { business: 'X', message: '', google_url: '' }, `/app/pages/${pg.id}`);
+    ok(/class="b ghost-b"/.test(q.text_) && /add your Google link/.test(q.text_), 'the preview shows the Google button faded until the link is added');
+    ok(!/class="b ghost-b"/.test(String(require('../src/pages').renderPage({ ...pg, data: JSON.stringify({ business: 'X' }) }))), 'the real page never shows a button without a link');
+  }
   console.log('Sales team');
   {
     const scfg = require('../src/config');

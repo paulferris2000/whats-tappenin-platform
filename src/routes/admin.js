@@ -533,6 +533,10 @@ r.post('/customers/:id/pages/:pid/photo/remove', (req, res) => {
   const u = getCustomer(req), p = custPage(req); if (!u || !p) return res.status(404).json({ ok: false });
   removePhoto(p); res.json({ ok: true });
 });
+r.post('/customers/:id/pages/:pid/colours', (req, res) => {
+  const u = getCustomer(req), p = custPage(req); if (!u || !p) return res.status(404).json({ ok: false });
+  res.json({ ok: D.matchLogoColours(p, { ...req.body, use_colours: '1' }) });
+});
 r.post('/customers/:id/pages/:pid/logo/remove', (req, res) => {
   const u = getCustomer(req), p = custPage(req); if (!u || !p) return res.status(404).send('Not found');
   if (p.logo) fs.rm(path.join(cfg.DATA_DIR, 'uploads', p.logo), () => {});

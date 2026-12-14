@@ -257,7 +257,7 @@ const googleFind = () => cfg.GOOGLE_PLACES_API_KEY
     <div class="gfind-row"><input type="search" data-gfind-q placeholder="Business name and town, e.g. The Hatch Banbridge" aria-label="Business name and town"><button type="button" class="btn sm" data-gfind-go>Find my link</button></div>
     <div class="gfind-res" data-gfind-res aria-live="polite"></div></div>`
   : html`<div class="gfind f full" data-gfind-web><span class="lbl">Don't know your Google review link? <span class="hint">Open Google, then follow the 3 steps below.</span></span>
-    <div class="gfind-row"><input type="search" data-gfind-q placeholder="Business name and town" aria-label="Business name and town"><button type="button" class="btn sm ghost" data-gfind-web-go>Open Google</button></div></div>`;
+    <div class="gfind-row"><input type="search" data-gfind-q placeholder="Name and town" aria-label="Business name and town"><button type="button" class="btn sm ghost" data-gfind-web-go>Open Google</button></div></div>`;
 const googleHelp = () => html`${googleFind()}<details class="howto f full"><summary>How do I find my Google review link?</summary><ol>
   <li>On a computer, search Google for your business name while signed in to the Google account that manages it.</li>
   <li>In your business panel at the top, click <b>Ask for reviews</b> (sometimes called <b>Get more reviews</b>).</li>
@@ -274,7 +274,7 @@ function wifiFields(d = {}) {
 const cardFields = d => html`${field('name', 'Full name', d.name)}${field('title', 'Job title', d.title, { hint: 'optional', placeholder: 'e.g. Owner' })}
     ${field('company', 'Company', d.company, { hint: 'optional' })}${field('phone', 'Mobile', d.phone, { type: 'tel', hint: 'optional' })}
     ${field('phone2', 'Office phone', d.phone2, { type: 'tel', hint: 'optional' })}${field('email', 'Email', d.email, { type: 'email', hint: 'optional' })}
-    ${field('website', 'Website', d.website, { hint: 'optional' })}${field('address', 'Address', d.address, { hint: 'optional: guests can tap it for directions' })}
+    ${field('website', 'Website', d.website, { hint: 'optional' })}${field('address', 'Address', d.address, { hint: 'optional: people can tap it for directions' })}
     ${field('bio', 'About you', d.bio, { full: true, area: true, hint: 'optional: a line or two about what you do' })}`;
 
 // Pieces shared by the full editor and the step-by-step flow for new pages.
@@ -344,7 +344,7 @@ function extraButton(d = {}) {
   const list = reviewButtons(d).slice(0, MAX_XB);
   const row = (x, i) => html`<div class="rep-item xbi"><div class="xbi-top"><span class="xbi-n">Button</span><span class="rep-move"><button type="button" data-rep-up aria-label="Move this button up" title="Move up">↑</button><button type="button" data-rep-down aria-label="Move this button down" title="Move down">↓</button></span><button type="button" class="xbi-x" data-rep-remove aria-label="Remove this button" title="Remove">×</button></div>
     <div class="fgrid">${field(`buttons[${i}][label]`, 'Button text', x.label, { placeholder: 'e.g. Gift vouchers' })}${field(`buttons[${i}][url]`, 'Link', x.url, { placeholder: 'https://…' })}</div></div>`;
-  return html`<div class="f full xb"><span class="lbl xb-h">Extra buttons <span class="hint">optional, up to ${MAX_XB}: e.g. gift vouchers, a booking page or your website. Add your menu in its own Menu section</span></span>
+  return html`<div class="f full xb"><span class="lbl xb-h">Extra buttons <span class="hint">optional, up to ${MAX_XB}, e.g. gift vouchers or booking. Your menu has its own section.</span></span>
     <div class="rep xbs" data-max="${MAX_XB}">${list.map(row)}<template>${row({}, '__i__')}</template>
     <button type="button" class="btn sm ghost rep-add" data-rep-add>+ Add a button</button><p class="hint rep-full" hidden>That's the most extra buttons a review page can have (${MAX_XB}).</p></div></div>`;
 }
@@ -357,7 +357,7 @@ function editorSteps(template, d = {}, { logo = '', photo = '', logoUrls = null 
   const look = step('Make it yours', 'Add your logo and pick a look. The phone shows each change straight away.', grid(themePicker(d, { logo, collapse: true, logoUrls })));
   if (template === 'reviews') return html`
     ${step('The basics', 'What customers see, and where your review button goes.', grid(html`${field('business', 'Title', d.business, { hint: 'usually your business name' })}
-      ${field('message', 'Message', d.message, { placeholder: 'Thanks for visiting! We\'d love to hear what you thought.' })}
+      ${field('message', 'Message', d.message, { full: true, area: true, placeholder: 'Thanks for visiting! We\'d love to hear what you thought.' })}
       ${field('google_url', 'Google review link', d.google_url, { full: true, placeholder: 'https://g.page/r/…/review' })}${googleHelp()}
       ${field('tripadvisor_url', 'Tripadvisor review link', d.tripadvisor_url, { full: true, hint: 'optional', placeholder: 'https://www.tripadvisor.co.uk/UserReviewEdit-…' })}`))}
     ${look}
@@ -392,7 +392,7 @@ function editorFields(template, d = {}, { logo = '', photo = '', logoUrls = null
     <p class="hint">Tip: for Google or Tripadvisor reviews, a Review page works better. You'll also see how many people clicked through to review.</p>`;
   if (template === 'reviews') return html`<div class="fgrid">
     ${field('business', 'Title', d.business, { hint: 'usually your business name' })}
-    ${field('message', 'Message', d.message, { placeholder: 'Thanks for visiting! We\'d love to hear what you thought.' })}
+    ${field('message', 'Message', d.message, { full: true, area: true, placeholder: 'Thanks for visiting! We\'d love to hear what you thought.' })}
     ${field('google_url', 'Google review link', d.google_url, { full: true, placeholder: 'https://g.page/r/…/review' })}${googleHelp()}
     ${field('tripadvisor_url', 'Tripadvisor review link', d.tripadvisor_url, { full: true, placeholder: 'https://www.tripadvisor.co.uk/UserReviewEdit-…' })}
     ${extraButton(d)}
@@ -486,6 +486,7 @@ h2{font-size:18px;margin:0 0 6px;font-stretch:108%}
 .mi-top{display:flex;justify-content:space-between;align-items:baseline;gap:12px}.mi-top b{font-size:16.5px}.mi-p{font-weight:800;white-space:nowrap}
 .mi p{margin:3px 0 0;color:var(--muted);font-size:14.5px}.mi-d{display:inline-block;margin-top:6px;font-size:12px;font-weight:700;letter-spacing:.02em;padding:2px 8px;border-radius:999px;background:var(--soft);color:var(--ink)}
 .mi-sub{margin:18px 0 0;padding:0 0 6px;font-size:13px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);border-bottom:2px solid var(--line)}.mi-sub:first-child{margin-top:4px}.mi-sub+.mi{padding-top:10px}
+.ghost-b{opacity:.5;border-style:dashed!important;flex-direction:column;gap:2px;cursor:default}.ghost-b small{display:block;font-size:11.5px;font-weight:600;opacity:.9}
 .mnote{color:var(--muted);font-size:14.5px;text-align:center;margin:0}
 .ov-x{flex:0 0 40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--soft);color:var(--ink);font-size:22px;line-height:1;cursor:pointer;font-family:inherit}
 .gm{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:16px}
@@ -635,6 +636,7 @@ function renderPage(page, { tagCode = '' } = {}) {
   if (page.template === 'reviews') {
     const btns = [];
     if (d.google_url) btns.push(html`<a class="b" href="${go('google')}">Review us on Google</a>`);
+    else if (d._preview) btns.push(html`<span class="b ghost-b">Review us on Google<small>add your Google link to switch this on</small></span>`);
     if (d.tripadvisor_url) btns.push(html`<a class="b ${btns.length ? 'alt' : ''}" href="${go('tripadvisor')}">Review us on Tripadvisor</a>`);
     reviewButtons(d).forEach((x, i) => btns.push(html`<a class="b ${btns.length ? 'alt' : ''}" href="${go(xbTarget(i))}">${x.label}</a>`));
     return publicShell(`Review ${d.business || ''}`, d.accent, html`
@@ -684,7 +686,7 @@ function renderPage(page, { tagCode = '' } = {}) {
   // links
   return publicShell(d.title || 'Links', d.accent, html`
     <div class="hero">${logo}<h1>${d.title}</h1>${d.subtitle ? html`<p>${d.subtitle}</p>` : ''}</div>
-    <div class="wrap"><div class="card">${(d.links || []).map((l, i) => html`<a class="b ${i ? 'alt' : ''}" href="${go('link-' + i)}">${l.label}</a>`)}${wifiBtn(d)}${extraBtns(d)}</div>${socialRow(d, go)}</div>`, { extras: d, theme: d.theme });
+    <div class="wrap"><div class="card">${(d.links || []).map((l, i) => html`<a class="b ${i ? 'alt' : ''}" href="${go('link-' + i)}">${l.label}</a>`)}${(d._preview && d._waiting || []).map(l => html`<span class="b alt ghost-b">${l}<small>add a link to show this button</small></span>`)}${wifiBtn(d)}${extraBtns(d)}</div>${socialRow(d, go)}</div>`, { extras: d, theme: d.theme });
 }
 
 // Where a /go/ click should land. Returns URL or null.
@@ -745,6 +747,10 @@ function noticePage(title, message, { status = '' } = {}) {
 // Live preview while editing: renders unsaved form data exactly as the public page, with links switched off.
 function previewHtml(page, body) {
   const { data } = parseForm(kind(page), body || {});
+  // Preview only: show buttons that are still waiting for a link, faded, so the phone isn't empty while setting up.
+  data._preview = true;
+  data._waiting = asList((body || {}).links).filter(l => l && String(l.label || '').trim() && !String(l.url || '').trim()).map(l => clip(l.label, 60)).slice(0, 15);
+  if (kind(page) === 'guide' && !data.property) data.property = 'Your property name';
   return renderPage({ ...page, data: JSON.stringify(data) })
     .replace('</head>', '<style>a,button{cursor:default}</style></head>')
     .replace('</body>', '<script>document.addEventListener("click",function(e){var a=e.target.closest("a");if(a)e.preventDefault()},true)</script></body>');

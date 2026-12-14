@@ -339,7 +339,7 @@ r.post('/pages/new', (req, res) => {
   if (!template) return back(res, '/app/pages/new', 'Choose a type of page.', 'err');
   const name = A.clip(req.body.name, 80) || P.defaultName(template, req.user, db.prepare('SELECT name FROM pages WHERE user_id=?').all(req.user.id).map(x => x.name));
   if (db.prepare('SELECT COUNT(*) n FROM pages WHERE user_id=?').get(req.user.id).n >= 100) return back(res, '/app/pages', 'Page limit reached.', 'err');
-  const seed = { ...(template === 'reviews' ? { business: req.user.business_name } : template === 'card' ? { name: req.user.name, company: req.user.business_name, email: req.user.email } : template === 'guide' ? {} : template === 'direct' ? { direct: true, links: [] } : { title: req.user.business_name }),
+  const seed = { ...(template === 'reviews' ? { business: req.user.business_name } : template === 'card' ? { name: req.user.name, company: req.user.business_name, email: req.user.email } : template === 'guide' ? { property: req.user.business_name } : template === 'direct' ? { direct: true, links: [] } : { title: req.user.business_name }),
     ...P.typeSeed(template, String(req.body.business_type || '')) };
   const info = db.prepare('INSERT INTO pages (public_id, user_id, template, name, data, created_at, updated_at) VALUES (?,?,?,?,?,?,?)')
     .run(A.randomCode(10).toLowerCase(), req.user.id, P.dbTemplate(template), name, JSON.stringify(P.withSavedSocials(db, req.user.id, seed)), Date.now(), Date.now());
@@ -461,6 +461,11 @@ r.post('/pages/:id/logo', (req, res) => {
     const matched = D.matchLogoColours(p, req.body);
     back(res, to, matched ? 'Logo updated, and the page colours now match it.' : 'Logo updated.');
   });
+});
+// Colours matched to a just-uploaded logo: saved straight away, like the logo itself (no need to press Save).
+r.post('/pages/:id/colours', (req, res) => {
+  const p = ownPage(req); if (!p) return res.status(404).json({ ok: false });
+  res.json({ ok: D.matchLogoColours(p, { ...req.body, use_colours: '1' }) });
 });
 // Headshot for business cards: uploads straight away, like the logo.
 r.post('/pages/:id/photo', (req, res) => {
