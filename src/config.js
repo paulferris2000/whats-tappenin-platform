@@ -39,6 +39,7 @@ module.exports = {
   // Tripadvisor Content API key: live rating + review count (shown, never stored)
   TRIPADVISOR_API_KEY: env.TRIPADVISOR_API_KEY || '',
   GOOGLE_PLACES_API_KEY: env.GOOGLE_PLACES_API_KEY || '',
+  GOOGLE_TRANSLATE_API_KEY: env.GOOGLE_TRANSLATE_API_KEY || '', // falls back to the Places key
   // Long random secret used to encrypt stored Google tokens. Never change it once set.
   APP_SECRET: env.APP_SECRET || '',
 

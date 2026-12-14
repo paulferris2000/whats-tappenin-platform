@@ -169,6 +169,7 @@ function parseForm(template, b) {
     d.contact_email = clip(b.contact_email, 200);
     if (d.contact_email && !validEmail(d.contact_email)) errors.push("That contact email doesn't look right.");
     d.wifi_pos = b.wifi_pos === 'after' ? 'after' : '';
+    d.no_lang = b.lang_btn ? '' : '1';
     d.sections = asList(b.sections).map(s => ({ title: clip(s && s.title, 80), body: clip(s && s.body, 2000) })).filter(s => s.title || s.body).slice(0, 12);
     d.google_url = url(b.google_url, 'Google review link');
     d.tripadvisor_url = url(b.tripadvisor_url, 'Tripadvisor review link');
@@ -212,6 +213,9 @@ const logoBlock = (logo, { up, rm }) => html`<div class="logo-row" data-logo-box
     <div class="row"><label class="btn sm ghost">${logo ? 'Change logo' : 'Choose logo'}<input type="file" accept="image/png,image/jpeg,image/webp" data-logo-file hidden></label><button type="button" class="btn sm ghost" data-logo-remove ${logo ? '' : 'hidden'}>Remove</button></div>
     <label class="check" style="margin-top:8px"><input type="checkbox" data-logo-match checked><span>Match the page colours to my logo</span></label></div></div>`;
 
+// Guest guides: lets guests switch language (only when a Google key is set).
+const langField = d => require('./translate').available() ? html`<label class="check f full"><input type="checkbox" name="lang_btn" value="1" ${d.no_lang ? '' : 'checked'}><span><b>Language button for guests</b><br><span class="hint">Guests can read your guide in French, Spanish, German and more. Google translates it automatically.</span></span></label>` : html`<input type="hidden" name="lang_btn" value="${d.no_lang ? '' : '1'}">`;
+
 // Business card layouts. Each one arranges itself around a photo, a logo, both or neither.
 const CARD_LAYOUTS = {
   classic: { name: 'Classic', desc: 'Colour band with a round photo' },
@@ -222,7 +226,7 @@ const layoutPicker = d => html`<div class="f full"><span class="lbl" style="font
   ${Object.entries(CARD_LAYOUTS).map(([k, l]) => html`<label class="lay"><input type="radio" name="layout" value="${k}" ${(CARD_LAYOUTS[d.layout] ? d.layout : 'classic') === k ? 'checked' : ''}>
     <span class="lay-pic lay-${k}" aria-hidden="true"><i></i><em></em><b></b><u></u><u></u></span><span><b>${l.name}</b><br><span class="hint">${l.desc}</span></span></label>`)}</div></div>`;
 // Photo and logo side by side: either, both or neither. The card fills the space with whatever is there.
-const cardMedia = (photo, logo, urls = {}) => urls.photoUp ? html`<div class="f full"><p class="hint" style="margin:0 0 10px">Add a photo of yourself, your logo, or both. Your card arranges itself around whatever you add.</p>
+const cardMedia = (photo, logo, urls = {}) => urls.photoUp ? html`<div class="f full"><p class="hint" style="margin:0 0 10px">Add a photo of yourself or your logo. Your card arranges itself around whichever you add. If you add both, your photo goes on the card and your logo sets its colours.</p>
   <div class="media2">${photoBlock(photo, urls)}${logoBlock(logo, urls)}</div></div>` : '';
 
 // Headshot for business cards (shown in a circle). Uses the same instant-upload script as the logo.
@@ -385,7 +389,8 @@ function editorSteps(template, d = {}, { logo = '', photo = '', logoUrls = null 
     ${step('Anything else?', 'Social links (they show as logos on your card) and a mini game. All optional.', grid(html`${socialFields(d)}${gameField(d)}`), { optional: true })}`;
   if (template === 'guide') return html`
     ${step('The basics', 'The first thing guests see.', grid(html`${field('property', 'Property name', d.property, { hint: 'e.g. The Robin\'s Nest' })}${field('contact_phone', 'Host phone', d.contact_phone, { type: 'tel', hint: 'optional' })}
-      ${field('welcome', 'Welcome message', d.welcome, { full: true, area: true })}${field('contact_email', 'Host email', d.contact_email, { type: 'email', hint: 'optional' })}`))}
+      ${field('welcome', 'Welcome message', d.welcome, { full: true, area: true })}${field('contact_email', 'Host email', d.contact_email, { type: 'email', hint: 'optional' })}
+      ${langField(d)}`))}
     ${step('Wi-Fi and check-in', 'The things guests ask about most.', grid(html`${field('wifi_name', 'Wi-Fi network', d.wifi_name)}${field('wifi_password', 'Wi-Fi password', d.wifi_password)}${wifiPos(d)}
       ${field('checkin', 'Check-in', d.checkin, { placeholder: 'From 3pm' })}${field('checkout', 'Check-out', d.checkout, { placeholder: 'By 11am' })}`))}
     ${step('Sections', 'House rules, heating, bins, local tips. Use the arrows to change the order. A section only shows to guests once it has some text.', guideSections(d))}
@@ -421,7 +426,7 @@ function editorFields(template, d = {}, { logo = '', photo = '', logoUrls = null
   if (template === 'guide') {
     return html`<div class="fgrid">
     ${field('property', 'Property name', d.property, { hint: 'e.g. The Robin\'s Nest' })}${field('contact_phone', 'Host phone', d.contact_phone, { type: 'tel', hint: 'optional' })}
-    ${field('welcome', 'Welcome message', d.welcome, { full: true, area: true })}
+    ${field('welcome', 'Welcome message', d.welcome, { full: true, area: true })}${langField(d)}
     ${field('wifi_name', 'Wi-Fi network', d.wifi_name)}${field('wifi_password', 'Wi-Fi password', d.wifi_password)}
     ${wifiPos(d)}
     ${field('checkin', 'Check-in', d.checkin, { placeholder: 'From 3pm' })}${field('checkout', 'Check-out', d.checkout, { placeholder: 'By 11am' })}
@@ -488,6 +493,8 @@ h2{font-size:18px;margin:0 0 6px;font-stretch:108%}
 .bc-row>span:last-child{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere;font-weight:600}.bc-row small{font-weight:500;color:var(--muted);font-size:12.5px}
 .bc-ic{flex:0 0 40px;height:40px;border-radius:12px;display:grid;place-items:center;background:var(--soft);color:var(--ink)}
 .bc-bio{margin:0;white-space:pre-line;opacity:.85}
+.hero.has-lang{padding-top:66px}.lang{position:absolute;top:12px;right:12px;z-index:20;font-size:14px}.lang summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px;background:rgba(255,255,255,.94);color:#141414;border-radius:999px;padding:7px 12px;font-weight:700;box-shadow:0 4px 14px -6px rgba(0,0,0,.4)}.lang summary::-webkit-details-marker{display:none}.lang summary svg{width:17px;height:17px}
+.lang-l{position:absolute;right:0;top:calc(100% + 6px);background:#fff;border-radius:14px;box-shadow:0 12px 34px -10px rgba(0,0,0,.45);padding:6px;min-width:170px;display:grid}.lang-l a{color:#141414;text-decoration:none;padding:10px 12px;border-radius:10px;font-weight:600}.lang-l a:hover{background:#F2F1EA}.lang-l a[aria-current]{background:#F2F1EA}
 .bc-cover{position:relative;max-width:520px;margin:0 auto;height:200px;background:var(--band,var(--hero));display:grid;place-items:center;overflow:hidden}.bc-cover.has-photo{height:min(360px,95vw)}
 .bc-cover .bc-photo{position:absolute;inset:0;object-position:50% 22%}
 .bc-chip{position:absolute;left:16px;top:16px}.bc-chip .bc-logo,.bc-cmark .bc-logo{max-height:40px;max-width:110px;object-fit:contain;background:#fff;border-radius:12px;padding:6px 10px;display:block}.bc-chip .bc-logo.on-dark,.bc-cmark .bc-logo.on-dark{background:#141414}
@@ -650,7 +657,7 @@ const wifiDialog = d => html`<div class="gm ov" id="wf" role="dialog" aria-modal
   ${d.wifi_name ? html`<div class="row" style="margin-top:10px"><span>Network</span><b>${d.wifi_name}</b></div>` : ''}
   ${d.wifi_password ? html`<div class="wifi" style="margin-top:10px"><code>${d.wifi_password}</code><button class="copyb" data-copytext="${d.wifi_password}">Copy</button></div>` : ''}</div></div>`;
 
-function renderPage(page, { tagCode = '' } = {}) {
+function renderPage(page, { tagCode = '', lang = '' } = {}) {
   const d = JSON.parse(page.data || '{}');
   const logo = page.logo ? html`<img src="/u/${page.logo}" alt="" class="${d.logo_light ? 'on-dark' : ''}">` : '';
   const go = target => `/go/${page.public_id}/${target}${tagCode ? '?t=' + encodeURIComponent(tagCode) : ''}`;
@@ -683,12 +690,12 @@ function renderPage(page, { tagCode = '' } = {}) {
     const who = html`<h1 class="bc-name">${d.name}</h1>
         ${d.title ? html`<p class="bc-role">${d.title}</p>` : ''}${d.company ? html`<p class="bc-co">${d.company}</p>` : ''}`;
     const top = lay === 'photo'
-      ? html`<div class="bc-cover ${photo ? 'has-photo' : mark ? 'has-logo' : ''}">${photo ? html`${photo}${mark ? html`<span class="bc-chip">${mark}</span>` : ''}` : mark ? html`<span class="bc-cover-logo ${d.logo_light ? 'on-dark' : ''}">${mark}</span>` : html`<span class="bc-cover-init">${initials}</span>`}</div>
+      ? html`<div class="bc-cover ${photo ? 'has-photo' : mark ? 'has-logo' : ''}">${photo ? photo : mark ? html`<span class="bc-cover-logo ${d.logo_light ? 'on-dark' : ''}">${mark}</span>` : html`<span class="bc-cover-init">${initials}</span>`}</div>
       <div class="wrap"><div class="card bc bc-l-photo">${who}`
       : lay === 'compact'
-      ? html`<div class="wrap bc-top"><div class="card bc bc-l-compact">${mark ? html`<div class="bc-cmark ${photo ? '' : 'solo'}">${mark}</div>` : ''}
+      ? html`<div class="wrap bc-top"><div class="card bc bc-l-compact">${mark && !photo ? html`<div class="bc-cmark solo">${mark}</div>` : ''}
         <div class="bc-head">${photo ? html`<div class="bc-sq">${photo}</div>` : mark ? '' : html`<div class="bc-sq"><span class="bc-init">${initials}</span></div>`}<div class="bc-who">${who}</div></div>`
-      : html`<div class="bc-band">${photo && mark ? mark : ''}</div>
+      : html`<div class="bc-band"></div>
       <div class="wrap"><div class="card bc">
         <div class="bc-av">${photo || (mark ? html`<span class="bc-av-logo">${mark}</span>` : html`<span class="bc-init">${initials}</span>`)}</div>
         ${who}`;
@@ -703,8 +710,11 @@ function renderPage(page, { tagCode = '' } = {}) {
       </div>`, { extras: d, theme: d.theme, desc: [d.title, d.company].filter(Boolean).join(' · ') });
   }
   if (page.template === 'guide') {
+    const T = require('./translate');
+    const langMenu = !d.no_lang && T.available() ? html`<details class="lang"><summary><span aria-hidden="true">${ICON.globe}</span>${T.LANGS[T.pick(lang)] || 'English'}</summary><div class="lang-l">
+      ${Object.entries(T.LANGS).map(([k, n]) => html`<a href="?${k === 'en' ? '' : 'lang=' + k}" lang="${k}" ${(T.pick(lang) || 'en') === k ? html`aria-current="true"` : ''}>${n}</a>`)}</div></details>` : '';
     return publicShell(d.property || 'Guest guide', d.accent, html`
-      <div class="hero">${logo}<h1>${d.property}</h1><p>${d.welcome}</p></div>
+      ${langMenu}<div class="hero ${langMenu ? 'has-lang' : ''}">${logo}<h1>${d.property}</h1><p>${d.welcome}</p></div>
       <div class="wrap">
       ${d.wifi_pos !== 'after' && hasWifi(d) ? html`<div class="card">${wifiBtn(d)}${extraBtns(d)}</div>` : extraBtns(d, { card: true })}
       ${d.checkin || d.checkout ? html`<div class="card">${d.checkin ? html`<div class="row"><span>Check-in</span><b>${d.checkin}</b></div>` : ''}${d.checkout ? html`<div class="row"><span>Check-out</span><b>${d.checkout}</b></div>` : ''}</div>` : ''}

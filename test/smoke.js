@@ -28,6 +28,11 @@ globalThis.fetch = async (url, opts = {}) => {
     if (u.includes('/v1/places/ChIJcornercafe1234567') || u.includes('/v1/places/ChIJdirectid12345678')) return json({ displayName: { text: 'The Corner Café' }, formattedAddress: '1 Main St, Belfast', rating: 4.7, userRatingCount: 389, googleMapsUri: 'https://maps.google.com/?cid=1' });
     return json({ error: { message: 'not found' } }, 404);
   }
+  if (u.startsWith('https://translation.googleapis.com/')) {
+    if ((opts.headers || {})['X-Goog-Api-Key'] !== 'places-key') return json({ error: { message: 'API key not valid' } }, 400);
+    const b = JSON.parse(opts.body); google.translated = (google.translated || 0) + b.q.length;
+    return json({ data: { translations: b.q.map(q => ({ translatedText: '[' + b.target + '] ' + q })) } });
+  }
   if (u.startsWith('https://oauth2.googleapis.com/revoke')) { google.revoked = true; return json({}); }
   const auth = (opts.headers || {}).authorization;
   if (!/^Bearer at[12]$/.test(auth || '')) return json({ error: { message: 'Unauthenticated' } }, 401);
@@ -1145,6 +1150,30 @@ globalThis.fetch = async (url, opts = {}) => {
       ok(!db.prepare("SELECT 1 FROM review_sources WHERE user_id=?").get(uid), 'admin can remove a Google listing'); }
     gcfg.GOOGLE_PLACES_API_KEY = was;
   }
+  console.log('Guest guide languages');
+  {
+    const gcfg = require('../src/config'), was = gcfg.GOOGLE_PLACES_API_KEY; gcfg.GOOGLE_PLACES_API_KEY = 'places-key';
+    const PL = require('../src/pages');
+    const uid = db.prepare("INSERT INTO users (email, name, role, created_at, account_status, billing_exempt) VALUES ('guide-lang@t.test','G','customer',?, 'active', 1)").run(Date.now()).lastInsertRowid;
+    const data = { property: "The Robin's Nest", welcome: 'Welcome to our cottage', wifi_name: 'RobinWifi', wifi_password: 'secret123', sections: [{ title: 'Parking', body: 'Park on the drive' }] };
+    db.prepare("INSERT INTO pages (public_id, user_id, template, name, data, created_at, updated_at) VALUES ('guidelang1', ?, 'guide', 'Guide', ?, ?, ?)").run(uid, JSON.stringify(data), Date.now(), Date.now());
+    let g = await visitor.req('/p/guidelang1');
+    ok(g.text_.includes('class="lang"') && g.text_.includes('href="?lang=fr"') && g.text_.includes('Français'), 'guest guides have a language button');
+    g = await visitor.req('/p/guidelang1?lang=fr');
+    ok(g.text_.includes('[fr] Welcome to our cottage') && g.text_.includes('[fr] Park on the drive') && g.text_.includes('<html lang="fr"'), 'picking a language translates the guide');
+    ok(g.text_.includes("The Robin&#39;s Nest") && !g.text_.includes('[fr] The Robin') && g.text_.includes('RobinWifi') && g.text_.includes('secret123') && !g.text_.includes('[fr] RobinWifi'), 'the property name and Wi-Fi details stay as written');
+    const n = google.translated; await visitor.req('/p/guidelang1?lang=fr');
+    ok(google.translated === n, 'translations are kept, so Google is only asked once');
+    ok(!(await visitor.req('/p/guidelang1?lang=xx')).text_.includes('[xx]'), 'unknown languages are ignored');
+    db.prepare("UPDATE pages SET data=? WHERE public_id='guidelang1'").run(JSON.stringify({ ...data, no_lang: '1' }));
+    g = await visitor.req('/p/guidelang1?lang=fr');
+    ok(!g.text_.includes('class="lang"') && !g.text_.includes('[fr]'), 'hosts can switch the language button off');
+    ok(String(PL.editorSteps('guide', {})).includes('name="lang_btn"') && PL.parseForm('guide', { property: 'X' }).data.no_lang === '1' && PL.parseForm('guide', { property: 'X', lang_btn: '1' }).data.no_lang === '', 'the guide editor has a switch for it');
+    gcfg.GOOGLE_PLACES_API_KEY = '';
+    db.prepare("UPDATE pages SET data=? WHERE public_id='guidelang1'").run(JSON.stringify(data));
+    ok(!(await visitor.req('/p/guidelang1')).text_.includes('class="lang"'), 'without a Google key there is no language button');
+    gcfg.GOOGLE_PLACES_API_KEY = was;
+  }
   console.log('Business card layouts');
   {
     const PL = require('../src/pages');
@@ -1156,6 +1185,7 @@ globalThis.fetch = async (url, opts = {}) => {
     ok(card('photo', 'p.jpg', 'l.png').includes('bc-cover has-photo') && card('photo', '', 'l.png').includes('bc-cover-logo') && card('photo', '', '').includes('bc-cover-init'), 'Big photo fills the top with the photo, else the logo, else initials');
     ok(card('compact', 'p.jpg', 'l.png').includes('bc-l-compact') && card('compact', '', 'l.png').includes('bc-cmark solo') && card('compact', '', '').includes('>JB<'), 'Side by side copes with photo, logo or neither');
     ok(card('', 'p.jpg', '').includes('bc-band') && card('', 'p.jpg', '').includes('bc-av'), 'existing cards keep the Classic look');
+    ok(['classic', 'photo', 'compact'].every(l => !card(l, 'p.jpg', 'l.png').includes('src="/u/l.png"')), 'with a photo and a logo, no small logo is squeezed into the corner');
   }
   console.log('Google reviews in the monthly report');
   {

@@ -20,7 +20,7 @@ function unavailable(res) {
 }
 
 // The URL written onto every NFC tag: /t/CODE
-r.get('/t/:code', (req, res) => {
+r.get('/t/:code', async (req, res) => {
   const code = String(req.params.code || '').toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 16);
   const tag = db.prepare('SELECT * FROM tags WHERE code=?').get(code);
   noStore(res);
@@ -37,27 +37,37 @@ r.get('/t/:code', (req, res) => {
   const ua = req.get('user-agent') || '';
   // The owner's and our own visits (signed in on this phone) don't count as taps.
   const own = req.user && (req.user.role === 'admin' || req.user.id === tag.user_id);
-  if (!BOT.test(ua) && !own) db.prepare('INSERT INTO taps (tag_id, user_id, ts, device) VALUES (?,?,?,?)').run(tag.id, tag.user_id, Date.now(), device(ua));
+  // Switching language reloads the page: that's the same visit, not a new tap.
+  if (!BOT.test(ua) && !own && !req.query.lang) db.prepare('INSERT INTO taps (tag_id, user_id, ts, device) VALUES (?,?,?,?)').run(tag.id, tag.user_id, Date.now(), device(ua));
 
   if (tag.mode === 'page' && tag.page_id) {
     const p = db.prepare('SELECT * FROM pages WHERE id=? AND user_id=?').get(tag.page_id, tag.user_id);
     if (p && P.directUrl(p)) return res.redirect(302, P.directUrl(p));
-    if (p) return res.send(renderPage(p, { tagCode: tag.code }));
+    if (p) return res.send(await guestLang(p, renderPage(p, { tagCode: tag.code, lang: req.query.lang }), req.query.lang));
   }
   if (tag.mode === 'url' && tag.target_url) return res.redirect(302, tag.target_url);
   return res.send(noticePage('Coming soon', "This tag is active but hasn't been pointed anywhere yet."));
 });
 
 // Hosted page by its own link (for sharing or previewing). Not counted as a tap.
-r.get('/p/:pid', (req, res) => {
+r.get('/p/:pid', async (req, res) => {
   const p = db.prepare('SELECT * FROM pages WHERE public_id=?').get(req.params.pid);
   noStore(res);
   if (!p) return res.status(404).send(noticePage('Page not found', "This page doesn't exist."));
   const owner = db.prepare('SELECT * FROM users WHERE id=?').get(p.user_id);
   const isOwnerPreview = req.user && (req.user.id === p.user_id || req.user.role === 'admin');
   if (!access(owner).ok && !isOwnerPreview) return unavailable(res);
-  res.send(renderPage(p));
+  res.send(await guestLang(p, renderPage(p, { lang: req.query.lang }), req.query.lang));
 });
+
+// Guest guides can be read in another language (?lang=fr). Names and Wi-Fi details stay as written.
+async function guestLang(p, out, lang) {
+  const T = require('../translate');
+  if (p.template !== 'guide' || !T.pick(lang)) return out;
+  const d = JSON.parse(p.data || '{}');
+  if (d.no_lang) return out;
+  return T.translatePage(out, lang, [d.property, d.wifi_name, d.wifi_password, d.contact_phone, d.contact_email, d.checkin, d.checkout, p.name]);
+}
 
 r.get('/p/:pid/contact.vcf', (req, res) => {
   const p = db.prepare("SELECT * FROM pages WHERE public_id=? AND template='card'").get(req.params.pid);
