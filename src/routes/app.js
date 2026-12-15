@@ -172,6 +172,7 @@ r.get('/', async (req, res) => {
   res.send(page(req, 'Dashboard', html`
     <div class="top"><div><h1>Hello${u.name ? ', ' + u.name.split(' ')[0] : ''}</h1><p class="sub">Here's how your tags are doing.</p></div>
       ${S.canActivate(req.user) ? html`<a class="btn ghost" href="/app/claim">Activate a tag</a>` : ''}</div>
+    ${(() => { const n = db.prepare('SELECT COUNT(*) n FROM form_responses WHERE user_id=? AND read_at IS NULL').get(u.id).n; return n ? html`<a class="flash ok newresp" href="/app/responses">You have ${n} new form ${n === 1 ? 'response' : 'responses'}. <u>See ${n === 1 ? 'it' : 'them'}</u></a>` : ''; })()}
     ${(() => { const steps = setupSteps(u); req._setupDone = steps.every(x => x.done); return req._setupDone ? accessBanner(u) : html`${A.access(u).reason === 'no_subscription' ? '' : accessBanner(u)}${setupCard(steps)}`; })()}${(() => { const first = stats.firstTap(u.id); req._period = Pd.fromQuery(req.query, { earliest: first }); return first ? Pd.bar(req._period, '/app', first) : ''; })()}${await dashboardBody(u.id, req._period, { setupDone: req._setupDone })}`));
 });
 
@@ -664,6 +665,63 @@ r.post('/reviews/google', async (req, res) => {
 r.post('/google/disconnect', async (req, res) => {
   await reviews.disconnect(req.user.id);
   back(res, '/app/reviews', 'Google disconnected. Your history is kept.');
+});
+
+// ---------- form responses ----------
+const F = require('../forms');
+const respRows = (userId, pageId, limit) => db.prepare(`SELECT * FROM form_responses WHERE user_id=? ${pageId ? 'AND page_id=?' : ''} ORDER BY created_at DESC, id DESC ${limit ? 'LIMIT ' + Number(limit) : ''}`)
+  .all(...[userId, pageId].filter(Boolean)).map(x => ({ ...x, answers: (() => { try { return JSON.parse(x.answers); } catch { return []; } })() }));
+// Pages that have a form switched on, or have had responses: used for the filter and the empty message.
+function formPages(userId) {
+  const on = db.prepare('SELECT id, name, data FROM pages WHERE user_id=?').all(userId).filter(p => { try { return F.isOn(JSON.parse(p.data || '{}')); } catch { return false; } });
+  const used = db.prepare('SELECT DISTINCT p.id, p.name FROM form_responses r JOIN pages p ON p.id=r.page_id WHERE r.user_id=?').all(userId);
+  const all = new Map(); [...on, ...used].forEach(p => all.set(p.id, { id: p.id, name: p.name, on: on.some(x => x.id === p.id) }));
+  return [...all.values()];
+}
+const answerHtml = x => {
+  const v = F.showAnswer(x);
+  if (!v) return html`<span class="hint">–</span>`;
+  if (x.type === 'email') return html`<a href="mailto:${v}">${v}</a>`;
+  if (x.type === 'phone') return html`<a href="tel:${v.replace(/[^\d+]/g, '')}">${v}</a>`;
+  return html`<span class="ans">${v}</span>`;
+};
+r.get('/responses', (req, res) => {
+  const pages = formPages(req.user.id), pid = pages.some(p => p.id === Number(req.query.page)) ? Number(req.query.page) : 0;
+  const show = Math.min(1000, Math.max(50, Number(req.query.n) || 50));
+  const rows = respRows(req.user.id, pid, show + 1), more = rows.length > show, list = rows.slice(0, show);
+  const unread = db.prepare('SELECT COUNT(*) n FROM form_responses WHERE user_id=? AND read_at IS NULL').get(req.user.id).n;
+  const q = (extra = {}) => { const o = { ...(pid ? { page: pid } : {}), ...extra }; const s = new URLSearchParams(o).toString(); return s ? '?' + s : ''; };
+  res.send(page(req, 'Responses', html`<div class="top"><div><h1>Responses</h1><p class="sub">What people sent through the forms on your pages. Newest first.</p></div>
+    <div class="row">${list.length ? html`<a class="btn ghost" href="/app/responses.csv${q()}">Download spreadsheet</a>` : ''}${unread ? html`<form method="post" action="/app/responses/read-all${q()}">${csrfField(req)}<button class="btn">Mark all as read</button></form>` : ''}</div></div>
+    ${pages.length > 1 ? html`<div class="chips"><a class="chip ${pid ? '' : 'on'}" href="/app/responses">All pages</a>${pages.map(p => html`<a class="chip ${pid === p.id ? 'on' : ''}" href="/app/responses?page=${p.id}">${p.name}</a>`)}</div>` : ''}
+    ${list.length ? html`<div class="resps">${list.map(x => html`<div class="card resp ${x.read_at ? '' : 'new'}" id="r${x.id}"><div class="resp-h"><div><b>${x.form_label}</b>${x.read_at ? '' : html` <span class="badge new-b">New</span>`}<br><span class="hint">${x.page_name} · ${fmtDateTime(x.created_at)}</span></div>
+      <div class="row resp-acts"><form method="post" action="/app/responses/${x.id}/${x.read_at ? 'unread' : 'read'}${q()}">${csrfField(req)}<button class="btn sm ghost">${x.read_at ? 'Mark as unread' : 'Mark as read'}</button></form>
+      <form method="post" action="/app/responses/${x.id}/delete${q()}" data-confirm="Delete this response? This can't be undone.">${csrfField(req)}<button class="btn sm ghost resp-del">Delete</button></form></div></div>
+      <dl class="resp-a">${x.answers.map(a => html`<div><dt>${a.q}</dt><dd>${answerHtml(a)}</dd></div>`)}</dl></div>`)}</div>
+      ${more ? html`<p style="text-align:center"><a class="btn ghost" href="/app/responses${q({ n: show + 50 })}">Show more</a></p>` : ''}`
+    : html`<div class="card"><div class="empty">${pages.some(p => p.on) ? 'No responses yet. When someone fills in your form, it shows up here and we email you.' : html`No forms yet. Open one of your <a href="/app/pages">pages</a>, find <b>Form</b> under Anything else, and switch it on. People tap the button, fill it in, and their answers show up here.`}</div></div>`}`));
+});
+r.get('/responses.csv', (req, res) => {
+  const pages = formPages(req.user.id), pid = pages.some(p => p.id === Number(req.query.page)) ? Number(req.query.page) : 0;
+  const name = pid ? pages.find(p => p.id === pid).name.replace(/[^\w\- ]/g, '').trim() || 'form' : 'all';
+  res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="responses-${name}.csv"`, 'Cache-Control': 'no-store' });
+  res.send(F.csv(respRows(req.user.id, pid)));
+});
+const respBack = req => '/app/responses' + (Number(req.query.page) ? '?page=' + Number(req.query.page) : '');
+r.post('/responses/read-all', (req, res) => {
+  db.prepare('UPDATE form_responses SET read_at=? WHERE user_id=? AND read_at IS NULL').run(Date.now(), req.user.id);
+  back(res, respBack(req), 'All responses marked as read.');
+});
+r.post('/responses/:id/:act(read|unread|delete)', (req, res) => {
+  const x = db.prepare('SELECT id FROM form_responses WHERE id=? AND user_id=?').get(Number(req.params.id), req.user.id);
+  if (!x) return res.status(404).send('Not found');
+  if (req.params.act === 'delete') {
+    db.prepare('DELETE FROM form_responses WHERE id=?').run(x.id);
+    audit(req.user.id, 'form_response_deleted', 'form_response', x.id);
+    return back(res, respBack(req), 'Response deleted.');
+  }
+  db.prepare('UPDATE form_responses SET read_at=? WHERE id=?').run(req.params.act === 'read' ? Date.now() : null, x.id);
+  res.redirect(respBack(req) + '#r' + x.id);
 });
 
 // ---------- account ----------

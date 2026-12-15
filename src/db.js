@@ -149,6 +149,19 @@ CREATE TABLE IF NOT EXISTS enquiries (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS enquiries_ts ON enquiries(created_at);
+CREATE TABLE IF NOT EXISTS form_responses (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  page_id INTEGER REFERENCES pages(id) ON DELETE SET NULL,
+  tag_id INTEGER REFERENCES tags(id) ON DELETE SET NULL,
+  page_name TEXT NOT NULL DEFAULT '',
+  form_label TEXT NOT NULL DEFAULT '',
+  answers TEXT NOT NULL DEFAULT '[]',
+  emailed INTEGER NOT NULL DEFAULT 0,
+  read_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS form_responses_user ON form_responses(user_id, created_at);
 CREATE TABLE IF NOT EXISTS salespeople (
   id INTEGER PRIMARY KEY,
   name TEXT NOT NULL,

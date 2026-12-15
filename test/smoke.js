@@ -1167,6 +1167,47 @@ globalThis.fetch = async (url, opts = {}) => {
     db.prepare("UPDATE pages SET data=? WHERE public_id='screv1'").run(JSON.stringify({ ...on.data, save_contact: '' }));
     ok(!(await visitor.req('/p/screv1')).text_.includes('contact.vcf') && (await visitor.req('/p/screv1/contact.vcf')).status === 404, 'switched off, there is no button and no contact file');
   }
+  console.log('Forms on pages');
+  {
+    const PL = require('../src/pages');
+    for (const t of ['reviews', 'links', 'guide', 'card']) ok(String(PL.editorSteps(t, {})).includes('name="form_on"') && String(PL.editorFields(t, {})).includes('name="form_q[0][label]"'), `${t} pages can have a form`);
+    ok(String(PL.editorFields('reviews', {})).includes('value="Name"'), 'a new form starts with name, email, phone and message questions');
+    const base = { business: 'The Hatch', google_url: 'https://g.page/r/x/review', form_present: '1', form_email: '1' };
+    ok(PL.parseForm('reviews', { ...base, form_on: '1' }).errors.some(e => /at least one question/.test(e)), 'switching a form on with no questions asks for one');
+    ok(PL.parseForm('reviews', { ...base, form_on: '1', form_q: { 0: { label: 'When', type: 'choice', opts: 'Morning' } } }).errors.some(e => /two choices/.test(e)), 'a pick-from-a-list question needs at least two choices');
+    const fd = PL.parseForm('reviews', { ...base, form_on: '1', form_label: 'Request a quote', form_thanks: 'Cheers, talk soon', form_q: {
+      0: { label: 'Name', type: 'text', req: '1' }, 1: { label: 'Email', type: 'email', req: '1' }, 2: { label: 'Guests', type: 'number' },
+      3: { label: 'When', type: 'choice', opts: 'Morning, Afternoon' }, 4: { label: 'Date', type: 'date' }, 5: { label: 'Join our list', type: 'check' }, 6: { label: '', type: 'text' } } });
+    ok(!fd.errors.length && fd.data.form.on && fd.data.form.q.length === 6 && fd.data.form.q[3].opts.join('|') === 'Morning|Afternoon', 'the form and its questions are saved, empty ones dropped');
+    const uid = db.prepare("SELECT id FROM users WHERE email='sam@cafe.test'").get().id;
+    const pid = db.prepare("INSERT INTO pages (public_id, user_id, template, name, data, created_at, updated_at) VALUES ('frm1', ?, 'reviews', 'Quotes page', ?, ?, ?)").run(uid, JSON.stringify(fd.data), Date.now(), Date.now()).lastInsertRowid;
+    let g = await visitor.req('/p/frm1');
+    ok(g.text_.includes('href="/p/frm1/form"') && g.text_.includes('Request a quote'), 'the page shows the form button');
+    g = await visitor.req('/p/frm1/form');
+    ok(g.status === 200 && g.text_.includes('name="q0"') && g.text_.includes('type="email"') && g.text_.includes('<option>Afternoon</option>') && g.text_.includes('type="date"'), 'tapping it opens the form with the right kind of boxes');
+    g = await visitor.req('/p/frm1/form', { method: 'POST', form: { q0: '', q1: 'not-an-email', q2: 'lots' } });
+    ok(g.status === 400 && g.text_.includes('Please fill in') && g.text_.includes('look like an email') && g.text_.includes('needs to be a number') && g.text_.includes('value="lots"'), 'missing or wrong answers are explained and what they typed is kept');
+    g = await visitor.req('/p/frm1/form', { method: 'POST', form: { q0: 'Bot', q1: 'b@b.test', website: 'spam.example' } });
+    ok(g.status === 200 && !db.prepare('SELECT 1 FROM form_responses WHERE page_id=?').get(pid), 'spam bots are quietly ignored');
+    g = await visitor.req('/p/frm1/form', { method: 'POST', form: { q0: 'Jo <b>Bloggs</b>', q1: 'jo@example.test', q2: '4', q3: 'Afternoon', q4: '2026-05-04', q5: 'Yes' } });
+    const row = db.prepare('SELECT * FROM form_responses WHERE page_id=?').get(pid);
+    ok(g.status === 200 && g.text_.includes('Cheers, talk soon') && row && row.user_id === uid && !row.read_at && JSON.parse(row.answers)[0].a === 'Jo <b>Bloggs</b>', 'a filled-in form is saved for the business and thanks the visitor');
+    let a = await cust.req('/app');
+    ok(a.text_.includes('href="/app/responses"') && a.text_.includes('1 new form response') && /class="nbadge"[^>]*>1</.test(a.text_), 'the portal shows Responses with a count of new ones');
+    a = await cust.req('/app/responses');
+    ok(a.text_.includes('Jo &lt;b&gt;Bloggs&lt;/b&gt;') && a.text_.includes('mailto:jo@example.test') && a.text_.includes('04/05/2026') && a.text_.includes('Quotes page'), 'responses show every answer, safely, with tap-to-email');
+    a = await cust.req('/app/responses.csv');
+    ok(a.status === 200 && /text\/csv/.test(a.headers.get('content-type')) && a.text_.includes('Received,Page,Form,Name,Email,Guests,When,Date,Join our list') && a.text_.includes('jo@example.test'), 'responses download as a spreadsheet');
+    await cust.post(`/app/responses/${row.id}/read`, {}, '/app/responses');
+    ok(db.prepare('SELECT read_at FROM form_responses WHERE id=?').get(row.id).read_at, 'a response can be marked as read');
+        ok((await visitor.req(`/app/responses/${row.id}/delete`, { method: 'POST', form: {} })).status !== 200 && db.prepare('SELECT 1 FROM form_responses WHERE id=?').get(row.id), 'nobody else can delete it');
+    await cust.post(`/app/responses/${row.id}/delete`, {}, '/app/responses');
+    ok(!db.prepare('SELECT 1 FROM form_responses WHERE id=?').get(row.id), 'the business can delete a response');
+    ok(require('../src/forms').csv([{ created_at: 0, page_name: 'P', form_label: 'F', answers: [{ q: 'Name', a: '=HYPERLINK(1)' }] }]).includes("'=HYPERLINK"), 'spreadsheet cells that look like formulas are made plain text');
+    db.prepare("UPDATE pages SET data=? WHERE id=?").run(JSON.stringify({ ...fd.data, form: { ...fd.data.form, on: false } }), pid);
+    ok(!(await visitor.req('/p/frm1')).text_.includes('/p/frm1/form') && (await visitor.req('/p/frm1/form')).status === 404, 'switched off, there is no button and the form takes no answers');
+    db.prepare('DELETE FROM pages WHERE id=?').run(pid);
+  }
   console.log('Guest guide languages');
   {
     const gcfg = require('../src/config'), was = gcfg.GOOGLE_PLACES_API_KEY; gcfg.GOOGLE_PLACES_API_KEY = 'places-key';

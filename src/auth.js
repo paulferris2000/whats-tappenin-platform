@@ -66,7 +66,8 @@ function sameOrigin(req) {
   try { return new URL(origin).host === req.headers.host || new URL(origin).origin === new URL(cfg.BASE_URL).origin; }
   catch { return false; }
 }
-const PUBLIC_FORMS = /^\/(login|signup|forgot|(invite|reset)\/[^/]+)$/;
+// Visitors' forms on hosted pages (/p/…/form) too: the owner may be signed in while testing their own form.
+const PUBLIC_FORMS = /^\/(login|signup|forgot|(invite|reset)\/[^/]+|p\/[^/]+\/form)$/;
 function csrfOk(req) {
   if (!sameOrigin(req)) return false;
   if (!req.session) return true; // logged-out forms (login/signup) rely on SameSite + origin check

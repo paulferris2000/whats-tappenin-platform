@@ -2,6 +2,7 @@
 const { html, raw, esc } = require('./html');
 const { cleanUrl, clip, validEmail } = require('./auth');
 const cfg = require('./config');
+const F = require('./forms');
 
 const TEMPLATES = {
   reviews: { name: 'Review page', desc: 'Gets you more Google and Tripadvisor reviews. Good for cafés, restaurants, barbers and shops.' },
@@ -133,6 +134,7 @@ function parseForm(template, b) {
   }
   d.game = b.game === '1';
   parseMenu(d, b, errors);
+  F.parseDef(d, b, errors);
   if (template === 'reviews') {
     d.business = clip(b.business, 80);
     d.message = clip(b.message, 300);
@@ -394,13 +396,13 @@ function editorSteps(template, d = {}, { logo = '', photo = '', logoUrls = null 
       ${field('tripadvisor_url', 'Tripadvisor review link', d.tripadvisor_url, { full: true, hint: 'optional', placeholder: 'https://www.tripadvisor.co.uk/UserReviewEdit-…' })}`))}
     ${look}
     ${menuStep}
-    ${step('Anything else?', 'Extra buttons, social links and a Save our contact button, plus Wi-Fi and a mini game under More options. All optional: add them any time.', grid(html`${extraButton(d)}${socialFields(d)}${contactBox(d)}${moreOptions(d, 'Wi-Fi and a mini game', html`${wifiFields(d)}${gameField(d)}`, hasWifi(d) || d.game)}`), { optional: true })}`;
+    ${step('Anything else?', 'Extra buttons, a form, social links and a Save our contact button, plus Wi-Fi and a mini game under More options. All optional: add them any time.', grid(html`${extraButton(d)}${F.editor(d)}${socialFields(d)}${contactBox(d)}${moreOptions(d, 'Wi-Fi and a mini game', html`${wifiFields(d)}${gameField(d)}`, hasWifi(d) || d.game)}`), { optional: true })}`;
   if (template === 'card') return html`
     ${step('Your details', 'What goes on your card. Skip anything you don\'t want to share.', grid(cardFields(d)))}
     ${step('Photo, logo and layout', 'Pick how your card looks. The phone shows each change straight away.', grid(html`${cardMedia(photo, logo, logoUrls || {})}${layoutPicker(d)}`))}
     ${step('Colours', 'Pick a theme and colours for your card.', grid(themePicker(d, { logo, collapse: false })))}
     ${hasMenu(d) ? menuStep : ''}
-    ${step('Anything else?', 'Social links (they show as logos on your card) and a mini game. All optional.', grid(html`${socialFields(d)}${gameField(d)}`), { optional: true })}`;
+    ${step('Anything else?', 'A form, social links (they show as logos on your card) and a mini game. All optional.', grid(html`${F.editor(d)}${socialFields(d)}${gameField(d)}`), { optional: true })}`;
   if (template === 'guide') return html`
     ${step('The basics', 'The first thing guests see.', grid(html`${field('property', 'Property name', d.property, { hint: 'e.g. The Robin\'s Nest' })}${field('contact_phone', 'Host phone', d.contact_phone, { type: 'tel', hint: 'optional' })}
       ${field('welcome', 'Welcome message', d.welcome, { full: true, area: true })}${field('contact_email', 'Host email', d.contact_email, { type: 'email', hint: 'optional' })}
@@ -410,17 +412,17 @@ function editorSteps(template, d = {}, { logo = '', photo = '', logoUrls = null 
     ${step('Sections', 'House rules, heating, bins, local tips. Use the arrows to change the order. A section only shows to guests once it has some text.', guideSections(d))}
     ${look}
     ${menuStep}
-    ${step('Anything else?', 'Review links, social links and a mini game. All optional: add them any time.', grid(html`${guideReviews(d)}${socialFields(d)}${gameField(d)}`), { optional: true })}`;
+    ${step('Anything else?', 'Review links, a form, social links and a mini game. All optional: add them any time.', grid(html`${guideReviews(d)}${F.editor(d)}${socialFields(d)}${gameField(d)}`), { optional: true })}`;
   if (template === 'links') return html`
     ${step('Title and buttons', 'Add a button for each place you want people to go.', html`${grid(html`${field('title', 'Title', d.title, { hint: 'usually your business name' })}${field('subtitle', 'Subtitle', d.subtitle, { hint: 'optional' })}`)}${linkButtons(d)}`)}
     ${look}
     ${menuStep}
-    ${step('Anything else?', 'Wi-Fi, social links and a mini game. All optional: add them any time.', grid(html`${wifiFields(d)}${socialFields(d)}${gameField(d)}`), { optional: true })}`;
+    ${step('Anything else?', 'Wi-Fi, a form, social links and a mini game. All optional: add them any time.', grid(html`${wifiFields(d)}${F.editor(d)}${socialFields(d)}${gameField(d)}`), { optional: true })}`;
   return editorFields(template, d, { logo, logoUrls });
 }
 
 function editorFields(template, d = {}, { logo = '', photo = '', logoUrls = null } = {}) {
-  const extras = (more = '', { menu = true } = {}) => html`<h3 class="f full ed-h">Optional extras <span class="hint">open any you want to use</span></h3>${more}${menu || hasMenu(d) ? menuField(d) : ''}${socialFields(d)}${gameField(d)}${themePicker(d, { logo, collapse: true, logoUrls })}`;
+  const extras = (more = '', { menu = true } = {}) => html`<h3 class="f full ed-h">Optional extras <span class="hint">open any you want to use</span></h3>${more}${menu || hasMenu(d) ? menuField(d) : ''}${F.editor(d)}${socialFields(d)}${gameField(d)}${themePicker(d, { logo, collapse: true, logoUrls })}`;
   const common = extras();
   if (template === 'direct') return html`<div class="fgrid">${field('url', 'Web address the tag opens', ((d.links || [])[0] || {}).url, { full: true, placeholder: 'https://…', hint: 'e.g. a booking page, PDF menu or website' })}</div>
     <p class="hint">Tip: for Google or Tripadvisor reviews, a Review page works better. You'll also see how many people clicked through to review.</p>`;
@@ -618,10 +620,10 @@ const gameDialog = () => html`<div class="gm ov" id="gm" role="dialog" aria-moda
   <button type="button" class="b alt" data-gm-again>New game</button></div></div>`;
 // "See our menu" and "Play a game" buttons, plus what they open. Nothing at all when neither is switched on.
 // Menu and game buttons: added to the page's main buttons at the top (or their own card on a guest guide).
-const extraBtns = (d, { card = false } = {}) => {
+const extraBtns = (d, { card = false, fb = '' } = {}) => {
   const menu = hasMenu(d), game = !!d.game;
-  if (!menu && !game) return '';
-  const b = html`${menu ? html`<button type="button" class="b alt" data-open="mn">${d.menu_label || 'See our menu'}</button>` : ''}${game ? html`<button type="button" class="b alt" data-open="gm">Bored? Play a quick game</button>` : ''}`;
+  if (!menu && !game && !fb) return '';
+  const b = html`${fb}${menu ? html`<button type="button" class="b alt" data-open="mn">${d.menu_label || 'See our menu'}</button>` : ''}${game ? html`<button type="button" class="b alt" data-open="gm">Bored? Play a quick game</button>` : ''}`;
   return card ? html`<div class="card">${b}</div>` : b;
 };
 function pageExtras(d = {}) {
@@ -650,7 +652,7 @@ o.addEventListener('wt-open',deal);o.querySelector('[data-gm-again]').addEventLi
 function publicShell(title, accent, inner, { desc = '', theme = 'classic', extras = null } = {}) {
   return String(html`<!DOCTYPE html><html lang="en-GB"><head><meta charset="utf-8"><meta name="format-detection" content="telephone=no, email=no, address=no, date=no"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>${title}</title>${desc ? html`<meta name="description" content="${desc}">` : ''}
-<link rel="icon" href="/static/icon-32.png"><style>${raw(PUB_CSS)}:root{${raw(themeVars(theme, accent))}}</style></head>
+<link rel="icon" href="/static/icon-32.png"><style>${raw(PUB_CSS + F.CSS)}:root{${raw(themeVars(theme, accent))}}</style></head>
 <body>${inner}${extras ? pageExtras(extras) : ''}<p class="foot">Powered by <a href="${cfg.BASE_URL}">${cfg.BRAND}</a> · <a href="/privacy">Privacy</a></p>
 <script>document.querySelectorAll('[data-copytext]').forEach(b=>b.addEventListener('click',()=>{navigator.clipboard&&navigator.clipboard.writeText(b.dataset.copytext);b.textContent='Copied!';setTimeout(()=>b.textContent='Copy',1500)}))</script></body></html>`);
 }
@@ -675,6 +677,7 @@ function renderPage(page, { tagCode = '', lang = '' } = {}) {
   const d = JSON.parse(page.data || '{}');
   const logo = page.logo ? html`<img src="/u/${page.logo}" alt="" class="${d.logo_light ? 'on-dark' : ''}">` : '';
   const go = target => `/go/${page.public_id}/${target}${tagCode ? '?t=' + encodeURIComponent(tagCode) : ''}`;
+  const fb = F.button(page, d, tagCode);
   if (kind(page) === 'direct') {
     const u = directUrl(page);
     return publicShell(page.name, d.accent, html`<div class="hero"><h1>${page.name}</h1><p>This tag opens a web address.</p></div>
@@ -688,7 +691,7 @@ function renderPage(page, { tagCode = '', lang = '' } = {}) {
     reviewButtons(d).forEach((x, i) => btns.push(html`<a class="b ${btns.length ? 'alt' : ''}" href="${go(xbTarget(i))}">${x.label}</a>`));
     return publicShell(`Review ${d.business || ''}`, d.accent, html`
       <div class="hero">${logo}<h1>${d.business || 'Thanks for visiting'}</h1><p>${d.message || "We'd love to hear about your visit."}</p></div>
-      <div class="wrap"><div class="card"><div class="stars">${STAR}${STAR}${STAR}${STAR}${STAR}</div>${btns}${saveContactBtn(page, d)}${wifiBtn(d)}${extraBtns(d)}</div>${socialRow(d, go)}</div>`, { extras: d, theme: d.theme });
+      <div class="wrap"><div class="card"><div class="stars">${STAR}${STAR}${STAR}${STAR}${STAR}</div>${btns}${saveContactBtn(page, d)}${wifiBtn(d)}${extraBtns(d, { fb })}</div>${socialRow(d, go)}</div>`, { extras: d, theme: d.theme });
   }
   if (page.template === 'card') {
     const tel = v => 'tel:' + String(v).replace(/[^\d+]/g, '');
@@ -716,7 +719,7 @@ function renderPage(page, { tagCode = '', lang = '' } = {}) {
     return publicShell(d.name || 'Contact', d.accent, html`
       ${top}
         ${quick.length ? html`<div class="bc-quick">${quick.map(([l, h, i]) => html`<a href="${h}" ${i === 'pin' || i === 'globe' ? html`target="_blank" rel="noopener"` : ''}><span>${ICON[i]}</span>${l}</a>`)}</div>` : ''}
-        <a class="b" href="/p/${page.public_id}/contact.vcf">${ICON.save}Save contact</a>${extraBtns(d)}
+        <a class="b" href="/p/${page.public_id}/contact.vcf">${ICON.save}Save contact</a>${extraBtns(d, { fb })}
       </div>
       ${rows.length ? html`<div class="card bc-rows">${rows.map(([i, l, v, h]) => html`<a class="bc-row" href="${h}" ${i === 'pin' || i === 'globe' ? html`target="_blank" rel="noopener"` : ''}><span class="bc-ic">${ICON[i]}</span><span><small>${l}</small>${v}</span></a>`)}</div>` : ''}
       ${d.bio ? html`<div class="card"><h2>About</h2><p class="bc-bio">${d.bio}</p></div>` : ''}
@@ -730,7 +733,7 @@ function renderPage(page, { tagCode = '', lang = '' } = {}) {
     return publicShell(d.property || 'Guest guide', d.accent, html`
       ${langMenu}<div class="hero ${langMenu ? 'has-lang' : ''}">${logo}<h1>${d.property}</h1><p>${d.welcome}</p></div>
       <div class="wrap">
-      ${d.wifi_pos !== 'after' && hasWifi(d) ? html`<div class="card">${wifiBtn(d)}${extraBtns(d)}</div>` : extraBtns(d, { card: true })}
+      ${d.wifi_pos !== 'after' && hasWifi(d) ? html`<div class="card">${wifiBtn(d)}${extraBtns(d, { fb })}</div>` : extraBtns(d, { card: true, fb })}
       ${d.checkin || d.checkout ? html`<div class="card">${d.checkin ? html`<div class="row"><span>Check-in</span><b>${d.checkin}</b></div>` : ''}${d.checkout ? html`<div class="row"><span>Check-out</span><b>${d.checkout}</b></div>` : ''}</div>` : ''}
       ${(d.sections || []).some(s => s.body) ? html`<div class="card secs">${d.sections.filter(s => s.body).map(s => html`<details class="sec"><summary>${s.title}</summary><p>${s.body}</p></details>`)}</div>` : ''}
       ${d.wifi_pos === 'after' && hasWifi(d) ? html`<div class="card">${wifiBtn(d)}</div>` : ''}
@@ -745,7 +748,7 @@ function renderPage(page, { tagCode = '', lang = '' } = {}) {
   // links
   return publicShell(d.title || 'Links', d.accent, html`
     <div class="hero">${logo}<h1>${d.title}</h1>${d.subtitle ? html`<p>${d.subtitle}</p>` : ''}</div>
-    <div class="wrap"><div class="card">${(d.links || []).map((l, i) => html`<a class="b ${i ? 'alt' : ''}" href="${go('link-' + i)}">${l.label}</a>`)}${(d._preview && d._waiting || []).map(l => html`<span class="b alt ghost-b">${l}<small>add a link to show this button</small></span>`)}${wifiBtn(d)}${extraBtns(d)}</div>${socialRow(d, go)}</div>`, { extras: d, theme: d.theme });
+    <div class="wrap"><div class="card">${(d.links || []).map((l, i) => html`<a class="b ${i ? 'alt' : ''}" href="${go('link-' + i)}">${l.label}</a>`)}${(d._preview && d._waiting || []).map(l => html`<span class="b alt ghost-b">${l}<small>add a link to show this button</small></span>`)}${wifiBtn(d)}${extraBtns(d, { fb })}</div>${socialRow(d, go)}</div>`, { extras: d, theme: d.theme });
 }
 
 // Where a /go/ click should land. Returns URL or null.
