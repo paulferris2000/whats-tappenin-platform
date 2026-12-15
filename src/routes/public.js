@@ -70,11 +70,11 @@ async function guestLang(p, out, lang) {
 }
 
 r.get('/p/:pid/contact.vcf', (req, res) => {
-  const p = db.prepare("SELECT * FROM pages WHERE public_id=? AND template='card'").get(req.params.pid);
-  if (!p) return res.status(404).send('Not found');
+  const p = db.prepare("SELECT * FROM pages WHERE public_id=? AND template IN ('card','reviews')").get(req.params.pid);
+  if (!p || (p.template === 'reviews' && !JSON.parse(p.data || '{}').save_contact)) return res.status(404).send('Not found');
   const owner = db.prepare('SELECT * FROM users WHERE id=?').get(p.user_id);
   if (!access(owner).ok) return unavailable(res);
-  const name = (JSON.parse(p.data).name || 'contact').replace(/[^\w\- ]/g, '').trim() || 'contact';
+  const pd = JSON.parse(p.data), name = (pd.name || pd.sc_name || pd.business || 'contact').replace(/[^\w\- ]/g, '').trim() || 'contact';
   res.set({ 'Content-Type': 'text/vcard; charset=utf-8', 'Content-Disposition': `attachment; filename="${name}.vcf"`, 'Cache-Control': 'no-store' });
   res.send(vcard(p));
 });

@@ -1150,6 +1150,23 @@ globalThis.fetch = async (url, opts = {}) => {
       ok(!db.prepare("SELECT 1 FROM review_sources WHERE user_id=?").get(uid), 'admin can remove a Google listing'); }
     gcfg.GOOGLE_PLACES_API_KEY = was;
   }
+  console.log('Save our contact on review pages');
+  {
+    const PL = require('../src/pages');
+    ok(String(PL.editorSteps('reviews', {})).includes('name="save_contact"') && String(PL.editorFields('reviews', {})).includes('name="sc_phone"'), 'review pages offer a Save our contact button under Anything else');
+    const base = { business: 'The Hatch', google_url: 'https://g.page/r/x/review' };
+    ok(PL.parseForm('reviews', { ...base, save_contact: '1' }).errors.some(e => /Save our contact/.test(e)), 'switching it on asks for a phone number or email');
+    const on = PL.parseForm('reviews', { ...base, save_contact: '1', sc_name: 'The Hatch', sc_phone: '028 9000 0000', sc_website: 'hatch.example' });
+    ok(!on.errors.length && on.data.save_contact === '1' && on.data.sc_website === 'https://hatch.example/', 'the contact details are saved');
+    const uid = db.prepare("INSERT INTO users (email, name, role, created_at, account_status, billing_exempt) VALUES ('sc@t.test','S','customer',?, 'active', 1)").run(Date.now()).lastInsertRowid;
+    db.prepare("INSERT INTO pages (public_id, user_id, template, name, data, created_at, updated_at) VALUES ('screv1', ?, 'reviews', 'R', ?, ?, ?)").run(uid, JSON.stringify(on.data), Date.now(), Date.now());
+    let g = await visitor.req('/p/screv1');
+    ok(g.text_.includes('href="/p/screv1/contact.vcf"') && g.text_.includes('Save our contact'), 'the review page shows the button');
+    g = await visitor.req('/p/screv1/contact.vcf');
+    ok(g.status === 200 && /ORG:The Hatch/.test(g.text_) && /TEL;TYPE=CELL:028 9000 0000/.test(g.text_) && /N:The Hatch;;;;/.test(g.text_), 'it saves the business as a contact with its phone number');
+    db.prepare("UPDATE pages SET data=? WHERE public_id='screv1'").run(JSON.stringify({ ...on.data, save_contact: '' }));
+    ok(!(await visitor.req('/p/screv1')).text_.includes('contact.vcf') && (await visitor.req('/p/screv1/contact.vcf')).status === 404, 'switched off, there is no button and no contact file');
+  }
   console.log('Guest guide languages');
   {
     const gcfg = require('../src/config'), was = gcfg.GOOGLE_PLACES_API_KEY; gcfg.GOOGLE_PLACES_API_KEY = 'places-key';

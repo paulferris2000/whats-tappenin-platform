@@ -154,6 +154,13 @@ function parseForm(template, b) {
     d.other_label = d.buttons[0] ? d.buttons[0].label : '';
     d.other_url = d.buttons[0] ? d.buttons[0].url : '';
     if (!d.google_url && !d.tripadvisor_url && !d.buttons.length) errors.push('Add a Google or Tripadvisor review link, or an extra button.');
+    // Optional "Save our contact" button: adds the business to the customer's phone contacts.
+    d.save_contact = b.save_contact ? '1' : '';
+    for (const k of ['sc_name', 'sc_phone', 'sc_address']) d[k] = clip(b[k], 120);
+    d.sc_email = clip(b.sc_email, 200);
+    d.sc_website = url(b.sc_website, 'Website for your contact');
+    if (d.sc_email && !validEmail(d.sc_email)) errors.push("The email for your contact doesn't look right.");
+    if (d.save_contact && !d.sc_phone && !d.sc_email) errors.push('Add a phone number or email for the Save our contact button, or switch it off.');
     parseWifi(d, b);
   } else if (template === 'card') {
     for (const k of ['name', 'title', 'company', 'phone', 'phone2', 'address']) d[k] = clip(b[k], 120);
@@ -215,6 +222,13 @@ const logoBlock = (logo, { up, rm }) => html`<div class="logo-row" data-logo-box
 
 // Guest guides: lets guests switch language (only when a Google key is set).
 const langField = d => require('./translate').available() ? html`<label class="check f full"><input type="checkbox" name="lang_btn" value="1" ${d.no_lang ? '' : 'checked'}><span><b>Language button for guests</b><br><span class="hint">Guests can read your guide in French, Spanish, German and more. Google translates it automatically.</span></span></label>` : html`<input type="hidden" name="lang_btn" value="${d.no_lang ? '' : '1'}">`;
+
+// Review pages: optional "Save our contact" button with the details it saves.
+const contactBox = d => html`<details class="box f full"${d.save_contact ? ' open' : ''}><summary><b>Save our contact button</b> <span class="hint">optional: lets customers add your number to their phone</span></summary><div class="fgrid" style="margin-top:12px">
+  <label class="check f full"><input type="checkbox" name="save_contact" value="1" ${d.save_contact ? 'checked' : ''}><span><b>Show a "Save our contact" button</b><br><span class="hint">Handy for bookings and repeat customers. Fill in what you'd like saved.</span></span></label>
+  ${field('sc_name', 'Contact name', d.sc_name, { hint: 'usually your business name' })}${field('sc_phone', 'Phone', d.sc_phone, { type: 'tel' })}
+  ${field('sc_email', 'Email', d.sc_email, { type: 'email', hint: 'optional' })}${field('sc_website', 'Website', d.sc_website, { hint: 'optional', placeholder: 'https://…' })}
+  ${field('sc_address', 'Address', d.sc_address, { full: true, hint: 'optional' })}</div></details>`;
 
 // Business card layouts. Each one arranges itself around a photo, a logo, both or neither.
 const CARD_LAYOUTS = {
@@ -380,7 +394,7 @@ function editorSteps(template, d = {}, { logo = '', photo = '', logoUrls = null 
       ${field('tripadvisor_url', 'Tripadvisor review link', d.tripadvisor_url, { full: true, hint: 'optional', placeholder: 'https://www.tripadvisor.co.uk/UserReviewEdit-…' })}`))}
     ${look}
     ${menuStep}
-    ${step('Anything else?', 'Extra buttons and social links, plus Wi-Fi and a mini game under More options. All optional: add them any time.', grid(html`${extraButton(d)}${socialFields(d)}${moreOptions(d, 'Wi-Fi and a mini game', html`${wifiFields(d)}${gameField(d)}`, hasWifi(d) || d.game)}`), { optional: true })}`;
+    ${step('Anything else?', 'Extra buttons, social links and a Save our contact button, plus Wi-Fi and a mini game under More options. All optional: add them any time.', grid(html`${extraButton(d)}${socialFields(d)}${contactBox(d)}${moreOptions(d, 'Wi-Fi and a mini game', html`${wifiFields(d)}${gameField(d)}`, hasWifi(d) || d.game)}`), { optional: true })}`;
   if (template === 'card') return html`
     ${step('Your details', 'What goes on your card. Skip anything you don\'t want to share.', grid(cardFields(d)))}
     ${step('Photo, logo and layout', 'Pick how your card looks. The phone shows each change straight away.', grid(html`${cardMedia(photo, logo, logoUrls || {})}${layoutPicker(d)}`))}
@@ -415,7 +429,7 @@ function editorFields(template, d = {}, { logo = '', photo = '', logoUrls = null
     ${field('message', 'Message', d.message, { full: true, area: true, placeholder: 'Thanks for visiting! We\'d love to hear what you thought.' })}
     ${field('google_url', 'Google review link', d.google_url, { full: true, placeholder: 'https://g.page/r/…/review' })}${googleHelp()}
     ${field('tripadvisor_url', 'Tripadvisor review link', d.tripadvisor_url, { full: true, placeholder: 'https://www.tripadvisor.co.uk/UserReviewEdit-…' })}
-    ${extraButton(d)}
+    ${extraButton(d)}${contactBox(d)}
     ${extras(wifiFields(d))}</div>
     <p class="hint">Google and Tripadvisor don't allow offering rewards for reviews or only asking happy customers, so this page invites everyone equally.</p>`;
   if (template === 'card') {
@@ -674,7 +688,7 @@ function renderPage(page, { tagCode = '', lang = '' } = {}) {
     reviewButtons(d).forEach((x, i) => btns.push(html`<a class="b ${btns.length ? 'alt' : ''}" href="${go(xbTarget(i))}">${x.label}</a>`));
     return publicShell(`Review ${d.business || ''}`, d.accent, html`
       <div class="hero">${logo}<h1>${d.business || 'Thanks for visiting'}</h1><p>${d.message || "We'd love to hear about your visit."}</p></div>
-      <div class="wrap"><div class="card"><div class="stars">${STAR}${STAR}${STAR}${STAR}${STAR}</div>${btns}${wifiBtn(d)}${extraBtns(d)}</div>${socialRow(d, go)}</div>`, { extras: d, theme: d.theme });
+      <div class="wrap"><div class="card"><div class="stars">${STAR}${STAR}${STAR}${STAR}${STAR}</div>${btns}${saveContactBtn(page, d)}${wifiBtn(d)}${extraBtns(d)}</div>${socialRow(d, go)}</div>`, { extras: d, theme: d.theme });
   }
   if (page.template === 'card') {
     const tel = v => 'tel:' + String(v).replace(/[^\d+]/g, '');
@@ -754,12 +768,17 @@ function clickTarget(page, target) {
   return null;
 }
 
+const saveContactBtn = (page, d) => d.save_contact && (d.sc_phone || d.sc_email) ? html`<a class="b alt" href="/p/${page.public_id}/contact.vcf">${ICON.save}Save our contact</a>` : '';
 function vcard(page) {
-  const d = JSON.parse(page.data || '{}');
+  let d = JSON.parse(page.data || '{}');
+  const biz = page.template === 'reviews';
+  if (biz) d = { name: d.sc_name || d.business || page.name, phone: d.sc_phone, email: d.sc_email, website: d.sc_website, address: d.sc_address };
   const e = s => String(s || '').replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/([,;])/g, '\\$1');
   const parts = String(d.name || '').trim().split(/\s+/);
   const last = parts.length > 1 ? parts.pop() : '';
-  const lines = ['BEGIN:VCARD', 'VERSION:3.0', `N:${e(last)};${e(parts.join(' '))};;;`, `FN:${e(d.name)}`];
+  // A business is saved as a company, so its name isn't split into first and last names.
+  const lines = ['BEGIN:VCARD', 'VERSION:3.0', biz ? `N:${e(d.name)};;;;` : `N:${e(last)};${e(parts.join(' '))};;;`, `FN:${e(d.name)}`];
+  if (biz) lines.push(`ORG:${e(d.name)}`, 'X-ABShowAs:COMPANY');
   if (d.company) lines.push(`ORG:${e(d.company)}`);
   if (d.title) lines.push(`TITLE:${e(d.title)}`);
   if (d.phone) lines.push(`TEL;TYPE=CELL:${e(d.phone)}`);
